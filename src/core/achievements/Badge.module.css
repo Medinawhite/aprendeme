@@ -35,3 +35,47 @@
 .pending .title {
   color: var(--ink-2);
 }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-card-sm);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+}
+
+.row .icon {
+  flex: none;
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowTitle {
+  font-weight: 600;
+}
+
+.rowDesc {
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+
+.rowStatus {
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  color: color-mix(in srgb, var(--badge-color) 55%, white);
+}
+
+.pending .rowTitle {
+  color: var(--ink-3);
+}
+
+.pending .rowStatus {
+  color: var(--ink-2);
+}

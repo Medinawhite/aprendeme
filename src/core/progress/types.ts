@@ -16,6 +16,8 @@ export interface LessonRecord {
   /** Pasos marcados «a repasar». */
   toReview?: string[];
   labs?: Record<string, LabRecord>;
+  /** Alguna vez se acertó en el reintento una pregunta fallada (logro `comeback`). Opcional, sin cambiar de versión. */
+  comeback?: boolean;
   /**
    * Intento en curso (cola con reencolados y resultados), para retomar la lección exactamente donde se dejó.
    * Campo opcional añadido a SaveV1 sin cambiar de versión: un guardado sin él sigue siendo válido.

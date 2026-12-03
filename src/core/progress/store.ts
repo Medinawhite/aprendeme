@@ -13,6 +13,10 @@ interface ProgressActions {
   recordLab(lessonId: string, stepId: string, result: LabRecord): void;
   /** Descarta el intento en curso (p. ej. «Repetir lección»). */
   discardAttempt(lessonId: string): void;
+  /** Marca logros como desbloqueados (los que ya lo estaban no cambian de fecha). */
+  unlockAchievements(ids: string[]): void;
+  /** Sustituye todo el progreso por uno importado (ya validado). */
+  replace(save: SaveV1): void;
   /** Borra todo el progreso (Ajustes, con confirmación en la UI). */
   reset(): void;
 }
@@ -21,7 +25,6 @@ export type ProgressState = SaveV1 & ProgressActions;
 
 /**
  * Progreso persistente en `localStorage` (clave `aprendeme:v1`).
- * En la Fase 1 solo se registra la última unidad visitada; lecciones, entrevistas y logros llegan después.
  */
 export const useProgress = create<ProgressState>()(
   persist(
@@ -50,6 +53,7 @@ export const useProgress = create<ProgressState>()(
             bestScore: Math.max(summary.score, prev?.bestScore ?? 0),
             completedAt: new Date().toISOString(),
             toReview: summary.toReview,
+            ...(prev?.comeback || summary.comebacks.length ? { comeback: true } : {}),
           };
           return { lessons: { ...s.lessons, [lessonId]: rec } };
         }),
@@ -75,7 +79,15 @@ export const useProgress = create<ProgressState>()(
           }
           return { lessons: { ...s.lessons, [lessonId]: rest } };
         }),
-      reset: () => set(emptySave()),
+      unlockAchievements: (ids) =>
+        set((s) => {
+          const at = new Date().toISOString();
+          const fresh = ids.filter((id) => !(s.achievements[id] && 'unlockedAt' in s.achievements[id]!));
+          if (!fresh.length) return s;
+          return { achievements: { ...s.achievements, ...Object.fromEntries(fresh.map((id) => [id, { unlockedAt: at }])) } };
+        }),
+      replace: (save) => set({ ...emptySave(), ...save, lastVisited: save.lastVisited }),
+      reset: () => set({ ...emptySave(), lastVisited: undefined }),
     }),
     {
       name: SAVE_KEY,

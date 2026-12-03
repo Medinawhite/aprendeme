@@ -4,8 +4,8 @@ import { HomePage } from './routes/home/HomePage';
 import { UnitMapPage } from './routes/unit/UnitMapPage';
 import { InterviewsPage } from './routes/InterviewsPage';
 import { LessonPage } from './routes/lesson/LessonPage';
+import { AchievementsPage } from './routes/achievements/AchievementsPage';
 import {
-  AchievementsPage,
   InterviewPlaceholder,
   NotFoundPage,
   ReportPlaceholder,

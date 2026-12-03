@@ -1,6 +1,6 @@
 /**
- * Estado de los logros para mostrarlos (insignias y progreso n/m). El motor que los desbloquea
- * llega en la Fase 5; aquí solo se lee el guardado.
+ * Motor de logros (academia-spec §9.2): progreso n/m de cada regla y cuáles se cumplen ya.
+ * Puro: lo usan las insignias y `AchievementToasts`, que los desbloquea al cambiar el progreso.
  */
 import type { Catalog } from '../content/catalog';
 import type { Achievement } from '../content/types';
@@ -58,6 +58,30 @@ export function achievementProgress(catalog: Catalog, save: SaveV1, a: Achieveme
     default:
       return undefined;
   }
+}
+
+/** ¿Se cumple ya la regla? Las contables se cumplen al llegar a su objetivo (academia-spec §9.2). */
+export function isAchieved(catalog: Catalog, save: SaveV1, a: Achievement): boolean {
+  const r = a.rule;
+  switch (r.type) {
+    case 'lesson-completed':
+      return lessonStatus(save, r.lesson) === 'completed';
+    case 'interview-score':
+      return (save.interviews[r.interview]?.attempts ?? []).some((at) => at.score >= r.min);
+    case 'interview-improvement':
+      return Object.values(save.interviews).some(({ attempts }) => attempts.some((at, i) => i > 0 && at.score - attempts[i - 1]!.score >= r.delta));
+    case 'comeback':
+      return Object.values(save.lessons).some((l) => l.comeback);
+    default: {
+      const p = achievementProgress(catalog, save, a);
+      return Boolean(p && p.target > 0 && p.current >= p.target);
+    }
+  }
+}
+
+/** Logros que se cumplen y aún no están desbloqueados. */
+export function pendingUnlocks(catalog: Catalog, save: SaveV1): Achievement[] {
+  return catalog.achievements.filter((a) => !(save.achievements[a.id] && 'unlockedAt' in save.achievements[a.id]!) && isAchieved(catalog, save, a));
 }
 
 export function achievementViews(catalog: Catalog, save: SaveV1): AchievementView[] {

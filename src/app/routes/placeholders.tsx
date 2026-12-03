@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router';
-import { AchievementBadge, achievementViews } from '@core/achievements';
-import { useCatalog, useUnit, type EchoState, type InterviewKey } from '@core/content';
+import { useUnit, type EchoState, type InterviewKey } from '@core/content';
 import { Echo } from '@core/mascot';
-import { useSave } from '@core/progress';
-import { ButtonLink, Card, CardHeader, LevelTag } from '@core/ui';
-import { achievementColor } from '../colors';
+import { ButtonLink, Card, LevelTag } from '@core/ui';
 import { plural } from '../format';
 import { paths } from '../paths';
 import styles from './placeholders.module.css';
@@ -115,24 +112,5 @@ export function SettingsPage() {
     <Shell title="Ajustes" back={{ to: paths.home(), label: 'Volver al inicio' }}>
       <p className={styles.note}>Aquí podrás exportar, importar y borrar tu progreso, y elegir el evaluador de las entrevistas.</p>
     </Shell>
-  );
-}
-
-export function AchievementsPage() {
-  const catalog = useCatalog();
-  const save = useSave();
-  const views = achievementViews(catalog, save);
-  const unlocked = views.filter((v) => v.unlockedAt).length;
-  return (
-    <div className={styles.wrap}>
-      <Card aria-labelledby="ach-title">
-        <CardHeader level="h1" id="ach-title" title={`Logros · ${unlocked} de ${views.length}`} />
-        <ul className={styles.badges}>
-          {views.map((v) => (
-            <AchievementBadge key={v.achievement.id} view={v} color={achievementColor(catalog, v.achievement.id)} />
-          ))}
-        </ul>
-      </Card>
-    </div>
   );
 }

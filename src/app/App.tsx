@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { createHashRouter, RouterProvider } from 'react-router';
+import { AchievementToasts } from '@core/achievements';
 import { CatalogProvider, type Catalog } from '@core/content';
 import { UnitRegistryProvider, type UnitRegistry } from '@core/units';
+import { achievementColor } from './colors';
 import { routes } from './routes';
 
 const router = createHashRouter(routes);
@@ -24,6 +26,7 @@ export function App({ catalog, registry }: AppProps) {
     <CatalogProvider catalog={catalog}>
       <UnitRegistryProvider registry={registry}>
         <RouterProvider router={router} />
+        <AchievementToasts colorFor={(id) => achievementColor(catalog, id)} />
       </UnitRegistryProvider>
     </CatalogProvider>
   );
