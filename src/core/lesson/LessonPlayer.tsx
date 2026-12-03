@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
-import { X } from 'lucide-react';
-import type { Lesson, MascotConfig, Step } from '../content/types';
+import { RotateCcw, X } from 'lucide-react';
+import type { Lesson, LessonStep, MascotConfig } from '../content/types';
 import { Echo, SpeechBubble } from '../mascot';
 import { Button, ButtonLink, LevelTag, Markdown } from '../ui';
 import {
@@ -34,13 +34,13 @@ export interface LessonPlayerProps {
   next?: { to: string; title: string };
   onSave(attempt: LessonAttempt): void;
   onFinish(summary: LessonSummary): void;
-  /** «Repetir lección»: descarta el intento guardado. */
+  /** «Reiniciar» / «Repetir lección»: descarta el intento guardado. */
   onRestart(): void;
 }
 
 type Phase = 'context' | 'steps' | 'summary';
 
-const stepLabel = (s: Step | undefined) =>
+const stepLabel = (s: LessonStep | undefined) =>
   !s ? '' : s.type === 'theory' || s.type === 'lab' ? s.title : 'prompt' in s && s.prompt ? s.prompt : s.type === 'fill' ? s.template : '';
 
 /** Reproductor de lecciones (academia-spec §6 y §11.3). */
@@ -52,6 +52,10 @@ export function LessonPlayer(props: LessonPlayerProps) {
   const [summary, setSummary] = useState<LessonSummary>();
   const dirty = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  /** Qué confirma el diálogo: salir con una respuesta a medias o reiniciar con progreso. */
+  const [confirm, setConfirm] = useState<'exit' | 'restart'>('exit');
+  /** Se incrementa al reiniciar, para que el paso se monte de nuevo aunque la posición coincida. */
+  const [run, setRun] = useState(0);
 
   const item = currentItem(attempt);
   const step = item ? stepById(lesson, item.stepId) : undefined;
@@ -60,8 +64,10 @@ export function LessonPlayer(props: LessonPlayerProps) {
   const exit = useCallback(() => navigate(exitTo), [navigate, exitTo]);
   const requestExit = useCallback(
     (isDirty = dirty.current) => {
-      if (isDirty) dialog.current?.showModal();
-      else exit();
+      if (isDirty) {
+        setConfirm('exit');
+        dialog.current?.showModal();
+      } else exit();
     },
     [exit],
   );
@@ -97,10 +103,22 @@ export function LessonPlayer(props: LessonPlayerProps) {
   };
 
   const restart = () => {
+    dialog.current?.close();
+    dirty.current = false;
     onRestart();
     commit(startAttempt(lesson));
+    setRun((r) => r + 1);
     setSummary(undefined);
     setPhase(lesson.context ? 'context' : 'steps');
+  };
+
+  /** Botón «Reiniciar»: pide confirmación si ya hay algo hecho en este intento. */
+  const requestRestart = () => {
+    const hasProgress = latest.current.queue.some((q) => q.outcome) || dirty.current;
+    if (hasProgress) {
+      setConfirm('restart');
+      dialog.current?.showModal();
+    } else restart();
   };
 
   // Esc fuera de los pasos (contexto y resumen): salir directamente.
@@ -138,6 +156,14 @@ export function LessonPlayer(props: LessonPlayerProps) {
         <span className={styles.tag}>
           {unitTitle} · {phase === 'steps' ? level : lesson.level}
         </span>
+        {phase !== 'summary' && (
+          <button type="button" className={styles.restart} onClick={requestRestart} aria-label="Reiniciar la lección" title="Reiniciar la lección">
+            <RotateCcw size={18} aria-hidden="true" />
+            <span className={styles.restartLabel} aria-hidden="true">
+              Reiniciar
+            </span>
+          </button>
+        )}
       </header>
 
       {phase === 'context' && (
@@ -166,7 +192,7 @@ export function LessonPlayer(props: LessonPlayerProps) {
 
       {phase === 'steps' && step && item && (
         <StepStage
-          key={attempt.position}
+          key={`${run}-${attempt.position}`}
           step={step}
           item={item}
           lessonKind={lesson.kind ?? 'lesson'}
@@ -185,17 +211,21 @@ export function LessonPlayer(props: LessonPlayerProps) {
         <Summary lesson={lesson} summary={summary} exitTo={exitTo} next={next} onRestart={restart} />
       )}
 
-      <dialog ref={dialog} className={styles.dialog} aria-labelledby="exit-title">
-        <h2 id="exit-title" className={styles.dialogTitle}>
-          ¿Salir de la lección?
+      <dialog ref={dialog} className={styles.dialog} aria-labelledby="confirm-title">
+        <h2 id="confirm-title" className={styles.dialogTitle}>
+          {confirm === 'exit' ? '¿Salir de la lección?' : '¿Reiniciar la lección?'}
         </h2>
-        <p className={styles.dialogText}>Tienes una respuesta sin comprobar. Lo demás está guardado y podrás seguir donde lo dejaste.</p>
+        <p className={styles.dialogText}>
+          {confirm === 'exit'
+            ? 'Tienes una respuesta sin comprobar. Lo demás está guardado y podrás seguir donde lo dejaste.'
+            : 'Empezarás desde el primer paso y se perderán las respuestas de este intento. Si ya la habías completado, se conservan tus puntuaciones.'}
+        </p>
         <form method="dialog" className={styles.actions}>
           <Button type="submit" variant="secondary" autoFocus>
             Seguir aquí
           </Button>
-          <Button type="button" onClick={exit}>
-            Salir
+          <Button type="button" onClick={confirm === 'exit' ? exit : restart}>
+            {confirm === 'exit' ? 'Salir' : 'Reiniciar'}
           </Button>
         </form>
       </dialog>

@@ -61,6 +61,27 @@
   background: var(--brand);
 }
 
+.restart {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch);
+  padding: 0 12px;
+  border-radius: var(--radius-control-sm);
+  background: none;
+  border: 1px solid var(--border-strong);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.restart:hover {
+  color: var(--ink);
+  background: var(--panel);
+}
+
 .tag {
   flex: none;
   font-family: var(--font-mono);
@@ -316,6 +337,14 @@
 
   .bar {
     gap: 3px;
+  }
+
+  .restart {
+    padding: 0 10px;
+  }
+
+  .restartLabel {
+    display: none;
   }
 
   .introHead {
