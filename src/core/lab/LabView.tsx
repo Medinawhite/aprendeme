@@ -247,7 +247,7 @@ export function LabView({ step, simulator, mascot, labelId, eyebrow, skippable, 
 
       <footer className={styles.footer}>
         <div className={styles.footerInner}>
-          <p className={styles.footerNote}>
+          <p className={styles.footerNote} data-complete={complete || undefined}>
             {complete ? (step.outro ? <Markdown inline text={step.outro} /> : '¡Lab completado!') : 'Los objetivos se marcan solos en cuanto el estado de la consola los cumple.'}
           </p>
           {skippable && !complete && (

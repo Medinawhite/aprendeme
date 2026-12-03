@@ -412,6 +412,13 @@
   font-size: var(--fs-small);
 }
 
+/* En móvil el pie ocupa mucho: el recordatorio ya lo dice Echo, solo queda el cierre del lab. */
+@media (max-width: 600px) {
+  .footerNote:not([data-complete]) {
+    display: none;
+  }
+}
+
 .dialog {
   max-width: 440px;
   width: calc(100% - 32px);

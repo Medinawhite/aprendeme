@@ -35,7 +35,7 @@ aprendeme/
 
 ## Unidad Docker
 
-9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 239 pasos · 2 entrevistas (Junior y Mid) · 13 logros · 14 diagramas.
+9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 277 pasos · 2 entrevistas (Junior y Mid) · 13 logros · 14 diagramas.
 
 Las lecciones no llevan preguntas abiertas de entrevista: esa práctica está en las entrevistas Junior y Mid.
 
@@ -63,14 +63,14 @@ Requisitos: Node 20+ y Python 3 (para el validador).
 ```
 src/
   main.tsx            arranque: carga content/, lo valida (solo en dev) y monta la app
-  app/                rutas, layout y pantallas (Inicio, Mapa de unidad, Lección…)
+  app/                rutas, layout y pantallas (Inicio, Mapa de unidad, Lección, Sandbox, Logros, Ajustes…)
   core/               núcleo, no conoce ninguna unidad concreta
     content/          tipos (§5.2), esquemas Zod, carga, catálogo y pantalla de errores
     lesson/           motor de lecciones (cola, reencolado, puntuación) y reproductor
-    lab/              sesión de lab, motor de checks, terminal, editor (CodeMirror) y vista del lab
+    lab/              sesión de lab, motor de checks, terminal, editor (CodeMirror), vista del lab y sandbox
     steps/            un componente por tipo de paso
-    progress/         guardado SaveV1 en localStorage y cálculos de progreso
-    achievements/     estado de los logros e insignias
+    progress/         guardado SaveV1 en localStorage, cálculos de progreso y exportar/importar
+    achievements/     motor de logros, insignias y avisos de desbloqueo
     mascot/           <Echo state size /> a partir de design/echo/*.svg
     ui/               tokens, fuentes, Markdown, bloques de código y componentes base
     sim/              contrato de simulador y utilidades: tokenizer de shell, PRNG, FS virtual, tablas

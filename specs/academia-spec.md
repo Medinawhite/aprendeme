@@ -357,7 +357,7 @@ Segmentada, un segmento por paso (los reencolados añaden segmento). Colores: ve
 
 ### 7.5 Sandbox
 
-Cada unidad con simulador ofrece una consola libre (`track.sandbox`), sin objetivos, con el estado guardado mientras dure la sesión y botón **Reiniciar**.
+Cada unidad con simulador ofrece una consola libre (`track.sandbox`), sin objetivos, con el estado guardado mientras dure la sesión y botón **Reiniciar**. Si `track.sandbox.files` trae ficheros, se muestran en el editor, todos editables.
 
 ---
 
@@ -412,6 +412,7 @@ interface SaveV1 {
   lessons: Record<string, { status: 'in-progress' | 'completed'; stepIndex?: number;
                             bestScore?: number; lastScore?: number; completedAt?: string;
                             toReview?: string[]; labs?: Record<string, { usedHints: number; usedSolution: boolean }>;
+                            comeback?: boolean;   // logro `comeback`
                             attempt?: { queue: { stepId: string; retry: boolean; outcome?: 'ok' | 'fail' | 'done' | 'skipped' }[];
                                         position: number } }>;   // intento en curso, para retomar
   interviews: Record<string, { attempts: { at: string; score: number; breakdown: Record<string, number>; weak: string[] }[] }>;
@@ -453,7 +454,7 @@ Tipos de regla que el núcleo debe soportar:
 | `interview-improvement` | `delta` | una entrevista mejora ≥ delta puntos sobre el intento anterior |
 | `comeback` | — | aciertas en el reintento una pregunta fallada antes |
 
-Cuando se desbloquea un logro: toast con la insignia y Echo `achievement`. Pantalla **Logros** con todas las insignias (desbloqueadas a color; pendientes en gris con progreso si lo tienen).
+Cuando se desbloquea un logro: toast con la insignia y Echo `achievement` (`AchievementToasts`, montado en la raíz: escucha cada cambio del progreso, así también desbloquea los logros que ya se cumplían o que llegan con una importación). Pantalla **Logros** con todas las insignias (desbloqueadas a color; pendientes en gris con progreso si lo tienen).
 
 ---
 
@@ -593,7 +594,7 @@ Iconos de trazo (24 px, stroke 2) dibujados en SVG o de Lucide. Nada de emoji.
 **Aceptación del MVP:**
 - [ ] Se pueden recorrer las 40 lecciones y 8 troubleshooting de Docker y las dos entrevistas sin errores.
 - [x] Todos los labs se completan con su `solution` (test automático en verde: `src/units/docker/__tests__/golden.test.ts`, 46 labs de lecciones + 4 de entrevistas).
-- [ ] El progreso sobrevive a recargar la página y se puede exportar e importar.
+- [x] El progreso sobrevive a recargar la página y se puede exportar e importar (Ajustes; `src/core/progress/backup.test.ts`).
 - [ ] Añadir una unidad ficticia de prueba (solo con preguntas) no requiere tocar `src/core/`.
 - [ ] Lighthouse accesibilidad ≥ 95; la app funciona a 360 px.
 - [x] `tools/validate_content.py` sin errores.
