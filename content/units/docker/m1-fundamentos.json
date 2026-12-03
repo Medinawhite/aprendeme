@@ -85,6 +85,12 @@
           "explain": "Los cgroups (control groups) ponen límites y contabilizan recursos. Cuando un contenedor supera su límite de memoria, el kernel lo mata (OOM)."
         },
         {
+          "id": "docker.m1.l1.s8",
+          "type": "theory",
+          "title": "¿Y en Mac o Windows?",
+          "body": "Los contenedores Linux necesitan un **kernel Linux**, y macOS y Windows no lo tienen.\n\nPor eso **Docker Desktop** arranca por debajo una **VM Linux ligera** que no ves: la CLI corre en tu sistema, pero el daemon y los contenedores viven dentro de esa VM.\n\nEn un servidor Linux no hace falta ninguna VM: los contenedores usan directamente el kernel del host."
+        },
+        {
           "id": "docker.m1.l1.s7",
           "type": "truefalse",
           "prompt": "En un Mac o Windows, Docker Desktop ejecuta los contenedores Linux dentro de una VM Linux ligera.",
@@ -149,6 +155,16 @@
           "explain": "El socket Unix del daemon. Quien puede escribir en él controla Docker, y por tanto el host."
         },
         {
+          "id": "docker.m1.l2.s8",
+          "type": "theory",
+          "title": "El socket es la llave",
+          "body": "El daemon corre como **root** y obedece a cualquiera que pueda escribir en `/var/run/docker.sock`. Consecuencias:\n\n- Meter a un usuario en el grupo `docker` equivale a darle root en esa máquina.\n- **Montar el socket dentro de un contenedor** le da a ese contenedor el control del daemon: puede lanzar otro contenedor privilegiado que monte el `/` del host.\n\nSe hace a veces (agentes de CI, paneles como Portainer), pero sabiendo que es acceso total al host.",
+          "code": {
+            "lang": "bash",
+            "text": "# Esto da a 'agente' el control total de Docker (y del host)\ndocker run -v /var/run/docker.sock:/var/run/docker.sock agente"
+          }
+        },
+        {
           "id": "docker.m1.l2.s5",
           "type": "mcq",
           "prompt": "¿Por qué es delicado montar `/var/run/docker.sock` dentro de un contenedor?",
@@ -161,6 +177,16 @@
           "answer": 0,
           "explain": "Con acceso al socket puedes lanzar un contenedor privilegiado que monte `/` del host. Es equivalente a dar root.",
           "level": "J/M"
+        },
+        {
+          "id": "docker.m1.l2.s9",
+          "type": "theory",
+          "title": "¿Me oye el daemon?",
+          "body": "Dos comandos para comprobar que la CLI llega al daemon:\n\n- `docker version`: muestra un bloque **Client** (la CLI) y otro **Server** (el motor). Si falta el de Server, no hay conexión.\n- `docker info`: estado del motor (contenedores, imágenes, *Storage Driver*, *Cgroup Driver*…).\n\n`docker --version` solo pregunta al binario local, así que responde aunque el daemon esté caído. Lo que necesita al daemon (`docker ps`, `docker run`…) falla entonces con:\n\n`Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?`",
+          "code": {
+            "lang": "bash",
+            "text": "docker version\ndocker info"
+          }
         },
         {
           "id": "docker.m1.l2.s6",
@@ -216,7 +242,7 @@
           "id": "docker.m1.l3.s1",
           "type": "theory",
           "title": "Plantilla e instancia",
-          "body": "- Una **imagen** es una plantilla **de solo lectura** formada por capas: ficheros + metadatos (comando por defecto, variables, puertos…).\n- Un **contenedor** es una imagen en ejecución: las capas de la imagen + **una capa escribible** propia + un proceso.\n\nComo en programación: la imagen es la **clase** y el contenedor, el **objeto**. De una imagen puedes lanzar todos los contenedores que quieras.",
+          "body": "- Una **imagen** es una plantilla **de solo lectura** formada por capas: ficheros + metadatos (comando por defecto, variables, puertos…).\n- Un **contenedor** es una imagen en ejecución: las capas de la imagen + **una capa escribible** propia + un proceso. Esa capa vive y muere con el contenedor: al borrarlo, lo que escribió se pierde.\n\nComo en programación: la imagen es la **clase** y el contenedor, el **objeto**. De una imagen puedes lanzar todos los contenedores que quieras.",
           "diagram": "image-vs-container.svg"
         },
         {
@@ -258,6 +284,16 @@
           ],
           "answer": 0,
           "explain": "La capa escribible vive y muere con el contenedor. Para datos que importan: volúmenes (módulo 5)."
+        },
+        {
+          "id": "docker.m1.l3.s7",
+          "type": "theory",
+          "title": "Lanzar y listar",
+          "body": "Para arrancar un contenedor usas `docker run` con algunas opciones:\n\n- `-d` (*detached*): en segundo plano; te devuelve la terminal.\n- `--name mi-web`: un nombre fijo. Sin él, Docker inventa uno (`quirky_turing`).\n- `nginx:1.27`: la imagen, con formato `nombre:tag`. Si no la tienes en local, Docker la descarga.\n\nPara mirar qué hay:\n\n- `docker ps`: contenedores en marcha.\n- `docker images`: imágenes que tienes en local.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name mi-web nginx:1.27\ndocker ps\ndocker images"
+          }
         },
         {
           "id": "docker.m1.l3.s6",
@@ -320,6 +356,22 @@
       ],
       "context": "Toca teclear. Lo importante no es el mensaje, sino entender por qué el contenedor se para solo.",
       "steps": [
+        {
+          "id": "docker.m1.l4.s7",
+          "type": "theory",
+          "title": "Qué hace docker run",
+          "body": "`docker run hello-world` encadena varios pasos:\n\n1. Busca la imagen en local. Si no está, avisa (`Unable to find image 'hello-world:latest' locally`) y la descarga de Docker Hub (*pull*).\n2. **Crea** el contenedor (lo mismo que `docker create`).\n3. Lo **arranca** (lo mismo que `docker start`) y te enseña su salida.\n\nRegla de oro: **un contenedor vive lo que vive su proceso principal** (PID 1). `hello-world` imprime un mensaje y termina, así que su contenedor se para solo y queda `Exited (0)`: parado, pero no borrado."
+        },
+        {
+          "id": "docker.m1.l4.s8",
+          "type": "theory",
+          "title": "Ver y borrar contenedores",
+          "body": "- `docker ps`: solo los contenedores **en ejecución**. Si no hay ninguno, sale la cabecera sin filas.\n- `docker ps -a` (`--all`): todos, también los parados (`Exited`) y los recién creados.\n- `docker rm <nombre>`: borra un contenedor parado. Si está en marcha, páralo antes o fuerza con `-f`.\n\nCon `--name` eliges el nombre al crearlo, y luego lo usas en lugar del ID.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run --name prueba hello-world\ndocker ps        # vacío: ya terminó\ndocker ps -a     # aquí está, Exited (0)\ndocker rm prueba"
+          }
+        },
         {
           "id": "docker.m1.l4.s1",
           "type": "lab",

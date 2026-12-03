@@ -18,9 +18,13 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 
 - **Un concepto por lección**, 5–10 minutos, 5–8 pasos.
 - `context`: una frase de por qué importa (trabajo real o entrevista).
-- Estructura típica: [teoría 0–1] → 3–5 preguntas variadas → 1 lab.
+- Estructura típica: teoría → preguntas sobre esa teoría → (otra teoría → sus preguntas…) → 1 lab. Cada tarjeta va **justo antes** de los pasos que la usan.
 - **Sin preguntas abiertas de entrevista** (`interview`) en las lecciones: solo van en `interview-junior.json` e `interview-mid.json`. El validador lo rechaza.
-- **Teoría solo si hace falta** (cómo funciona por dentro, modelo mental, tabla de referencia). Máximo ~120 palabras por tarjeta, listas cortas, un bloque de código si ayuda. Diagrama si la estructura se entiende mejor viéndola.
+- **Explica antes de preguntar.** Ninguna pregunta ni lab da por sabido algo (concepto, comando, flag, instrucción, mensaje de error) que no se haya explicado antes en una tarjeta de teoría de la misma lección o en una lección anterior. El validador avisa de los comandos, flags e instrucciones sin explicar; los conceptos revísalos tú.
+- Tarjetas **cortas**: 60–120 palabras, listas breves y un bloque `code` con un ejemplo si ayuda. Diagrama si la estructura se entiende mejor viéndola. Mejor dos tarjetas pequeñas, cada una antes de sus preguntas, que una grande al principio.
+- Los ejemplos de la teoría usan **otros nombres** que el lab (`mi-web` en vez de `web1`), para que el lab no sea copiar y pegar.
+- Los troubleshooting no llevan teoría: los comandos para diagnosticar se enseñan en las lecciones anteriores del módulo.
+- Los títulos de las tarjetas son texto plano: sin comillas invertidas.
 - Varía los tipos: no más de 2 `mcq` seguidos.
 - Etiqueta el `level` de la lección y, si un paso es más difícil que la lección, ponle `level` propio.
 
@@ -36,7 +40,7 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 | `predict` | entender salidas y errores | Salidas/errores **literales** de la herramienta real. |
 | `interview` | preguntas abiertas, **solo en las entrevistas** (nunca en lecciones) | `modelAnswer` de 60–120 palabras como lo diría un buen candidato; 4–6 `keyPoints` verificables. |
 
-**`explain` es donde se enseña:** 1–2 frases que dicen **por qué** es así y añaden un dato útil (el error exacto, el flag relacionado, la trampa típica). Se muestra se acierte o se falle, así que no empieces con «¡Correcto!».
+**`explain` refuerza:** 1–2 frases que dicen **por qué** es así y añaden un dato útil (el error exacto, el flag relacionado, la trampa típica). Puede ampliar, pero nunca es la primera vez que aparece algo que la pregunta necesitaba. Se muestra se acierte o se falle, así que no empieces con «¡Correcto!».
 
 ## Laboratorios
 
@@ -66,6 +70,7 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 
 - [ ] Cada lección enseña un concepto y tiene `context`.
 - [ ] Ninguna opción de `mcq` es absurda; las correctas no siguen un patrón.
+- [ ] Todo lo que pregunta cada paso se ha explicado antes (y el validador no da avisos de «da por sabido»).
 - [ ] Todas las `explain` explican el porqué.
 - [ ] Los comandos, flags y mensajes son reales y actuales.
 - [ ] Cada lab tiene nombres concretos en el `brief`, objetivos de estado, pistas progresivas y una `solution` que funciona.

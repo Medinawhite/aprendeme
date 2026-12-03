@@ -99,6 +99,66 @@ def validate_step(s, where, unit_dir, unit_checks, ids):
             if f not in s.get("editable", []): warn(w, f"`solutionFiles` contiene {f}, que no es editable")
     if t == "interview" and len(s.get("keyPoints", [])) < 2: warn(w, "pocas `keyPoints`")
 
+# --- «Explica antes de preguntar» (academia-spec §2) -------------------------------------------
+# Los comandos, flags e instrucciones que una pregunta o un lab dan por sabidos deben haber
+# aparecido antes: en la teoría previa de la misma lección o en una lección anterior.
+BACKTICK = re.compile(r"`([^`\n]+)`")
+CMD = re.compile(r"\b(docker(?: (?:compose|buildx|network|volume|image|container|system|scout))? [a-z][\w-]*)")
+FLAG = re.compile(r"(?<![\w-])(--?[a-zA-Z][\w-]*)")
+INSTR = re.compile(r"^\s*([A-Z]{3,11})\s", re.M)
+
+def code_text(code):
+    return code.get("text", "") if isinstance(code, dict) else (code or "")
+
+def step_text(s):
+    """Todo el texto de un paso: lo que el usuario ya ha visto al terminarlo."""
+    parts = [s.get(k) or "" for k in ("title", "body", "prompt", "template", "command", "brief", "explain", "outro")]
+    parts.append(code_text(s.get("code")))
+    parts += [o if isinstance(o, str) else json.dumps(o) for o in s.get("options", [])]
+    parts += s.get("items", []) + s.get("hints", []) + s.get("solution", [])
+    parts += [g.get("text", "") for g in s.get("goals", [])]
+    parts += list((s.get("files") or {}).values()) + list((s.get("solutionFiles") or {}).values())
+    return "\n".join(p for p in parts if isinstance(p, str))
+
+def asked_terms(s):
+    """Lo que el paso da por sabido. No cuentan `explain` ni `hints`: llegan después."""
+    frags = []
+    for k in ("prompt", "template", "brief"):
+        frags += BACKTICK.findall(s.get(k) or "")
+    for o in s.get("options", []):
+        if isinstance(o, str): frags += BACKTICK.findall(o)
+    for g in s.get("goals", []):
+        frags += BACKTICK.findall(g.get("text", ""))
+    if s.get("type") == "predict": frags.append(s.get("command", ""))
+    if s.get("type") == "lab": frags += s.get("solution", [])
+    terms = set()
+    for f in frags:
+        terms |= set(CMD.findall(f))
+        terms |= set(FLAG.findall(f))
+    blocks = [code_text(s.get("code"))]
+    if s.get("type") == "lab": blocks += list((s.get("solutionFiles") or {}).values())
+    for b in blocks:
+        terms |= set(INSTR.findall(b))
+    return terms
+
+def known(term, text):
+    if term.startswith("-"):
+        return re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", text) is not None
+    return term.lower() in text.lower()
+
+def check_taught(lessons):
+    seen = ""
+    for l in lessons:
+        before = seen
+        for s in l["steps"]:
+            if s.get("type") == "theory":
+                before += "\n" + step_text(s)
+                continue
+            missing = sorted(t for t in asked_terms(s) if not known(t, before))
+            if missing:
+                warn(f"{l['id']} › {s.get('id')}", "da por sabido algo que aún no se ha explicado: " + ", ".join(f"`{m}`" for m in missing))
+        seen += "\n" + "\n".join(step_text(s) for s in l["steps"])
+
 def main():
     only = sys.argv[sys.argv.index("--unit") + 1] if "--unit" in sys.argv else None
     units = load(os.path.join(ROOT, "units.json")) or {"units": []}
@@ -115,11 +175,13 @@ def main():
         track = load(os.path.join(udir, "track.json"))
         if not track: continue
         lesson_ids, step_ids = set(), set()
+        ordered = []
         for mref in track["modules"]:
             m = load(os.path.join(udir, mref["file"]))
             if not m: continue
             if m["id"] != mref["id"]: err(mref["file"], f"id {m['id']} ≠ {mref['id']} en track.json")
             if not re.fullmatch(rf"{uid}\.m\d+", m["id"]): err(mref["file"], f"id de módulo con formato inválido: {m['id']}")
+            ordered += m["lessons"]
             for l in m["lessons"]:
                 lid = l["id"]
                 if lid in lesson_ids: err(lid, "id de lección duplicado")
@@ -136,6 +198,7 @@ def main():
                     total["steps"] += 1
                     total["labs"] += s.get("type") == "lab"
                     validate_step(s, lid, udir, unit_checks, step_ids)
+        check_taught(ordered)
         for key in ("junior", "mid"):
             f = track.get("interviews", {}).get(key)
             if not f: err(uid, f"falta la entrevista {key}"); continue

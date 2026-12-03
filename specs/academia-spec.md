@@ -31,8 +31,8 @@
 | De 0 a Mid | Cada unidad sube de dificultad: `J` (Junior) → `J/M` (Junior/Mid) → `M` (Mid). Cada lección y paso lleva su nivel. |
 | Nada bloqueado | Todo se puede abrir siempre. El progreso es informativo; la app **sugiere** qué toca, no lo impone. |
 | Extensión adaptada | Ninguna cifra fija de módulos, lecciones o preguntas: cada unidad dura lo que necesita su tecnología. |
-| Práctica primero | Preguntas cortas y consolas simuladas. La teoría solo aparece cuando no se puede aprender practicando. |
-| Se aprende del feedback | Todas las respuestas, aciertes o falles, muestran una explicación breve. Ahí está la enseñanza. |
+| Explica antes de preguntar | Ninguna pregunta ni lab da por sabido algo que no se haya explicado antes: en una tarjeta de teoría corta de la misma lección, justo antes de usarlo, o en una lección anterior. Luego se practica mucho: preguntas cortas y consolas simuladas. El validador avisa de los comandos, flags e instrucciones que se usan sin haberlos explicado. |
+| Se refuerza con el feedback | Todas las respuestas, aciertes o falles, muestran una explicación breve que añade el porqué o un dato útil. |
 | Orientado a entrevista | Cada unidad tiene dos entrevistas simuladas (Junior y Mid) separadas de las lecciones. |
 | Estética de programación | Tema oscuro tipo IDE, terminal y editor como protagonistas, tipografía monoespaciada en lo técnico. |
 
