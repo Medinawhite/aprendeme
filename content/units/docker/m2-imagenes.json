@@ -21,7 +21,7 @@
           "id": "docker.m2.l1.s1",
           "type": "theory",
           "title": "Anatomía de un nombre de imagen",
-          "body": "`registro/namespace/repositorio:tag`\n\n- `ghcr.io/acme/pagos:2.1.0` → registro `ghcr.io`, organización `acme`, repositorio `pagos`, tag `2.1.0`.\n- Si omites el **registro**, Docker usa `docker.io` (Docker Hub).\n- En Docker Hub, si omites el **namespace**, usa `library` (imágenes oficiales).\n- Si omites el **tag**, usa `latest`.",
+          "body": "`registro/namespace/repositorio:tag`\n\n- `ghcr.io/acme/pagos:2.1.0` → registro `ghcr.io`, organización `acme`, repositorio `pagos`, tag `2.1.0`.\n- Si omites el **registro**, Docker usa `docker.io` (Docker Hub).\n- En Docker Hub, si omites el **namespace**, usa `library` (imágenes oficiales).\n- Si omites el **tag**, usa `latest`.\n\n`docker pull <imagen>` descarga una imagen sin ejecutarla, rellenando lo que falte con esos valores por defecto.",
           "diagram": "image-name.svg"
         },
         {
@@ -48,6 +48,16 @@
             "2.1.0"
           ],
           "explain": "Registro → namespace (usuario u organización) → repositorio → tag."
+        },
+        {
+          "id": "docker.m2.l1.s7",
+          "type": "theory",
+          "title": "latest no significa «lo último»",
+          "body": "- `latest` es **solo el tag por defecto**: apunta a lo último que alguien etiquetó como `latest`, que puede no ser la versión más reciente (o no existir).\n- Los tags se pueden mover, así que `latest` hoy y `latest` mañana pueden ser imágenes distintas. En producción eso impide saber qué corre y volver atrás: usa tags concretos (`2.1.0`, el SHA del commit).\n- `docker tag ORIGEN DESTINO` le pone **otro nombre** a una imagen que ya tienes. No copia nada: los dos nombres comparten IMAGE ID.",
+          "code": {
+            "lang": "bash",
+            "text": "docker tag mi-app:1.0 registry.example.com/equipo/mi-app:1.0"
+          }
         },
         {
           "id": "docker.m2.l1.s4",
@@ -93,6 +103,16 @@
         "prune"
       ],
       "steps": [
+        {
+          "id": "docker.m2.l2.s7",
+          "type": "theory",
+          "title": "Gestionar imágenes locales",
+          "body": "- `docker pull nginx:1.27`: descarga una imagen.\n- `docker images` (o `docker image ls`): lista las que tienes, con su tamaño.\n- `docker rmi nginx:1.27` (o `docker image rm`): borra una imagen. Ojo: `rm` es para **contenedores** y `rmi` para **imágenes**.\n\nDocker **no borra una imagen que usa algún contenedor**, aunque esté parado. Falla con `conflict: unable to remove repository reference … container … is using its referenced image`. Borra antes el contenedor.",
+          "code": {
+            "lang": "bash",
+            "text": "docker pull alpine:3.20\ndocker images\ndocker rm viejo        # el contenedor que la usaba\ndocker rmi alpine:3.20"
+          }
+        },
         {
           "id": "docker.m2.l2.s1",
           "type": "lab",
@@ -182,6 +202,12 @@
           "explain": "`rm` → contenedores (`docker container rm`). `rmi` → imágenes (`docker image rm`)."
         },
         {
+          "id": "docker.m2.l2.s8",
+          "type": "theory",
+          "title": "Variantes: -alpine y -slim",
+          "body": "Muchas imágenes oficiales publican variantes del mismo software con distinta base:\n\n- `nginx:1.27`: sobre **Debian**. Completa y compatible, pero grande (~190 MB).\n- `nginx:1.27-alpine`: sobre **Alpine Linux**, una distribución mínima (~8 MB) con musl y busybox en vez de glibc y GNU. Mucho más pequeña y con menos superficie de ataque, aunque algún binario compilado para glibc puede fallar.\n- `-slim`: Debian recortada, un punto intermedio."
+        },
+        {
           "id": "docker.m2.l2.s4",
           "type": "mcq",
           "prompt": "`nginx:1.27` pesa unos 190 MB y `nginx:1.27-alpine` unos 48 MB. ¿Por qué?",
@@ -193,6 +219,16 @@
           ],
           "answer": 0,
           "explain": "Alpine es una distribución mínima (~8 MB). Menos tamaño y menos superficie de ataque, a cambio de usar musl en vez de glibc."
+        },
+        {
+          "id": "docker.m2.l2.s9",
+          "type": "theory",
+          "title": "Limpiar espacio",
+          "body": "Con el uso se acumulan restos:\n\n- Imágenes **colgantes** (*dangling*), que salen como `<none>:<none>`: quedan al reconstruir con el mismo tag, porque la versión vieja pierde el nombre.\n- Contenedores **parados** que nadie borró.\n\nPara limpiar:\n\n- `docker system df`: cuánto ocupan imágenes, contenedores y volúmenes.\n- `docker container prune`: borra los contenedores parados.\n- `docker image prune`: borra **solo** las colgantes. Con `-a`, todas las que no usa ningún contenedor, aunque esté parado.\n- Todos piden confirmación; `-f` la salta (útil en scripts).",
+          "code": {
+            "lang": "bash",
+            "text": "docker system df\ndocker container prune -f\ndocker image prune -f"
+          }
         },
         {
           "id": "docker.m2.l2.s5",
@@ -228,7 +264,7 @@
           "id": "docker.m2.l3.s1",
           "type": "theory",
           "title": "Una imagen es una pila de capas",
-          "body": "Cada instrucción del Dockerfile que modifica ficheros (`RUN`, `COPY`, `ADD`) crea una **capa** de solo lectura. Las capas se identifican por su contenido y **se comparten** entre imágenes.\n\nEl contenedor añade arriba una **capa escribible**. Si modifica un fichero de una capa inferior, primero se **copia** a la capa escribible y se modifica ahí: **copy-on-write**. El *storage driver* que lo hace posible en Linux es normalmente `overlay2`.",
+          "body": "Las imágenes se construyen con un **Dockerfile**, una receta de instrucciones (la verás en el módulo 4). Cada instrucción del Dockerfile que modifica ficheros (`RUN`, `COPY`, `ADD`) crea una **capa** de solo lectura. Las capas se identifican por su contenido y **se comparten** entre imágenes.\n\nEl contenedor añade arriba una **capa escribible**. Si modifica un fichero de una capa inferior, primero se **copia** a la capa escribible y se modifica ahí: **copy-on-write**. El *storage driver* que lo hace posible en Linux es normalmente `overlay2`.",
           "diagram": "layers-cow.svg"
         },
         {
@@ -237,6 +273,16 @@
           "prompt": "Dos imágenes construidas sobre `node:20-alpine` comparten en disco las capas de esa base.",
           "answer": true,
           "explain": "Las capas son direccionables por contenido: si son idénticas, se guardan una sola vez y se descargan una sola vez."
+        },
+        {
+          "id": "docker.m2.l3.s7",
+          "type": "theory",
+          "title": "Ver las capas",
+          "body": "`docker history <imagen>` lista las capas de una imagen, de la más reciente a la más antigua, con su **tamaño** y la instrucción que la creó (columna `CREATED BY`).\n\nComo las capas son **inmutables**, borrar un fichero en una instrucción posterior no lo quita de la imagen: la capa nueva solo lo **oculta**, y sigue pesando lo mismo en la de abajo. Para que no ocupe, hay que crearlo y borrarlo en la **misma** instrucción.",
+          "code": {
+            "lang": "bash",
+            "text": "docker history alpine:3.20"
+          }
         },
         {
           "id": "docker.m2.l3.s3",
@@ -358,6 +404,12 @@
             "@"
           ],
           "explain": "La sintaxis es `repositorio@sha256:<hash>`."
+        },
+        {
+          "id": "docker.m2.l4.s7",
+          "type": "theory",
+          "title": "Un tag, varias plataformas",
+          "body": "Un mismo tag sirve para máquinas distintas: `node:20` funciona en un portátil con chip ARM y en un servidor x86.\n\nEs posible porque el tag no apunta a una imagen, sino a un **índice multiplataforma** (*manifest list* o índice OCI). Tiene una entrada por plataforma (`linux/amd64`, `linux/arm64`…), y cada entrada es una imagen distinta **con su propio digest**. Al hacer pull, Docker elige la de tu arquitectura."
         },
         {
           "id": "docker.m2.l4.s5",
