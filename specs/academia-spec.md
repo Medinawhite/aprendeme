@@ -45,8 +45,8 @@ Academia
 └── Unidad (docker, git, …)                ← content/units/<unidad>/
     ├── Módulo (m1 … mN)                    ← un fichero JSON por módulo
     │   └── Lección (normal o troubleshooting)
-    │       └── Paso (theory, mcq, truefalse, fill, order, spot-bug, predict, lab, interview)
-    ├── Entrevista Junior                   ← interview-junior.json
+    │       └── Paso (theory, mcq, truefalse, fill, order, spot-bug, predict, lab)
+    ├── Entrevista Junior                   ← interview-junior.json (además admite pasos interview)
     ├── Entrevista Mid                      ← interview-mid.json
     ├── Logros de la unidad                 ← achievements.json
     ├── Diagramas                           ← diagrams/*.svg
@@ -57,7 +57,7 @@ Academia
 - **Paso**: una pantalla dentro de la lección.
 - **Lab**: paso con consola simulada (y editor opcional) y objetivos verificables.
 - **Sandbox**: consola libre de una unidad, sin objetivos ni progreso.
-- **Entrevista**: secuencia de pasos (preguntas abiertas, rápidas y labs) evaluada al final con un informe.
+- **Entrevista**: secuencia de pasos (preguntas abiertas, rápidas y labs) evaluada al final con un informe. Las preguntas abiertas (`interview`) **solo** existen aquí: las lecciones no las llevan.
 
 IDs estables y legibles, que nunca cambian una vez publicados (el progreso se guarda por ID):
 
@@ -242,7 +242,7 @@ interface Lesson {
   id: string; kind?: 'lesson' | 'troubleshooting';
   title: string; level: Level; minutes: number; tags: string[];
   context?: string;                              // por qué importa (1 frase)
-  steps: Step[];
+  steps: LessonStep[];                           // sin preguntas abiertas de entrevista
 }
 
 type Step = { id: string; level?: Level } & (
@@ -257,8 +257,10 @@ type Step = { id: string; level?: Level } & (
                          setup?: unknown; files?: Record<string,string>; editable?: string[]; openFile?: string;
                          goals: { text: string; check: Check }[]; hints: string[]; solution: string[];
                          solutionFiles?: Record<string,string>; outro?: string }
-  | { type: 'interview'; prompt: string; modelAnswer: string; keyPoints: string[] }
+  | { type: 'interview'; prompt: string; modelAnswer: string; keyPoints: string[] }   // solo en entrevistas
 );
+
+type LessonStep = Exclude<Step, { type: 'interview' }>;   // pasos válidos en una lección
 
 type Code = { lang: string; text: string };
 
@@ -277,6 +279,7 @@ Notas:
 - `lab.mode`: `guided` (solo terminal), `editor` (editor + terminal, `editable` lista los ficheros editables, `openFile` el que se abre primero), `troubleshoot` (como guided/editor, pero el estado inicial viene roto).
 - `lab.setup` y los checks no genéricos los define cada unidad (ver su spec).
 - `lab.solution`: comandos, en orden, que resuelven el lab. `solutionFiles`: contenido final de los ficheros editables.
+- `interview`: pregunta abierta, **solo** en `interview-junior.json` e `interview-mid.json`. Una lección con un paso `interview` es un error de validación.
 
 ### 5.3 `academy.json`
 
@@ -284,7 +287,7 @@ Contiene `name`, `mascot` (frases de Echo por estado, ver 10) y `achievements` g
 
 ### 5.4 Validación
 
-`tools/validate_content.py` comprueba: JSON válido, IDs únicos y con el formato de la tabla de IDs, `answer` dentro de rango, `answerLine` dentro del código, `___` presente en `fill`, diagramas existentes, `relatedLessons` existentes, checks con claves conocidas, y que cada lección tenga al menos un paso. La app debe hacer una validación equivalente en desarrollo (Zod o similar) y mostrar errores claros.
+`tools/validate_content.py` comprueba: JSON válido, IDs únicos y con el formato de la tabla de IDs, `answer` dentro de rango, `answerLine` dentro del código, `___` presente en `fill`, diagramas existentes, `relatedLessons` existentes, checks con claves conocidas, que cada lección tenga al menos un paso y que ninguna lección tenga pasos `interview`. La app debe hacer una validación equivalente en desarrollo (Zod o similar) y mostrar errores claros.
 
 ---
 
@@ -300,8 +303,9 @@ Contiene `name`, `mascot` (frases de Echo por estado, ver 10) y `achievements` g
 4. **Fallos**: el paso fallado se **reencola al final** de la lección (una sola vez). Si se vuelve a fallar, no se repite más; queda marcado como “a repasar”.
 5. `theory`: tarjeta con texto, diagrama y código opcional; botón **Continuar**.
 6. `lab`: ver sección 7. No se puede “fallar”; se completa al cumplir los objetivos.
-7. `interview` dentro de una lección: como en el modo entrevista (sección 8), sin informe; cuenta como completado al autoevaluarse.
-8. Fin: pantalla de resumen (aciertos a la primera, pasos a repasar, logros desbloqueados, siguiente lección sugerida).
+7. Las lecciones **no** incluyen preguntas abiertas de entrevista (`interview`): esa práctica vive solo en el modo entrevista (sección 8).
+8. **Reiniciar:** la cabecera de la lección tiene un botón **Reiniciar** que vuelve al primer paso y descarta el intento en curso (pide confirmación si ya hay respuestas). Una lección completada conserva su mejor y última puntuación.
+9. Fin: pantalla de resumen (aciertos a la primera, pasos a repasar, logros desbloqueados, siguiente lección sugerida).
 
 ### 6.2 Barra de progreso
 
@@ -309,13 +313,13 @@ Segmentada, un segmento por paso (los reencolados añaden segmento). Colores: ve
 
 ### 6.3 Estado de una lección
 
-`not-started` → `in-progress` (guarda el paso actual para retomar) → `completed`. Una lección completada se puede repetir; se guarda la mejor puntuación y la última.
+`not-started` → `in-progress` (guarda el intento en curso, con la cola y los reencolados, para retomar exactamente donde se dejó) → `completed`. Una lección completada se puede repetir; se guarda la mejor puntuación y la última.
 
 `score = aciertos a la primera / pasos con respuesta`. Los labs no puntúan, pero registran si se usaron pistas o la solución.
 
 ### 6.4 Teclado
 
-`1–9` eligen opción, `Enter` comprueba/continúa, `Esc` sale (con confirmación si hay progreso sin guardar). Nunca capturar teclas mientras el foco está en la terminal o el editor.
+`1–9` eligen opción, `Enter` comprueba/continúa, `Esc` sale (con confirmación si hay una respuesta sin comprobar). Nunca capturar teclas mientras el foco está en la terminal o el editor.
 
 ---
 
@@ -404,7 +408,9 @@ interface SaveV1 {
   version: 1;
   lessons: Record<string, { status: 'in-progress' | 'completed'; stepIndex?: number;
                             bestScore?: number; lastScore?: number; completedAt?: string;
-                            toReview?: string[]; labs?: Record<string, { usedHints: number; usedSolution: boolean }> }>;
+                            toReview?: string[]; labs?: Record<string, { usedHints: number; usedSolution: boolean }>;
+                            attempt?: { queue: { stepId: string; retry: boolean; outcome?: 'ok' | 'fail' | 'done' | 'skipped' }[];
+                                        position: number } }>;   // intento en curso, para retomar
   interviews: Record<string, { attempts: { at: string; score: number; breakdown: Record<string, number>; weak: string[] }[] }>;
   achievements: Record<string, { unlockedAt: string } | { progress: number }>;
   settings: { evaluator: 'self' | 'ai'; reducedMotion?: boolean; sound?: boolean };
@@ -498,7 +504,7 @@ Rutas (hash router):
 - Lateral: consejo de Echo, entrevistas Junior/Mid, sandbox, leyenda.
 
 ### 11.3 Lección
-- Cabecera: cerrar, barra segmentada, etiqueta `<Unidad> · <nivel>`.
+- Cabecera: cerrar, barra segmentada, etiqueta `<Unidad> · <nivel>` y botón **Reiniciar** (solo icono en móvil).
 - Columna central de 760 px máximo. Panel de feedback anclado abajo a todo el ancho.
 
 ### 11.4 Lab, 11.5 Entrevista e Informe

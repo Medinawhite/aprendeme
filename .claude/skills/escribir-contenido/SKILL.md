@@ -16,9 +16,10 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 
 ## Lección
 
-- **Un concepto por lección**, 5–10 minutos, 6–9 pasos.
+- **Un concepto por lección**, 5–10 minutos, 5–8 pasos.
 - `context`: una frase de por qué importa (trabajo real o entrevista).
-- Estructura típica: [teoría 0–1] → 3–5 preguntas variadas → 1 lab → [pregunta de entrevista o reto final].
+- Estructura típica: [teoría 0–1] → 3–5 preguntas variadas → 1 lab.
+- **Sin preguntas abiertas de entrevista** (`interview`) en las lecciones: solo van en `interview-junior.json` e `interview-mid.json`. El validador lo rechaza.
 - **Teoría solo si hace falta** (cómo funciona por dentro, modelo mental, tabla de referencia). Máximo ~120 palabras por tarjeta, listas cortas, un bloque de código si ayuda. Diagrama si la estructura se entiende mejor viéndola.
 - Varía los tipos: no más de 2 `mcq` seguidos.
 - Etiqueta el `level` de la lección y, si un paso es más difícil que la lección, ponle `level` propio.
@@ -33,7 +34,7 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 | `order` | flujos y secuencias | 3–6 elementos, en orden correcto en el JSON. |
 | `spot-bug` | leer código/config con ojo crítico | Fragmento realista de 4–8 líneas con **un** error; `answerLine` 1-based. |
 | `predict` | entender salidas y errores | Salidas/errores **literales** de la herramienta real. |
-| `interview` | preguntas abiertas de entrevista | `modelAnswer` de 60–120 palabras como lo diría un buen candidato; 4–6 `keyPoints` verificables. |
+| `interview` | preguntas abiertas, **solo en las entrevistas** (nunca en lecciones) | `modelAnswer` de 60–120 palabras como lo diría un buen candidato; 4–6 `keyPoints` verificables. |
 
 **`explain` es donde se enseña:** 1–2 frases que dicen **por qué** es así y añaden un dato útil (el error exacto, el flag relacionado, la trampa típica). Se muestra se acierte o se falle, así que no empieces con «¡Correcto!».
 

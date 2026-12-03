@@ -35,7 +35,9 @@ aprendeme/
 
 ## Unidad Docker
 
-9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 250 pasos · 2 entrevistas (Junior y Mid) · 13 logros · 14 diagramas.
+9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 239 pasos · 2 entrevistas (Junior y Mid) · 13 logros · 14 diagramas.
+
+Las lecciones no llevan preguntas abiertas de entrevista: esa práctica está en las entrevistas Junior y Mid.
 
 ## Cómo empezar con Claude Code
 

@@ -51,7 +51,7 @@ Usa la skill `escribir-contenido`. Para cada módulo:
 
 Después:
 - `track.json` (niveles, `mapHeader` con un guiño a la tecnología, módulos, entrevistas, `sandbox`).
-- `interview-junior.json` (≈10–12 pasos) e `interview-mid.json` (≈12): mezcla de preguntas abiertas (~45 %), rápidas (~35 %) y 2 labs de troubleshooting; `relatedLessons` en cada paso; `passMark: 70`.
+- `interview-junior.json` (≈10–12 pasos) e `interview-mid.json` (≈12): mezcla de preguntas abiertas (~45 %), rápidas (~35 %) y 2 labs de troubleshooting; `relatedLessons` en cada paso; `passMark: 70`. Las preguntas abiertas (`interview`) solo van aquí, nunca en las lecciones.
 - `achievements.json`: primer hito, uno por módulo relevante, troubleshooting (3 y todos), entrevistas Junior y Mid, unidad completa. Solo tipos de regla de academia-spec §9.2.
 - `sim/checks.json` con los nombres de los checks propios (para el validador), y los catálogos de datos que necesite el simulador en `sim/`.
 

@@ -281,6 +281,7 @@ En `achievements.json`: Primer contenedor · Cazador de puertos · Troubleshoote
 
 ## 7. Entrevistas
 
-- **Junior** (`interview-junior.json`, 11 pasos): 5 abiertas, 4 rápidas, 2 labs (puertos al revés; BD sin volumen).
-- **Mid** (`interview-mid.json`, 12 pasos): 6 abiertas, 4 rápidas, 2 labs (auditoría de seguridad; compose roto).
+- **Junior** (`interview-junior.json`, 11 pasos): 4 abiertas, 5 rápidas, 2 labs (puertos al revés; BD sin volumen).
+- **Mid** (`interview-mid.json`, 12 pasos): 5 abiertas, 5 rápidas, 2 labs (auditoría de seguridad; compose roto).
+- Las preguntas abiertas (`interview`) solo están en estas dos entrevistas; las lecciones de la unidad no llevan ninguna.
 - `passMark: 70`. Cada paso lleva `relatedLessons` para el informe de temas flojos.
