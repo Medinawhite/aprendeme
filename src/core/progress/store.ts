@@ -1,9 +1,16 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { emptySave, SAVE_KEY, type SaveV1 } from './types';
+import type { LessonAttempt, LessonSummary } from '../lesson/engine';
+import { emptySave, SAVE_KEY, type LessonRecord, type SaveV1 } from './types';
 
 interface ProgressActions {
   setLastVisited(unit: string, lessonId?: string): void;
+  /** Guarda el intento en curso. Una lección completada que se repite sigue contando como completada. */
+  saveAttempt(lessonId: string, attempt: LessonAttempt): void;
+  /** Cierra el intento: puntuaciones, pasos a repasar y fecha. */
+  finishLesson(lessonId: string, summary: LessonSummary): void;
+  /** Descarta el intento en curso (p. ej. «Repetir lección»). */
+  discardAttempt(lessonId: string): void;
   /** Borra todo el progreso (Ajustes, con confirmación en la UI). */
   reset(): void;
 }
@@ -24,6 +31,38 @@ export const useProgress = create<ProgressState>()(
             ? s
             : { lastVisited: lessonId ? { unit, lessonId } : { unit } },
         ),
+      saveAttempt: (lessonId, attempt) =>
+        set((s) => {
+          const prev = s.lessons[lessonId];
+          const rec: LessonRecord = { ...prev, status: prev?.status ?? 'in-progress', stepIndex: attempt.position, attempt };
+          return { lessons: { ...s.lessons, [lessonId]: rec } };
+        }),
+      finishLesson: (lessonId, summary) =>
+        set((s) => {
+          const prev = s.lessons[lessonId];
+          const { attempt: _attempt, stepIndex: _stepIndex, ...rest } = prev ?? { status: 'completed' as const };
+          const rec: LessonRecord = {
+            ...rest,
+            status: 'completed',
+            lastScore: summary.score,
+            bestScore: Math.max(summary.score, prev?.bestScore ?? 0),
+            completedAt: new Date().toISOString(),
+            toReview: summary.toReview,
+          };
+          return { lessons: { ...s.lessons, [lessonId]: rec } };
+        }),
+      discardAttempt: (lessonId) =>
+        set((s) => {
+          const prev = s.lessons[lessonId];
+          if (!prev?.attempt) return s;
+          const { attempt: _attempt, stepIndex: _stepIndex, ...rest } = prev;
+          // Si no se había completado nunca, vuelve a «sin empezar».
+          if (rest.status === 'in-progress') {
+            const { [lessonId]: _gone, ...others } = s.lessons;
+            return { lessons: others };
+          }
+          return { lessons: { ...s.lessons, [lessonId]: rest } };
+        }),
       reset: () => set(emptySave()),
     }),
     {

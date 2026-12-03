@@ -89,7 +89,11 @@ export function recommendations(catalog: Catalog, save: SaveV1, max = 3): Recomm
 
   // 1. Lección a medias más reciente.
   const lastId = save.lastVisited?.lessonId;
-  const inProgress = Object.keys(save.lessons).filter((id) => save.lessons[id]?.status === 'in-progress');
+  // En el orden del temario, para que coincida con «la lección por la que vas» (currentLesson).
+  const order = new Map(catalog.units.flatMap((u) => u.lessons.map((r) => r.lesson.id)).map((id, i) => [id, i]));
+  const inProgress = Object.keys(save.lessons)
+    .filter((id) => save.lessons[id]?.status === 'in-progress')
+    .sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
   for (const id of lastId && inProgress.includes(lastId) ? [lastId, ...inProgress] : inProgress) {
     const hit = findLesson(catalog, id);
     if (hit) {

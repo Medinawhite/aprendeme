@@ -1,4 +1,5 @@
 /** Esquema de guardado (academia-spec §9.1). Versionado: cada cambio incompatible sube `version` con su migración. */
+import type { LessonAttempt } from '../lesson/engine';
 
 export interface LabRecord {
   usedHints: number;
@@ -15,6 +16,11 @@ export interface LessonRecord {
   /** Pasos marcados «a repasar». */
   toReview?: string[];
   labs?: Record<string, LabRecord>;
+  /**
+   * Intento en curso (cola con reencolados y resultados), para retomar la lección exactamente donde se dejó.
+   * Campo opcional añadido a SaveV1 sin cambiar de versión: un guardado sin él sigue siendo válido.
+   */
+  attempt?: LessonAttempt;
 }
 
 export interface InterviewAttempt {
