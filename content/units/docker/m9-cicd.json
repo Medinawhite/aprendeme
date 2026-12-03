@@ -245,20 +245,6 @@
             "docker push ghcr.io/acme/api:sha-3f9c2e1",
             "docker push ghcr.io/acme/api:1.0.0"
           ]
-        },
-        {
-          "id": "docker.m9.l2.s7",
-          "type": "interview",
-          "prompt": "Describe cómo construirías y publicarías una imagen Docker en un pipeline de CI.",
-          "modelAnswer": "En cada push el pipeline hace checkout, construye la imagen con BuildKit/buildx aprovechando la caché (por ejemplo, caché en el registro), ejecuta tests y un escaneo (Trivy) que falla con CRITICAL. Etiqueta con el SHA del commit y, en releases, con semver. Hace login en el registro con un token del propio CI (en GitHub Actions, `GITHUB_TOKEN` con `packages: write`) usando `--password-stdin` y hace push. El despliegue referencia el tag inmutable o el digest. Opcional: firmar la imagen (cosign) y generar SBOM.",
-          "keyPoints": [
-            "Build con BuildKit y caché",
-            "Tests y escaneo como puerta",
-            "Tags: SHA del commit + semver en releases",
-            "Login con token del CI y --password-stdin",
-            "Desplegar por tag inmutable/digest",
-            "Extra: firma y SBOM"
-          ]
         }
       ]
     },
@@ -525,19 +511,6 @@
           "solutionFiles": {
             "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nRUN mkdir -p /app/cache && chgrp -R 0 /app && chmod -R g=u /app\nENV PORT=8080\nEXPOSE 8080\nUSER 1001\nCMD [\"node\", \"server.js\"]\n"
           }
-        },
-        {
-          "id": "docker.m9.l4.s6",
-          "type": "interview",
-          "prompt": "¿Qué cambios necesita una imagen para correr en OpenShift?",
-          "modelAnswer": "OpenShift ejecuta con un UID arbitrario del rango del proyecto y GID 0, así que la imagen no puede depender de root ni de un usuario concreto: los directorios escribibles pertenecen al grupo 0 con `chmod g=u`, la app escucha en puertos no privilegiados (8080), no se necesitan capacidades extra y no se asume entrada en `/etc/passwd`. Se prueba en local con `--user <uid>:0`. Para bases, imágenes UBI de Red Hat o variantes *unprivileged*.",
-          "keyPoints": [
-            "UID arbitrario + GID 0",
-            "chgrp 0 + chmod g=u en rutas escribibles",
-            "Puertos > 1024",
-            "No depender de root ni de /etc/passwd",
-            "Probar con --user en local; bases UBI/unprivileged"
-          ]
         }
       ]
     },

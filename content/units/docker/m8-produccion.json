@@ -364,20 +364,6 @@
           "solutionFiles": {
             "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nUSER node\nCMD [\"node\", \"server.js\"]\n"
           }
-        },
-        {
-          "id": "docker.m8.l3.s7",
-          "type": "interview",
-          "prompt": "¿Qué medidas aplicarías para que una imagen y un contenedor sean más seguros?",
-          "modelAnswer": "Base mínima (slim/distroless) y fijada por versión o digest; multi-stage para no llevar herramientas de build; usuario no root; sin secretos en la imagen (BuildKit secrets); escaneo de vulnerabilidades en CI (Trivy) que falle con CRITICAL; en ejecución `--read-only`, `--cap-drop ALL`, nunca `--privileged`, límites de CPU y memoria, y no montar el socket de Docker. Y reconstruir periódicamente para coger parches.",
-          "keyPoints": [
-            "Base mínima y fijada",
-            "Multi-stage",
-            "Usuario no root",
-            "Sin secretos en la imagen",
-            "Escaneo de CVEs en CI",
-            "Runtime: read-only, cap-drop, sin privileged, límites"
-          ]
         }
       ]
     },

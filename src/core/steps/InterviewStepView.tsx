@@ -17,7 +17,7 @@ interface Props {
 
 /**
  * Pregunta abierta (academia-spec §8.2): escribe (opcional) → «Ver respuesta modelo» → marca los puntos clave cubiertos.
- * Dentro de una lección no puntúa; cuenta como hecha al autoevaluarse.
+ * Solo existe en las entrevistas Junior/Mid (modo entrevista, Fase 4); las lecciones no la usan.
  */
 export function InterviewStepView({ step, draft, onChange, labelId }: Props) {
   return (

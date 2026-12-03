@@ -2,12 +2,12 @@
  * Motor de lecciones (academia-spec §6): cola de pasos, reencolado de fallos y puntuación. Puro: sin React.
  *
  * - Un paso con respuesta que se falla se reencola al final UNA vez. Si se vuelve a fallar, queda «a repasar».
- * - `score` = aciertos a la primera / pasos con respuesta. Teoría, entrevista y labs no puntúan.
+ * - `score` = aciertos a la primera / pasos con respuesta. Teoría y labs no puntúan.
  */
-import type { Lesson, Step } from '../content/types';
+import type { Lesson, LessonStep } from '../content/types';
 import { isAnswerable } from './answers';
 
-/** `ok`/`fail`: pasos con respuesta. `done`: teoría o pregunta abierta autoevaluada. `skipped`: lab sin hacer. */
+/** `ok`/`fail`: pasos con respuesta. `done`: teoría. `skipped`: lab sin hacer. */
 export type StepOutcome = 'ok' | 'fail' | 'done' | 'skipped';
 
 export interface QueueItem {
@@ -41,7 +41,7 @@ export interface LessonSummary {
   skippedLabs: string[];
 }
 
-export function stepById(lesson: Lesson, id: string): Step | undefined {
+export function stepById(lesson: Lesson, id: string): LessonStep | undefined {
   return lesson.steps.find((s) => s.id === id);
 }
 

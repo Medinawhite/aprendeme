@@ -225,19 +225,6 @@
             "docker run -d --name web --network app-net nginx:1.27",
             "docker exec web ping -c 2 cache"
           ]
-        },
-        {
-          "id": "docker.m6.l2.s7",
-          "type": "interview",
-          "prompt": "Dos contenedores no se ven por nombre. ¿Qué está pasando y cómo lo arreglas?",
-          "modelAnswer": "Probablemente están en la red `bridge` por defecto, que no tiene DNS interno, o en redes distintas. Lo compruebo con `docker inspect` o `docker network inspect`. Creo una red de usuario (`docker network create`) y conecto ambos (`--network` al crearlos o `docker network connect`). Dentro de la red uso el nombre del contenedor (o un alias) y el **puerto interno** del servicio, no el publicado en el host. En Compose esto viene hecho por la red del proyecto.",
-          "keyPoints": [
-            "La red bridge por defecto no resuelve nombres",
-            "Comprobar redes con inspect / network inspect",
-            "Red de usuario + conectar ambos contenedores",
-            "Usar el puerto interno, no el publicado",
-            "Compose ya crea una red por proyecto"
-          ]
         }
       ]
     },

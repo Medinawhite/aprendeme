@@ -78,18 +78,6 @@
             "tag"
           ],
           "explain": "`docker tag ORIGEN DESTINO` crea otro nombre que apunta a la misma imagen (mismo IMAGE ID). No copia nada."
-        },
-        {
-          "id": "docker.m2.l1.s7",
-          "type": "interview",
-          "prompt": "¿Qué problemas tiene usar `latest` en producción y qué harías en su lugar?",
-          "modelAnswer": "`latest` es un tag mutable: no garantiza qué versión se despliega, distintos nodos pueden tener distinto contenido en caché, los rollbacks son a ciegas y no hay trazabilidad con el código. Usaría tags inmutables ligados a la versión (semver) y/o al commit (SHA de git), y para máxima garantía desplegaría por digest (`imagen@sha256:…`). Además, política de no sobrescribir tags en el registro.",
-          "keyPoints": [
-            "`latest` es mutable y no reproducible",
-            "Problemas de caché/consistencia entre nodos y rollbacks",
-            "Tags inmutables: semver y/o SHA de git",
-            "Desplegar por digest para garantía total"
-          ]
         }
       ]
     },
@@ -412,18 +400,6 @@
           "solution": [
             "docker pull redis:7",
             "docker images --digests"
-          ]
-        },
-        {
-          "id": "docker.m2.l4.s7",
-          "type": "interview",
-          "prompt": "¿Qué diferencia hay entre un tag y un digest y cuál usarías para desplegar en producción?",
-          "modelAnswer": "El tag es una etiqueta mutable que apunta a un manifest; el digest es el hash SHA-256 del manifest y es inmutable. En producción conviene un tag inmutable y significativo (semver o SHA de git) para humanos, y fijar el digest en el despliegue (o hacer que el pipeline lo resuelva) para garantizar que lo desplegado es exactamente lo probado. Ojo con imágenes multiarquitectura: el tag apunta a un índice.",
-          "keyPoints": [
-            "Tag mutable, digest inmutable (hash del contenido)",
-            "Digest = reproducibilidad exacta",
-            "Combinar tag legible con digest fijado en el despliegue",
-            "Imágenes multiarch: índice con un digest por plataforma"
           ]
         }
       ]

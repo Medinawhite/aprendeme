@@ -10,7 +10,7 @@ import {
   InterviewSchema,
   ModuleSchema,
   SimChecksFileSchema,
-  StepSchema,
+  LessonStepSchema,
   TrackSchema,
   UnitAchievementsFileSchema,
   UnitsFileSchema,
@@ -207,12 +207,21 @@ function harvestIds(data: unknown, refs: { lessons: Set<string>; modules: Set<st
   for (const l of Array.isArray(m?.lessons) ? m.lessons : []) if (typeof l?.id === 'string') refs.lessons.add(l.id);
 }
 
+function interviewStepsInLessons(data: unknown): { lessonId: string; stepId?: string }[] {
+  const m = data as { lessons?: { id?: unknown; steps?: { id?: unknown; type?: unknown }[] }[] } | undefined;
+  const out: { lessonId: string; stepId?: string }[] = [];
+  for (const l of Array.isArray(m?.lessons) ? m.lessons : [])
+    for (const st of Array.isArray(l?.steps) ? l.steps : [])
+      if (st?.type === 'interview') out.push({ lessonId: String(l.id), ...(typeof st.id === 'string' ? { stepId: st.id } : {}) });
+  return out;
+}
+
 function wellFormedSteps(data: unknown): { lessonId: string; step: Step }[] {
   const m = data as { lessons?: { id?: unknown; steps?: unknown[] }[] } | undefined;
   const out: { lessonId: string; step: Step }[] = [];
   for (const l of Array.isArray(m?.lessons) ? m.lessons : []) {
     if (typeof l?.id !== 'string' || !Array.isArray(l.steps)) continue;
-    for (const s of l.steps) if (StepSchema.safeParse(s).success) out.push({ lessonId: l.id, step: s as Step });
+    for (const s of l.steps) if (LessonStepSchema.safeParse(s).success) out.push({ lessonId: l.id, step: s as Step });
   }
   return out;
 }
@@ -260,6 +269,8 @@ export function validateContent(raw: RawContent): ContentIssue[] {
     for (const ref of track.modules) {
       const file = `${dir}/${ref.file}`;
       referenced.add(file);
+      for (const { lessonId, stepId } of interviewStepsInLessons(raw.json[file]))
+        c.error(file, stepId ?? lessonId, 'las lecciones no admiten pasos `interview`: las preguntas abiertas van en las entrevistas Junior/Mid');
       const m = parse<Module>(c, raw, file, ModuleSchema);
       if (!m) {
         // Aunque el módulo tenga errores de forma, sus ids siguen existiendo: así no se encadenan

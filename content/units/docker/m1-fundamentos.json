@@ -90,19 +90,6 @@
           "prompt": "En un Mac o Windows, Docker Desktop ejecuta los contenedores Linux dentro de una VM Linux ligera.",
           "answer": true,
           "explain": "Los contenedores Linux necesitan un kernel Linux. Docker Desktop lo aporta con una VM que no ves."
-        },
-        {
-          "id": "docker.m1.l1.s8",
-          "type": "interview",
-          "prompt": "¿Qué diferencia hay entre un contenedor y una máquina virtual? ¿Cuándo usarías cada uno?",
-          "modelAnswer": "Una VM virtualiza hardware: tiene su propio kernel y SO sobre un hipervisor, con aislamiento fuerte pero más peso y arranque lento. Un contenedor es un proceso del host aislado con namespaces y limitado con cgroups: comparte el kernel, pesa MB y arranca en milisegundos. Uso contenedores para empaquetar y desplegar aplicaciones de forma reproducible y densa; VMs cuando necesito otro sistema operativo/kernel, un aislamiento más fuerte (multi-tenant no confiable) o virtualizar infraestructura completa. A menudo se combinan: contenedores dentro de VMs.",
-          "keyPoints": [
-            "El contenedor comparte el kernel del host; la VM tiene el suyo",
-            "Aislamiento con namespaces y límites con cgroups",
-            "Contenedores: ligeros y rápidos de arrancar",
-            "VM: aislamiento más fuerte u otro SO/kernel",
-            "Se combinan en la práctica (contenedores sobre VMs)"
-          ]
         }
       ]
     },

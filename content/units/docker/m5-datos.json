@@ -400,19 +400,6 @@
             "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
             "docker exec db psql -U postgres -c \"\\dt\""
           ]
-        },
-        {
-          "id": "docker.m5.l4.s4",
-          "type": "interview",
-          "prompt": "¿Cómo persistes los datos de una base de datos en Docker y cómo harías un backup?",
-          "modelAnswer": "Monto un volumen con nombre en el directorio de datos de la imagen (en Postgres, `/var/lib/postgresql/data`), nunca dejo los datos en la capa escribible. Para backups uso la herramienta lógica de la BD (`docker exec db pg_dump …` hacia un fichero fuera) o, con la BD parada, un contenedor temporal que monte el volumen y haga un `tar`. Pruebo la restauración periódicamente. En producción seria, prefiero una BD gestionada o un operador en Kubernetes con backups automáticos.",
-          "keyPoints": [
-            "Volumen con nombre en la ruta de datos de la imagen",
-            "Nunca en la capa escribible",
-            "Backup lógico (pg_dump) o tar del volumen con un contenedor temporal",
-            "Probar la restauración",
-            "En producción: BD gestionada u operador"
-          ]
         }
       ]
     },

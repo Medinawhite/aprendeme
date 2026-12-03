@@ -109,3 +109,20 @@ describe('todos los errores de una vez', () => {
     ]);
   });
 });
+
+describe('preguntas abiertas solo en entrevistas', () => {
+  it('un paso interview dentro de una lección es un error claro', () => {
+    const r = clone(raw);
+    const mod = r.json['units/docker/m3-ciclo-de-vida.json'] as { lessons: { steps: Record<string, unknown>[] }[] };
+    mod.lessons[1]!.steps.push({ id: 'docker.m3.l2.s7', type: 'interview', prompt: 'p', modelAnswer: 'm', keyPoints: ['a', 'b'] });
+    const msgs = errors(r).map((e) => `${e.where}: ${e.message}`);
+    expect(msgs).toContain('docker.m3.l2.s7: las lecciones no admiten pasos `interview`: las preguntas abiertas van en las entrevistas Junior/Mid');
+  });
+
+  it('las entrevistas Junior y Mid siguen teniendo sus preguntas abiertas', () => {
+    const docker = buildCatalog(raw).unit('docker')!;
+    expect(docker.lessons.flatMap((x) => x.lesson.steps).some((s) => (s.type as string) === 'interview')).toBe(false);
+    expect(docker.interviews.junior.steps.filter((s) => s.type === 'interview')).toHaveLength(4);
+    expect(docker.interviews.mid.steps.filter((s) => s.type === 'interview')).toHaveLength(5);
+  });
+});

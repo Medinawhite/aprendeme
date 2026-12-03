@@ -23,7 +23,8 @@ const goal = z.strictObject({ text, check });
 
 const base = { id, level: level.optional() };
 
-function stepVariants<E extends z.ZodRawShape>(extra: E) {
+/** Variantes de paso válidas en una lección (todas menos `interview`). */
+function lessonStepVariants<E extends z.ZodRawShape>(extra: E) {
   return [
     z.strictObject({ ...base, ...extra, type: z.literal('theory'), title: text, body: text, diagram: text.optional(), code: code.optional() }),
     z.strictObject({ ...base, ...extra, type: z.literal('mcq'), prompt: text, code: code.optional(), options: z.array(text).min(2), answer: z.number().int().nonnegative(), explain: text }),
@@ -49,11 +50,20 @@ function stepVariants<E extends z.ZodRawShape>(extra: E) {
       solutionFiles: strMap.optional(),
       outro: text.optional(),
     }),
+  ] as const;
+}
+
+/** Todas las variantes de paso: las de lección más la pregunta abierta, que solo vive en las entrevistas. */
+function stepVariants<E extends z.ZodRawShape>(extra: E) {
+  return [
+    ...lessonStepVariants(extra),
     z.strictObject({ ...base, ...extra, type: z.literal('interview'), prompt: text, modelAnswer: text, keyPoints: z.array(text).min(1) }),
   ] as const;
 }
 
 export const StepSchema = z.discriminatedUnion('type', stepVariants({}));
+/** En las lecciones no hay preguntas abiertas de entrevista: solo en interview-junior/mid. */
+export const LessonStepSchema = z.discriminatedUnion('type', lessonStepVariants({}));
 export const InterviewStepSchema = z.discriminatedUnion('type', stepVariants({ relatedLessons: z.array(id).min(1) }));
 
 export const LessonSchema = z.strictObject({
@@ -64,7 +74,7 @@ export const LessonSchema = z.strictObject({
   minutes: z.number().positive(),
   tags: z.array(z.string()),
   context: text.optional(),
-  steps: z.array(StepSchema).min(1, 'la lección no tiene pasos'),
+  steps: z.array(LessonStepSchema).min(1, 'la lección no tiene pasos'),
 });
 
 export const ModuleSchema = z.strictObject({
@@ -151,6 +161,7 @@ type Assert<_T extends true> = never;
 
 export type _SchemaMatchesTypes = [
   Assert<Same<z.infer<typeof StepSchema>, T.Step>>,
+  Assert<Same<z.infer<typeof LessonStepSchema>, T.LessonStep>>,
   Assert<Same<z.infer<typeof LessonSchema>, T.Lesson>>,
   Assert<Same<z.infer<typeof ModuleSchema>, T.Module>>,
   Assert<Same<z.infer<typeof TrackSchema>, T.Track>>,

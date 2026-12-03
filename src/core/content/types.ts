@@ -146,6 +146,9 @@ export type Step =
 
 export type StepType = Step['type'];
 
+/** Pasos de una lección: todos salvo `interview`, que solo existe en las entrevistas Junior/Mid (academia-spec §6, §8). */
+export type LessonStep = Exclude<Step, InterviewQuestionStep>;
+
 /** Pasos que se responden y puntúan (academia-spec §6.1). */
 export const ANSWERABLE_STEP_TYPES = ['mcq', 'truefalse', 'fill', 'order', 'spot-bug', 'predict'] as const satisfies readonly StepType[];
 
@@ -162,7 +165,7 @@ export interface Lesson {
   tags: string[];
   /** Por qué importa (una frase). */
   context?: string;
-  steps: Step[];
+  steps: LessonStep[];
 }
 
 export interface Module {

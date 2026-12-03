@@ -543,18 +543,6 @@
           "solutionFiles": {
             "Dockerfile": "FROM alpine:3.20\nENTRYPOINT [\"ping\", \"-c\", \"3\"]\nCMD [\"localhost\"]\n"
           }
-        },
-        {
-          "id": "docker.m4.l4.s7",
-          "type": "interview",
-          "prompt": "¿Qué diferencia hay entre CMD y ENTRYPOINT y cuándo usarías cada uno?",
-          "modelAnswer": "ENTRYPOINT define el ejecutable fijo del contenedor y CMD los argumentos por defecto (o el comando entero si no hay ENTRYPOINT). Los argumentos de `docker run` reemplazan el CMD; el ENTRYPOINT solo se cambia con `--entrypoint`. Uso ENTRYPOINT para imágenes que se comportan como un binario o con un script de arranque (`docker-entrypoint.sh` que acaba en `exec \"$@\"`), y CMD para el comando por defecto de una app. Siempre en forma exec, para que la app sea PID 1 y reciba las señales.",
-          "keyPoints": [
-            "ENTRYPOINT = ejecutable; CMD = argumentos/comando por defecto",
-            "Los args de `docker run` reemplazan CMD; `--entrypoint` cambia ENTRYPOINT",
-            "Patrón entrypoint script + `exec \"$@\"`",
-            "Forma exec para que la app sea PID 1 y reciba señales"
-          ]
         }
       ]
     },

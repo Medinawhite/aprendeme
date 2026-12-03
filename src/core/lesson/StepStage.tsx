@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { LessonKind, MascotConfig, Step } from '../content/types';
+import type { LessonKind, LessonStep, MascotConfig } from '../content/types';
 import { Echo, usePhrases } from '../mascot';
 import {
   FillStepView,
-  InterviewStepView,
   LabPreviewView,
   McqStepView,
   OrderStepView,
@@ -11,7 +10,6 @@ import {
   SpotBugStepView,
   TheoryStepView,
   TrueFalseStepView,
-  type InterviewDraft,
 } from '../steps';
 import { Button, ButtonLink, Markdown } from '../ui';
 import { displayOrder, isAnswerable, isComplete, isCorrect, type AnswerableStep, type Draft } from './answers';
@@ -19,7 +17,7 @@ import type { QueueItem, StepOutcome } from './engine';
 import styles from './LessonPlayer.module.css';
 
 interface StepStageProps {
-  step: Step;
+  step: LessonStep;
   item: QueueItem;
   lessonKind: LessonKind;
   diagrams: Record<string, string>;
@@ -50,16 +48,13 @@ export function StepStage(props: StepStageProps) {
   const [order] = useState(() => displayOrder(step));
   const [draft, setDraft] = useState<Draft>({});
   const [revealed, setRevealed] = useState<{ correct: boolean; phrase: string } | undefined>();
-  const [iv, setIv] = useState<InterviewDraft>({ answer: '', revealed: false, covered: [] });
   const stage = useRef<HTMLDivElement>(null);
 
   const answerable = isAnswerable(step) ? step : undefined;
   const complete = answerable ? isComplete(answerable, draft) : true;
-  const dirty =
-    (answerable && !revealed && Object.keys(draft).length > 0 && (draft.text === undefined || draft.text.trim() !== '')) ||
-    (step.type === 'interview' && !iv.revealed && iv.answer.trim() !== '');
+  const dirty = Boolean(answerable && !revealed && Object.keys(draft).length > 0 && (draft.text === undefined || draft.text.trim() !== ''));
 
-  useEffect(() => onDirtyChange(Boolean(dirty)), [dirty, onDirtyChange]);
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
   // Foco al principio del paso (lectores de pantalla y teclado). El fill enfoca su propio campo.
   useEffect(() => {
@@ -85,7 +80,6 @@ export function StepStage(props: StepStageProps) {
   const primary = () => {
     if (answerable) return revealed ? onContinue() : check();
     if (step.type === 'theory') return finishNonAnswerable('done');
-    if (step.type === 'interview') return iv.revealed ? finishNonAnswerable('done') : setIv({ ...iv, revealed: true });
     if (step.type === 'lab' && skippableLab) return finishNonAnswerable('skipped');
   };
 
@@ -127,7 +121,7 @@ export function StepStage(props: StepStageProps) {
       const k = keys.current;
       if (e.key === 'Escape') {
         e.preventDefault();
-        k.onExitRequest(Boolean(k.dirty));
+        k.onExitRequest(k.dirty);
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -169,7 +163,6 @@ export function StepStage(props: StepStageProps) {
         {step.type === 'order' && <OrderStepView step={step} {...answerProps} />}
         {step.type === 'spot-bug' && <SpotBugStepView step={step} {...answerProps} />}
         {step.type === 'theory' && <TheoryStepView step={step} labelId={labelId} {...(step.diagram ? { diagramUrl: diagrams[step.diagram] } : {})} />}
-        {step.type === 'interview' && <InterviewStepView step={step} draft={iv} onChange={setIv} labelId={labelId} />}
         {step.type === 'lab' && <LabPreviewView step={step} labelId={labelId} skippable={skippableLab} />}
       </div>
 
@@ -187,17 +180,6 @@ export function StepStage(props: StepStageProps) {
               </>
             )}
             {step.type === 'theory' && <Button onClick={() => finishNonAnswerable('done')}>Continuar</Button>}
-            {step.type === 'interview' &&
-              (iv.revealed ? (
-                <>
-                  <p className={styles.footerNote}>
-                    Has cubierto {iv.covered.filter(Boolean).length} de {step.keyPoints.length} puntos clave.
-                  </p>
-                  <Button onClick={() => finishNonAnswerable('done')}>Continuar</Button>
-                </>
-              ) : (
-                <Button onClick={() => setIv({ ...iv, revealed: true })}>Ver respuesta modelo</Button>
-              ))}
             {step.type === 'lab' &&
               (skippableLab ? (
                 <Button onClick={() => finishNonAnswerable('skipped')}>Continuar sin el lab</Button>

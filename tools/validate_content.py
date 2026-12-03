@@ -131,6 +131,8 @@ def main():
                 if not l.get("steps"): err(lid, "lección sin pasos")
                 total["lessons"] += 1
                 for s in l["steps"]:
+                    if s.get("type") == "interview":
+                        err(f"{lid} › {s.get('id', '?')}", "las lecciones no admiten pasos `interview`: las preguntas abiertas van en las entrevistas Junior/Mid")
                     total["steps"] += 1
                     total["labs"] += s.get("type") == "lab"
                     validate_step(s, lid, udir, unit_checks, step_ids)

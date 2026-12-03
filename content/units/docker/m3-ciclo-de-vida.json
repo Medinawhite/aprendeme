@@ -250,19 +250,6 @@
             "docker run -d --name web -p 8080:80 nginx:1.27",
             "curl localhost:8080"
           ]
-        },
-        {
-          "id": "docker.m3.l2.s7",
-          "type": "interview",
-          "prompt": "Arrancas un contenedor web pero no puedes acceder desde el navegador. ¿Qué revisas?",
-          "modelAnswer": "Primero que esté corriendo (`docker ps`) y no reiniciándose. Después el mapeo de puertos (`docker ps`/`docker port`): que exista `-p` y en el orden HOST:CONTENEDOR correcto, y que el puerto del contenedor sea en el que escucha la app. Muy común: la app escucha en `127.0.0.1` dentro del contenedor y debe escuchar en `0.0.0.0`. Reviso logs, pruebo desde dentro con `docker exec … curl localhost:PUERTO`, y descarto conflictos de puerto o firewall en el host.",
-          "keyPoints": [
-            "Comprobar que el contenedor está corriendo",
-            "Revisar `-p` y el orden HOST:CONTENEDOR",
-            "La app debe escuchar en 0.0.0.0, no en 127.0.0.1",
-            "Probar desde dentro con exec/curl y mirar logs",
-            "Firewall o puerto ocupado en el host"
-          ]
         }
       ]
     },
@@ -654,18 +641,6 @@
             "docker logs worker",
             "docker rm worker",
             "docker run -d --name worker -m 256m acme/worker:1.0"
-          ]
-        },
-        {
-          "id": "docker.m3.l5.s7",
-          "type": "interview",
-          "prompt": "¿Qué significa un exit code 137 y cómo lo investigarías?",
-          "modelAnswer": "137 es 128 + 9: el proceso recibió SIGKILL. Las causas típicas son que el kernel lo mató por superar el límite de memoria (OOM) o un `docker kill`/stop que agotó el tiempo. Lo compruebo con `docker inspect` (`State.OOMKilled`, `HostConfig.Memory`), reviso `docker stats` y los logs, y si es OOM subo el límite o corrijo el consumo de la app (fugas, heap de la JVM/Node sin ajustar al límite del contenedor).",
-          "keyPoints": [
-            "137 = 128 + 9 (SIGKILL)",
-            "Causa típica: OOM por límite de memoria",
-            "Verificar con inspect (OOMKilled) y stats",
-            "Solución: ajustar límite o consumo (heap ajustado al contenedor)"
           ]
         }
       ]
