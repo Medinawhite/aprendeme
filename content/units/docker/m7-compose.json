@@ -41,6 +41,12 @@
           "explain": "Y los contenedores, `tienda-web-1`, `tienda-cache-1`…"
         },
         {
+          "id": "docker.m7.l1.s7",
+          "type": "theory",
+          "title": "YAML en un minuto",
+          "body": "`compose.yaml` está escrito en YAML:\n\n- `clave: valor`, siempre con **dos puntos y un espacio**.\n- La **indentación** (con espacios, nunca tabuladores) marca qué va dentro de qué: `image` está dentro de `web`, que está dentro de `services`.\n- Las listas llevan un guion por elemento: `- \"8080:80\"`.\n- Pon los puertos entre comillas: YAML puede leer algunos `a:b` como números en base 60.\n\nUn `:` o un espacio de indentación de menos y el fichero deja de ser válido."
+        },
+        {
           "id": "docker.m7.l1.s3",
           "type": "spot-bug",
           "prompt": "`docker compose up` da un error de YAML. ¿Qué línea falla?",
@@ -48,6 +54,16 @@
           "code": "services:\n  web:\n    image nginx:1.27\n    ports:\n      - \"8080:80\"",
           "answerLine": 3,
           "explain": "Falta el `:` tras `image`. En YAML, la indentación y los dos puntos lo son todo."
+        },
+        {
+          "id": "docker.m7.l1.s8",
+          "type": "theory",
+          "title": "Levantar el proyecto",
+          "body": "- `docker compose up -d`: crea la red, los volúmenes y los contenedores, y los arranca en segundo plano.\n- `docker compose ps`: estado de los contenedores **de este proyecto**.\n\nLos contenedores se llaman `<proyecto>-<servicio>-<n>`: en la carpeta `tienda`, `tienda-web-1`. En los labs la carpeta se llama `lab`, así que verás `lab-web-1`.\n\nHoy Compose es un subcomando del CLI: `docker compose` (v2). El antiguo binario `docker-compose` (v1, en Python) está retirado.",
+          "code": {
+            "lang": "bash",
+            "text": "docker compose up -d\ndocker compose ps"
+          }
         },
         {
           "id": "docker.m7.l1.s4",
@@ -163,6 +179,12 @@
       ],
       "steps": [
         {
+          "id": "docker.m7.l2.s6",
+          "type": "theory",
+          "title": "Parar frente a tirar abajo",
+          "body": "- `docker compose stop`: **para** los contenedores, pero siguen existiendo. `start` los vuelve a arrancar.\n- `docker compose down`: los para y los **elimina**, junto con la red del proyecto. Los **volúmenes con nombre se conservan**, y también las imágenes (salvo con `--rmi`).\n- `docker compose down -v`: además **borra los volúmenes** del compose. Útil para empezar de cero en local; en un entorno con datos, es perderlos.\n\nLos volúmenes se llaman `<proyecto>_<volumen>`: `pgdata` en la carpeta `tienda` es `tienda_pgdata`."
+        },
+        {
           "id": "docker.m7.l2.s1",
           "type": "mcq",
           "prompt": "¿Qué diferencia hay entre `docker compose stop` y `docker compose down`?",
@@ -187,6 +209,16 @@
           ],
           "answer": 0,
           "explain": "Útil para empezar de cero en local; peligroso si no sabes qué hay dentro."
+        },
+        {
+          "id": "docker.m7.l2.s7",
+          "type": "theory",
+          "title": "Mirar y actualizar",
+          "body": "- `docker compose ps`: estado y puertos de los servicios del proyecto.\n- `docker compose logs db`: logs de un servicio (sin nombre, de todos). Con `-f`, en directo.\n- `docker compose up -d` con el proyecto ya levantado **no empieza de cero**: compara el compose con lo que corre y **recrea solo los servicios que han cambiado**. Los demás siguen igual (`Running`).",
+          "code": {
+            "lang": "bash",
+            "text": "docker compose logs -f api\ndocker compose up -d     # tras editar compose.yaml"
+          }
         },
         {
           "id": "docker.m7.l2.s3",
@@ -297,7 +329,7 @@
           "id": "docker.m7.l3.s1",
           "type": "theory",
           "title": "Un compose, varios entornos",
-          "body": "- `${VAR}` en el compose se **interpola** con variables del shell o del fichero **`.env`** junto al compose. `${VAR:-defecto}` da un valor por defecto.\n- `environment:` define variables **dentro** del contenedor; `env_file:` las carga de un fichero.\n- `compose.override.yaml` se fusiona **automáticamente** con `compose.yaml`. Para otros ficheros: `docker compose -f compose.yaml -f compose.prod.yaml up -d`.",
+          "body": "- `${VAR}` en el compose se **interpola** con variables del shell o del fichero **`.env`** junto al compose. `${VAR:-defecto}` da un valor por defecto.\n- Si una variable está en el shell y en `.env`, **gana el shell**. Orden: shell > `.env` > valor por defecto.\n- `.env` usa el formato `CLAVE=valor`, una por línea. `docker compose config` muestra el compose final con las variables ya sustituidas.\n- `environment:` define variables **dentro** del contenedor; `env_file:` las carga de un fichero.\n- `compose.override.yaml` se fusiona **automáticamente** con `compose.yaml`. Para otros ficheros: `docker compose -f compose.yaml -f compose.prod.yaml up -d`.",
           "code": {
             "lang": "yaml",
             "text": "services:\n  web:\n    image: nginx:${NGINX_TAG}\n    ports:\n      - \"${WEB_PORT}:80\"\n"
@@ -435,7 +467,7 @@
           "id": "docker.m7.l4.s1",
           "type": "theory",
           "title": "Arrancado no es lo mismo que listo",
-          "body": "`depends_on: [db]` solo garantiza que el contenedor `db` **arranca antes**. No espera a que Postgres acepte conexiones.\n\nPara esperar de verdad: define un `healthcheck` en `db` y usa `condition: service_healthy` en el servicio que depende de él. Aun así, tu app debería reintentar la conexión: en producción las dependencias también se caen.",
+          "body": "`depends_on: [db]` solo garantiza que el contenedor `db` **arranca antes**. No espera a que Postgres acepte conexiones.\n\nPara esperar de verdad: define un `healthcheck` en `db` y usa `condition: service_healthy` en el servicio que depende de él. Si `db` no tiene healthcheck (ni en el compose ni en su imagen), Compose da error: `dependency db has no healthcheck`.\n\nEl `test` debe comprobar que el servicio **responde**, no solo que el proceso existe. Para PostgreSQL, `pg_isready` dice si acepta conexiones. Aun así, tu app debería reintentar la conexión: en producción las dependencias también se caen.",
           "code": {
             "lang": "yaml",
             "text": "services:\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@db:5432/postgres\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      timeout: 3s\n      retries: 5\n"
