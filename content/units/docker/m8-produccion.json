@@ -21,7 +21,7 @@
           "id": "docker.m8.l1.s1",
           "type": "theory",
           "title": "Compila en una etapa, ejecuta en otra",
-          "body": "Un Dockerfile puede tener varias etapas (`FROM … AS nombre`). La imagen final es **solo la última etapa**.\n\nPatrón: una etapa `build` con el compilador y las herramientas, y una etapa final mínima a la que copias **solo el artefacto** con `COPY --from=build`. Resultado: imágenes de MB en vez de GB y sin herramientas de compilación que un atacante pueda aprovechar.",
+          "body": "Un Dockerfile puede tener varias etapas (`FROM … AS nombre`). La imagen final es **solo la última etapa**.\n\nPatrón: una etapa `build` con el compilador y las herramientas, y una etapa final mínima a la que copias **solo el artefacto** con `COPY --from=build`. Resultado: imágenes de MB en vez de GB y sin herramientas de compilación que un atacante pueda aprovechar.\n\n- El nombre de `--from` tiene que coincidir con el del `AS`. Si no, la build falla con `invalid from flag value`.\n- `docker build --target build` construye **solo hasta esa etapa**: útil para una imagen de tests o de desarrollo en el mismo Dockerfile.",
           "diagram": "multi-stage.svg",
           "level": "M"
         },
@@ -63,6 +63,16 @@
           "prompt": "Con `docker build --target build` puedes construir solo hasta una etapa intermedia.",
           "answer": true,
           "explain": "Útil para tener una imagen de tests o de desarrollo en el mismo Dockerfile."
+        },
+        {
+          "id": "docker.m8.l1.s7",
+          "type": "theory",
+          "title": "Multi-stage para un binario Go",
+          "body": "Go compila a un único binario. Con `CGO_ENABLED=0` sale **estático** (no necesita ni la libc), así que la etapa final puede ser casi vacía:\n\n- `alpine:3.20`: unos 8 MB y con shell para depurar.\n- `gcr.io/distroless/static-debian12:nonroot`: aún más pequeña, sin shell, y con un usuario `nonroot` que se activa con `USER nonroot`. Lo verás a fondo en las dos lecciones siguientes.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "FROM golang:1.22 AS build\nWORKDIR /src\nCOPY . .\nRUN CGO_ENABLED=0 go build -o /out/hola .\n\nFROM alpine:3.20\nCOPY --from=build /out/hola /hola\nENTRYPOINT [\"/hola\"]"
+          }
         },
         {
           "id": "docker.m8.l1.s6",
@@ -282,6 +292,16 @@
           ],
           "answer": 0,
           "explain": "Mínimo privilegio. Además, plataformas como OpenShift lo exigen."
+        },
+        {
+          "id": "docker.m8.l3.s7",
+          "type": "theory",
+          "title": "La instrucción USER",
+          "body": "`USER node` cambia de usuario: **desde esa línea**, los `RUN`, el `CMD` y el `ENTRYPOINT` se ejecutan como `node`.\n\n- Instalar paquetes necesita root, así que haz los `apk add` / `apt-get` **antes** y cambia de usuario **al final**, justo antes del `CMD`. Al revés, el build falla con `Permission denied`.\n- `COPY --chown=node:node` deja los ficheros copiados a nombre de ese usuario.\n- Un usuario no root **no puede escuchar en puertos por debajo de 1024** (hace falta la capacidad `CAP_NET_BIND_SERVICE`). Por eso las imágenes *unprivileged* de nginx escuchan en el 8080.\n\nPara comprobarlo desde dentro: `docker exec <contenedor> whoami`.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "RUN apk add --no-cache git\nUSER node\nCMD [\"node\", \"server.js\"]"
+          }
         },
         {
           "id": "docker.m8.l3.s3",
@@ -613,7 +633,7 @@
           "id": "docker.m8.l6.s1",
           "type": "theory",
           "title": "¿Vivo? ¿Sano? ¿Cuánto come?",
-          "body": "- `HEALTHCHECK` (en el Dockerfile) o `--health-cmd` (en `run`) define cómo saber si la app **funciona**, no solo si el proceso existe. Estados: `starting`, `healthy`, `unhealthy`.\n- Docker solo **marca** el estado; quien actúa (reiniciar, sacar del balanceador) es el orquestador o tu tooling.\n- Sin límites, un contenedor puede comerse toda la máquina. `--memory 256m` (si lo supera: OOM, exit 137) y `--cpus 0.5`.",
+          "body": "- `HEALTHCHECK` (en el Dockerfile) o `--health-cmd` (en `run`) define cómo saber si la app **funciona**, no solo si el proceso existe. Estados: `starting`, `healthy`, `unhealthy`, visibles en `docker ps` (`Up 2 minutes (healthy)`).\n- Docker solo **marca** el estado; quien actúa (reiniciar, sacar del balanceador) es el orquestador o tu tooling.\n- Sin límites, un contenedor puede comerse toda la máquina. `--memory 256m` (si lo supera: OOM, exit 137) y `--cpus 0.5`.\n- `docker stats` muestra en vivo la CPU y la memoria de cada contenedor; con `--no-stream`, una sola foto.",
           "code": {
             "lang": "dockerfile",
             "text": "HEALTHCHECK --interval=10s --timeout=3s --retries=3 \\\n  CMD wget -qO- http://localhost:3000/ || exit 1"
