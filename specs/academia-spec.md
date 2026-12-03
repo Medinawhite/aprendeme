@@ -327,9 +327,11 @@ Segmentada, un segmento por paso (los reencolados añaden segmento). Colores: ve
 
 ### 7.1 Layout
 
-- **Columna izquierda (≈340 px):** enunciado (`brief`), objetivos con su estado, bocadillo de Echo con la pista actual, botones **Pista** y **Ver solución**.
-- **Derecha:** editor con pestañas de ficheros (solo en `editor`/`troubleshoot` con `editable`) encima; terminal debajo (ocupa todo el alto si no hay editor).
-- **Pie:** texto “Los objetivos se marcan solos…” y botón **Continuar** (deshabilitado hasta completar).
+- **Columna izquierda (≈340 px):** enunciado (`brief`), objetivos con su estado, bocadillo de Echo con la pista actual, botones **Pista**, **Ver solución** y **Reiniciar lab**.
+- **Derecha:** editor con pestañas de ficheros (cuando el lab tiene `editable`, sea cual sea su `mode`; se ocultan `node_modules/` y `.git/`) encima; terminal debajo (ocupa todo el alto si no hay editor).
+- **Pie:** texto “Los objetivos se marcan solos…” (o el `outro` al completarlo) y botón **Completar lab · n/m**, que pasa a **Continuar** al cumplir todos los objetivos. En una lección normal hay además **Saltar el lab** (resultado `skipped`, sale en el resumen); en un troubleshooting no se puede saltar.
+- Al completarlo se guarda `labs[stepId] = { usedHints, usedSolution }` en la lección (§9.1), conservando el mejor resultado si se repite.
+- Salir con trabajo en la consola sin completar pide confirmación: el estado del lab no se guarda.
 - Por debajo de 900 px: enunciado y objetivos arriba, editor, terminal.
 
 ### 7.2 Terminal
@@ -338,18 +340,19 @@ Segmentada, un segmento por paso (los reencolados añaden segmento). Colores: ve
 - Historial con ↑/↓, `Ctrl+L` limpia, `Ctrl+C` cancela la línea actual (imprime `^C`), `Tab` autocompleta si el plugin lo ofrece.
 - Copiar/pegar nativo. Salida con scroll automático al final.
 - Las líneas de la solución se pueden insertar con un clic en el prompt (no se ejecutan solas).
+- La terminal y el editor se quedan todas sus teclas: `Esc`, `Enter` y los números no activan los atajos de la lección (§6.4).
 - Banner inicial opcional (`welcome`). Siempre hay un comando `help` que lista los comandos soportados por la unidad.
 
 ### 7.3 Editor
 
 - CodeMirror 6 con el modo por extensión/nombre (`Dockerfile`, `*.yaml`, `*.json`, `*.js`, `.env`, `.dockerignore`…).
 - Los ficheros no listados en `editable` se abren en solo lectura.
-- Cada cambio llama a `simulator.setFile`. Botón **Restaurar** devuelve el fichero a su estado inicial.
+- Cada cambio llama a `simulator.setFile`; los objetivos se evalúan 300 ms después (§4.4). Botón **Restaurar** devuelve el fichero a su estado inicial. Si un comando cambia un fichero (`echo … > fichero`), el editor lo refleja.
 
 ### 7.4 Pistas y solución
 
 - **Pista**: muestra la siguiente de `hints` (progresivas) en el bocadillo de Echo (estado `hint`).
-- **Ver solución**: pide confirmación (“¿Seguro? Echo suspirará”), muestra `solution` y `solutionFiles`. El lab se puede completar igualmente, pero queda registrado `usedSolution: true` (afecta a logros).
+- **Ver solución**: pide confirmación (“¿Seguro? Echo suspirará”), muestra `solution` (cada línea se inserta en el prompt con un clic) y `solutionFiles` (con **Usar en el editor** si el fichero es editable). El lab se puede completar igualmente, pero queda registrado `usedSolution: true` (afecta a logros).
 - **Reiniciar lab**: recrea el estado desde `setup` y `files`.
 
 ### 7.5 Sandbox
@@ -589,8 +592,8 @@ Iconos de trazo (24 px, stroke 2) dibujados en SVG o de Lucide. Nada de emoji.
 
 **Aceptación del MVP:**
 - [ ] Se pueden recorrer las 40 lecciones y 8 troubleshooting de Docker y las dos entrevistas sin errores.
-- [ ] Todos los labs se completan con su `solution` (test automático en verde).
+- [x] Todos los labs se completan con su `solution` (test automático en verde: `src/units/docker/__tests__/golden.test.ts`, 46 labs de lecciones + 4 de entrevistas).
 - [ ] El progreso sobrevive a recargar la página y se puede exportar e importar.
 - [ ] Añadir una unidad ficticia de prueba (solo con preguntas) no requiere tocar `src/core/`.
 - [ ] Lighthouse accesibilidad ≥ 95; la app funciona a 360 px.
-- [ ] `tools/validate_content.py` sin errores.
+- [x] `tools/validate_content.py` sin errores.

@@ -55,7 +55,7 @@ Requisitos: Node 20+ y Python 3 (para el validador).
 | `npm run dev` | App en `http://localhost:5173` (valida el contenido al arrancar y muestra los errores en pantalla). |
 | `npm run build` | Comprueba tipos y genera `dist/` (estático, rutas relativas). `npm run preview` lo sirve. |
 | `npm run lint` | ESLint (incluye la regla de que `src/core` no importa de `src/units` ni `src/app`). |
-| `npm test` | Vitest: validación del contenido, progreso y arquitectura. |
+| `npm test` | Vitest: contenido, lecciones, progreso, arquitectura y el golden test del simulador (cada `solution` completa su lab). |
 | `npm run validate:content` | `tools/validate_content.py` con el Python que haya (`py`, `python` o `python3`). |
 
 `?dev` antes del `#` (`http://localhost:5173/?dev#/`) muestra también las unidades en borrador.
@@ -67,15 +67,17 @@ src/
   core/               núcleo, no conoce ninguna unidad concreta
     content/          tipos (§5.2), esquemas Zod, carga, catálogo y pantalla de errores
     lesson/           motor de lecciones (cola, reencolado, puntuación) y reproductor
+    lab/              sesión de lab, motor de checks, terminal, editor (CodeMirror) y vista del lab
     steps/            un componente por tipo de paso
     progress/         guardado SaveV1 en localStorage y cálculos de progreso
     achievements/     estado de los logros e insignias
     mascot/           <Echo state size /> a partir de design/echo/*.svg
     ui/               tokens, fuentes, Markdown, bloques de código y componentes base
-    sim/  units/      contrato de simulador y registro de unidades
+    sim/              contrato de simulador y utilidades: tokenizer de shell, PRNG, FS virtual, tablas
+    units/            registro de unidades
   units/
     registry.ts       unidades con código propio
-    docker/           plugin de Docker (el simulador llega en la Fase 3)
+    docker/           simulador de Docker (docker-spec §4) y sus golden tests
 ```
 
 Validar el contenido en cualquier momento:
