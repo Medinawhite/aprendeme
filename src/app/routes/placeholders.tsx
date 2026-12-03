@@ -99,11 +99,3 @@ export function ReportPlaceholder() {
     </Shell>
   );
 }
-
-export function SettingsPage() {
-  return (
-    <Shell title="Ajustes" back={{ to: paths.home(), label: 'Volver al inicio' }}>
-      <p className={styles.note}>Aquí podrás exportar, importar y borrar tu progreso, y elegir el evaluador de las entrevistas.</p>
-    </Shell>
-  );
-}

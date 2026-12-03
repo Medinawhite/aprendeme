@@ -6,11 +6,11 @@ import { InterviewsPage } from './routes/InterviewsPage';
 import { LessonPage } from './routes/lesson/LessonPage';
 import { AchievementsPage } from './routes/achievements/AchievementsPage';
 import { SandboxPage } from './routes/sandbox/SandboxPage';
+import { SettingsPage } from './routes/settings/SettingsPage';
 import {
   InterviewPlaceholder,
   NotFoundPage,
   ReportPlaceholder,
-  SettingsPage,
 } from './routes/placeholders';
 
 /** Rutas de la academia (academia-spec §11), con hash router para despliegue estático. */
