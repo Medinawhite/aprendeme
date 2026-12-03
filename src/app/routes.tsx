@@ -3,10 +3,10 @@ import { Layout } from './layout/Layout';
 import { HomePage } from './routes/home/HomePage';
 import { UnitMapPage } from './routes/unit/UnitMapPage';
 import { InterviewsPage } from './routes/InterviewsPage';
+import { LessonPage } from './routes/lesson/LessonPage';
 import {
   AchievementsPage,
   InterviewPlaceholder,
-  LessonPlaceholder,
   NotFoundPage,
   ReportPlaceholder,
   SandboxPlaceholder,
@@ -15,12 +15,13 @@ import {
 
 /** Rutas de la academia (academia-spec §11), con hash router para despliegue estático. */
 export const routes: RouteObject[] = [
+  // La lección va a pantalla completa, sin la cabecera general.
+  { path: 'u/:unit/l/:lessonId', element: <LessonPage /> },
   {
     element: <Layout />,
     children: [
       { index: true, element: <HomePage /> },
       { path: 'u/:unit', element: <UnitMapPage /> },
-      { path: 'u/:unit/l/:lessonId', element: <LessonPlaceholder /> },
       { path: 'u/:unit/sandbox', element: <SandboxPlaceholder /> },
       { path: 'u/:unit/interview/:level', element: <InterviewPlaceholder /> },
       { path: 'u/:unit/interview/:level/report/:attempt', element: <ReportPlaceholder /> },

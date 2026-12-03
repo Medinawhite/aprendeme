@@ -61,13 +61,15 @@ Requisitos: Node 20+ y Python 3 (para el validador).
 ```
 src/
   main.tsx            arranque: carga content/, lo valida (solo en dev) y monta la app
-  app/                rutas, layout y pantallas (Inicio, Mapa de unidad…)
+  app/                rutas, layout y pantallas (Inicio, Mapa de unidad, Lección…)
   core/               núcleo, no conoce ninguna unidad concreta
     content/          tipos (§5.2), esquemas Zod, carga, catálogo y pantalla de errores
+    lesson/           motor de lecciones (cola, reencolado, puntuación) y reproductor
+    steps/            un componente por tipo de paso
     progress/         guardado SaveV1 en localStorage y cálculos de progreso
     achievements/     estado de los logros e insignias
     mascot/           <Echo state size /> a partir de design/echo/*.svg
-    ui/               tokens, fuentes y componentes base
+    ui/               tokens, fuentes, Markdown, bloques de código y componentes base
     sim/  units/      contrato de simulador y registro de unidades
   units/
     registry.ts       unidades con código propio

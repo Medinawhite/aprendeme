@@ -59,32 +59,6 @@ export function NotFoundPage() {
   );
 }
 
-export function LessonPlaceholder() {
-  const { unit: unitId, lessonId } = useParams();
-  const unit = useUnit(unitId);
-  const ref = lessonId ? unit?.lessonById.get(lessonId) : undefined;
-  if (!unit || !ref) return <NotFoundPage />;
-  const { lesson, module, moduleIndex } = ref;
-  return (
-    <Shell
-      eyebrow={`${unit.entry.title} · M${moduleIndex + 1} ${module.title}`}
-      title={lesson.title}
-      meta={
-        <>
-          <LevelTag level={lesson.level} />
-          <span>{lesson.minutes} min</span>
-          <span>{plural(lesson.steps.length, 'paso', 'pasos')}</span>
-          {lesson.kind === 'troubleshooting' && <span>Troubleshooting</span>}
-        </>
-      }
-      back={{ to: paths.unit(unit.entry.id), label: `Volver al mapa de ${unit.entry.title}` }}
-    >
-      {lesson.context && <p>{lesson.context}</p>}
-      <p className={styles.note}>El reproductor de lecciones está en construcción.</p>
-    </Shell>
-  );
-}
-
 export function SandboxPlaceholder() {
   const { unit: unitId } = useParams();
   const unit = useUnit(unitId);

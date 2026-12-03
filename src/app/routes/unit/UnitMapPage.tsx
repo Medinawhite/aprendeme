@@ -51,7 +51,7 @@ function LessonItem({ unit, lesson, save, current }: { unit: string; lesson: Les
     <li className={cx(ts && styles.troubleshooting)}>
       <Link
         to={paths.lesson(unit, lesson.id)}
-        className={cx(styles.lesson, status === 'completed' && styles.lessonDone, current && styles.lessonCurrent)}
+        className={cx(styles.lesson, status === 'completed' && styles.lessonDone, status === 'in-progress' && styles.lessonHalf, current && styles.lessonCurrent)}
         aria-current={current ? 'step' : undefined}
       >
         {ts ? (
@@ -69,10 +69,16 @@ function LessonItem({ unit, lesson, save, current }: { unit: string; lesson: Les
             {current ? ', sigues aquí' : ''}, {lesson.minutes} minutos)
           </span>
         </span>
-        {current && (
+        {current ? (
           <span className={styles.here} aria-hidden="true">
             sigues aquí
           </span>
+        ) : (
+          status === 'in-progress' && (
+            <span className={styles.half} aria-hidden="true">
+              a medias
+            </span>
+          )
         )}
         {showLevel && <LevelTag level={lesson.level} />}
       </Link>
