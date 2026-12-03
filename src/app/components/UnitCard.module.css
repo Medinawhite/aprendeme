@@ -1,0 +1,114 @@
+.card {
+  grid-column: span 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: center;
+  background: color-mix(in srgb, var(--unit) 16%, var(--bg));
+  border: 2px solid var(--unit);
+  border-radius: var(--radius-card);
+  padding: 26px 28px;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.card:hover {
+  color: var(--ink);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--unit) 22%, transparent);
+}
+
+.iconBox {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--unit) 14%, #0b0d12);
+  border: 1px solid color-mix(in srgb, var(--unit) 40%, var(--border));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--unit) 70%, white);
+}
+
+.body {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 700;
+}
+
+.meta,
+.tagline,
+.foot {
+  font-size: var(--fs-small);
+  color: color-mix(in srgb, var(--unit) 25%, var(--ink));
+}
+
+.tagline {
+  font-size: 15px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.levels {
+  font-family: var(--font-mono);
+}
+
+.next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  background: #15171d;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-card);
+  padding: 26px 24px;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 1.4;
+}
+
+.nextIcon {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-pill);
+  border: 2px dashed var(--border-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nextTitle {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+@media (max-width: 900px) {
+  .card {
+    grid-column: auto;
+  }
+}

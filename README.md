@@ -43,6 +43,37 @@ aprendeme/
 2. Pídele: *«Lee CLAUDE.md y las specs, y empieza la fase 1 del plan de implementación»*.
 3. Para añadir otra tecnología más adelante: *«Usa la skill crear-unidad para crear la unidad de Git»*.
 
+## Desarrollo
+
+Requisitos: Node 20+ y Python 3 (para el validador).
+
+| Comando | Qué hace |
+|---|---|
+| `npm install` | Instala dependencias. |
+| `npm run dev` | App en `http://localhost:5173` (valida el contenido al arrancar y muestra los errores en pantalla). |
+| `npm run build` | Comprueba tipos y genera `dist/` (estático, rutas relativas). `npm run preview` lo sirve. |
+| `npm run lint` | ESLint (incluye la regla de que `src/core` no importa de `src/units` ni `src/app`). |
+| `npm test` | Vitest: validación del contenido, progreso y arquitectura. |
+| `npm run validate:content` | `tools/validate_content.py` con el Python que haya (`py`, `python` o `python3`). |
+
+`?dev` antes del `#` (`http://localhost:5173/?dev#/`) muestra también las unidades en borrador.
+
+```
+src/
+  main.tsx            arranque: carga content/, lo valida (solo en dev) y monta la app
+  app/                rutas, layout y pantallas (Inicio, Mapa de unidad…)
+  core/               núcleo, no conoce ninguna unidad concreta
+    content/          tipos (§5.2), esquemas Zod, carga, catálogo y pantalla de errores
+    progress/         guardado SaveV1 en localStorage y cálculos de progreso
+    achievements/     estado de los logros e insignias
+    mascot/           <Echo state size /> a partir de design/echo/*.svg
+    ui/               tokens, fuentes y componentes base
+    sim/  units/      contrato de simulador y registro de unidades
+  units/
+    registry.ts       unidades con código propio
+    docker/           plugin de Docker (el simulador llega en la Fase 3)
+```
+
 Validar el contenido en cualquier momento:
 
 ```bash

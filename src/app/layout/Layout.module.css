@@ -1,0 +1,126 @@
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -100px;
+  z-index: 10;
+  background: var(--brand);
+  color: var(--brand-ink);
+  padding: 10px 16px;
+  border-radius: var(--radius-control-sm);
+  font-weight: 600;
+}
+
+.skip:focus {
+  top: 12px;
+  color: var(--brand-ink);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  padding: 12px 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-header);
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.logo:hover {
+  color: var(--ink);
+}
+
+.logoMark {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  color: var(--brand-ink);
+  background: var(--brand);
+  border-radius: 8px;
+  padding: 2px 8px;
+}
+
+.nav {
+  flex: 1;
+  min-width: 0;
+}
+
+.navList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.navLink,
+.settings {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  padding: 8px 14px;
+  border-radius: var(--radius-control-sm);
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.navLink:hover,
+.settings:hover {
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.active,
+.active:hover {
+  color: var(--ink);
+  background: var(--panel-button);
+}
+
+.main {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-8) 40px 48px;
+}
+
+.main:focus {
+  outline: none;
+}
+
+@media (max-width: 720px) {
+  .header {
+    padding: 8px 16px;
+    gap: 0 var(--space-2);
+  }
+
+  .nav {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .settings {
+    margin-left: auto;
+  }
+
+  .settingsLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .main {
+    padding: var(--space-6) 16px 40px;
+  }
+}
