@@ -80,3 +80,10 @@ button {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Elementos que reciben el foco por programa (títulos, regiones) para lectores de pantalla: no son controles. */
+[tabindex='-1']:focus,
+[tabindex='-1']:focus-visible {
+  outline: none;
+  box-shadow: none;
+}

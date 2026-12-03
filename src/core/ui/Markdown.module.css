@@ -1,0 +1,81 @@
+.md :global(code) {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 5px;
+  color: var(--syn-keyword);
+  overflow-wrap: anywhere;
+}
+
+.md :global(strong) {
+  color: #fff;
+  font-weight: 600;
+}
+
+.md :global(p) {
+  margin: 0 0 0.8em;
+}
+
+.md :global(p:last-child),
+.md :global(ul:last-child),
+.md :global(ol:last-child) {
+  margin-bottom: 0;
+}
+
+.md :global(ul),
+.md :global(ol) {
+  margin: 0 0 0.8em;
+  padding-left: 1.4em;
+}
+
+.md :global(li) {
+  margin: 0.25em 0;
+}
+
+.md :global(li::marker) {
+  color: var(--brand);
+}
+
+.md :global(a) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md :global(pre) {
+  background: var(--bg-terminal);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 12px 16px;
+  overflow-x: auto;
+}
+
+.md :global(pre code) {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+}
+
+.md :global(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0 0 0.8em;
+  font-size: 0.95em;
+}
+
+.md :global(th),
+.md :global(td) {
+  border: 1px solid var(--border);
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md :global(th) {
+  background: var(--panel-2);
+  font-weight: 600;
+}

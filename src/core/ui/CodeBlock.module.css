@@ -1,0 +1,61 @@
+.block {
+  position: relative;
+  background: var(--bg-terminal);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.lang {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--syn-comment);
+  text-transform: lowercase;
+}
+
+.pre {
+  margin: 0;
+  padding: 14px 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.line {
+  display: flex;
+  padding: 0 16px;
+  min-height: 1.6em;
+}
+
+.lineNo {
+  flex: none;
+  width: 2.2em;
+  margin-right: 12px;
+  text-align: right;
+  color: var(--syn-lineno);
+  user-select: none;
+}
+
+.code {
+  white-space: pre;
+}
+
+.keyword {
+  color: var(--syn-keyword);
+}
+
+.string {
+  color: var(--syn-string);
+}
+
+.comment {
+  color: var(--syn-comment);
+}
+
+.flag {
+  color: #c4b5fd;
+}
