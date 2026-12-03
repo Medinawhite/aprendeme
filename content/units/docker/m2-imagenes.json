@@ -491,12 +491,25 @@
               }
             },
             {
-              "text": "`web` sigue corriendo",
+              "text": "Tras la limpieza, `web` sigue corriendo",
               "check": {
-                "container": {
-                  "name": "web",
-                  "status": "running"
-                }
+                "all": [
+                  {
+                    "count": {
+                      "of": "containers",
+                      "where": {
+                        "status": "exited"
+                      },
+                      "eq": 0
+                    }
+                  },
+                  {
+                    "container": {
+                      "name": "web",
+                      "status": "running"
+                    }
+                  }
+                ]
               }
             }
           ],
