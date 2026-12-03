@@ -1,0 +1,12 @@
+.tag {
+  display: inline-block;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}

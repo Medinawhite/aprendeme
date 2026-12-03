@@ -1,0 +1,17 @@
+.track {
+  height: 10px;
+  background: color-mix(in srgb, var(--bar-color, var(--unit)) 22%, var(--panel));
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--bar-color, var(--unit));
+  border-radius: var(--radius-pill);
+}
+
+.thin {
+  height: 8px;
+}

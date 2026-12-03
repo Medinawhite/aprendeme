@@ -1,0 +1,82 @@
+/* Design system de Aprendeme · academia-spec §12. Los tokens son obligatorios: úsalos siempre en lugar de valores sueltos. */
+:root {
+  color-scheme: dark;
+
+  /* Superficies */
+  --bg: #12141a;
+  --bg-header: #161920;
+  --bg-sunken: #0e1015;
+  --bg-terminal: #0a0c10;
+  --panel: #181b23;
+  --panel-2: #1f232d;
+  --panel-button: #232733;
+
+  /* Bordes */
+  --border: #262a34;
+  --border-strong: #333846;
+  --border-muted: #444a58;
+
+  /* Texto */
+  --ink: #e6e8ee;
+  --ink-2: #a3abba;
+  --ink-3: #c9cfda;
+
+  /* Marca: verde alien (identidad, no feedback) */
+  --brand: #a3e635;
+  --brand-ink: #12141a;
+  --brand-soft: #ddf8b0;
+  --brand-soft-bg: #26330f;
+  --link: #b8ee5c;
+
+  /* Feedback */
+  --ok: #4ade80;
+  --ok-bg: #10291b;
+  --ok-border: #2f8f55;
+  --err: #f87171;
+  --warn: #f5c542;
+
+  /* Color de la unidad activa (lo sobrescribe cada unidad con su `color`) */
+  --unit: #4c9aff;
+
+  /* Sintaxis en editor y terminal */
+  --syn-keyword: #7db6ff;
+  --syn-string: #a5e07a;
+  --syn-comment: #6b7385;
+  --syn-lineno: #4a5060;
+  --term-user: #4ade80;
+  --term-path: #7db6ff;
+
+  /* Tipografía */
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
+
+  --fs-h1: 40px;
+  --fs-h2: 32px;
+  --fs-h3: 24px;
+  --fs-h4: 20px;
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-tiny: 13px;
+
+  /* Forma */
+  --radius-control: 12px;
+  --radius-control-sm: 10px;
+  --radius-card: 20px;
+  --radius-card-sm: 16px;
+  --radius-pill: 999px;
+  --touch: 44px;
+  --focus-ring: 0 0 0 3px var(--bg), 0 0 0 5px var(--brand);
+
+  /* Espaciado */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 36px;
+
+  --content-max: 1320px;
+}
