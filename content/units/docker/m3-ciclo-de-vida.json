@@ -21,6 +21,16 @@
       "context": "Cuatro flags cubren el 80 % de tu día a día: -d, --name, -e e -it.",
       "steps": [
         {
+          "id": "docker.m3.l1.s8",
+          "type": "theory",
+          "title": "Las opciones de docker run",
+          "body": "La forma general es `docker run [OPCIONES] IMAGEN [COMANDO]`:\n\n- `-d` (`--detach`): en segundo plano; te devuelve el prompt con el ID del contenedor.\n- `--name web`: un nombre fijo para usarlo luego en `logs`, `stop`, `exec`…\n- `-e CLAVE=valor` (`--env`): define una variable de entorno. Para muchas, `--env-file fichero.env`.\n\n**Las opciones van antes de la imagen.** Todo lo que pongas después se le pasa al contenedor como comando y argumentos: `docker run nginx -d` le daría el `-d` a nginx, no a Docker.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name cache -e TZ=Europe/Madrid redis:7"
+          }
+        },
+        {
           "id": "docker.m3.l1.s1",
           "type": "fill",
           "prompt": "Ejecuta nginx en segundo plano:",
@@ -40,6 +50,16 @@
             "--name"
           ],
           "explain": "Sin `--name`, Docker inventa uno (`quirky_turing`). Con nombre puedes referirte a él en `logs`, `exec`, `stop`…"
+        },
+        {
+          "id": "docker.m3.l1.s9",
+          "type": "theory",
+          "title": "Interactivos y de usar y tirar",
+          "body": "- `-i` mantiene abierta la **entrada estándar** y `-t` le asigna una **terminal**. Juntos (`-it`) te dejan trabajar dentro de una shell.\n- `--rm` **borra el contenedor al terminar**. Ideal para pruebas y comandos puntuales: no deja contenedores parados.\n\nDentro de la shell eres el proceso principal: al escribir `exit` termina, y con ella el contenedor.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -it --rm ubuntu bash\n# dentro: ls, cat /etc/os-release…\nexit"
+          }
         },
         {
           "id": "docker.m3.l1.s3",
@@ -168,6 +188,16 @@
           ],
           "answer": 0,
           "explain": "Formato `HOST:CONTENEDOR`. El tráfico a `localhost:8080` llega al 80 del contenedor."
+        },
+        {
+          "id": "docker.m3.l2.s7",
+          "type": "theory",
+          "title": "Detalles de -p",
+          "body": "- `--expose 80` **no publica nada**: solo documenta el puerto para la red de Docker. Desde el host solo llegas con `-p`.\n- Por defecto, `-p 8080:80` escucha en **todas las interfaces** (`0.0.0.0`): cualquiera de tu red puede entrar. Con `-p 127.0.0.1:8080:80`, solo la propia máquina.\n- Un puerto del host solo puede tenerlo **un** contenedor. Si ya está cogido, `docker run` falla con `Bind for 0.0.0.0:8080 failed: port is already allocated`.\n\nPara comprobar que responde, desde el host: `curl localhost:8080`.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name admin -p 127.0.0.1:9000:80 nginx\ncurl localhost:9000"
+          }
         },
         {
           "id": "docker.m3.l2.s3",
@@ -402,6 +432,16 @@
       "context": "Logs, exec e inspect son tu kit de primeros auxilios. Úsalos en ese orden.",
       "steps": [
         {
+          "id": "docker.m3.l4.s7",
+          "type": "theory",
+          "title": "docker logs",
+          "body": "`docker logs <contenedor>` muestra lo que la aplicación escribe en **stdout y stderr**. Lo que escriba en ficheros de log dentro del contenedor **no** aparece: por eso las imágenes bien hechas mandan sus logs a la salida estándar.\n\n- `--tail 50`: solo las últimas 50 líneas.\n- `-f` (`--follow`): se queda escuchando las nuevas, como `tail -f`.\n\nFunciona también con contenedores **parados**: es lo primero que miras cuando algo muere.",
+          "code": {
+            "lang": "bash",
+            "text": "docker logs --tail 20 -f cache"
+          }
+        },
+        {
           "id": "docker.m3.l4.s1",
           "type": "mcq",
           "prompt": "Quieres ver las últimas 50 líneas del log de `api` y seguir viendo las nuevas. ¿Qué usas?",
@@ -422,6 +462,12 @@
           "explain": "Por eso las imágenes oficiales redirigen sus logs a stdout/stderr (nginx enlaza `access.log` a `/dev/stdout`)."
         },
         {
+          "id": "docker.m3.l4.s8",
+          "type": "theory",
+          "title": "docker exec",
+          "body": "`docker exec` ejecuta un comando **dentro de un contenedor que ya está corriendo**. No crea otro contenedor.\n\n- `docker exec cache cat /etc/hostname`: un comando suelto.\n- `docker exec -it cache sh`: una shell para investigar dentro.\n\nSi el contenedor está parado, `exec` falla. Cuando algo muere al arrancar, lee sus logs o lanza una copia de la imagen con `--entrypoint sh` para abrir una shell en lugar de la app."
+        },
+        {
           "id": "docker.m3.l4.s3",
           "type": "fill",
           "prompt": "Abre una shell dentro del contenedor `web`, que está corriendo:",
@@ -430,6 +476,16 @@
             "exec"
           ],
           "explain": "`exec` ejecuta un comando **dentro** de un contenedor que ya está corriendo. No crea otro contenedor."
+        },
+        {
+          "id": "docker.m3.l4.s9",
+          "type": "theory",
+          "title": "docker inspect",
+          "body": "`docker inspect <contenedor>` devuelve en **JSON** toda su configuración y estado: imagen, variables, puertos, montajes, red, límites…\n\nCon `-f` (una plantilla de Go) sacas solo un campo:\n\n- `{{.State.Status}}`: `running`, `exited`…\n- `{{.State.ExitCode}}`: el código de salida.\n- `{{.State.OOMKilled}}`: si lo mató el kernel por falta de memoria.\n- `{{.HostConfig…}}`: lo que se le pasó a `docker run` (memoria, reinicio…).",
+          "code": {
+            "lang": "bash",
+            "text": "docker inspect -f '{{.State.Status}}' cache"
+          }
         },
         {
           "id": "docker.m3.l4.s4",
@@ -576,6 +632,16 @@
           "explain": "El comando por defecto de alpine es `sh`; sin terminal ni stdin, `sh` termina enseguida y el contenedor sale con código 0."
         },
         {
+          "id": "docker.m3.l5.s7",
+          "type": "theory",
+          "title": "Limitar memoria y CPU",
+          "body": "Por defecto un contenedor puede usar toda la memoria y CPU del host. Se limita al crearlo:\n\n- `-m 256m` (`--memory`): memoria máxima.\n- `--cpus 1.5`: núcleos de CPU.\n\nSi el proceso supera su límite de memoria, el kernel lo mata (**OOM**): el contenedor sale con `137` e `inspect` muestra `OOMKilled: true`. El límite que tiene lo ves en `HostConfig.Memory`.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name cache -m 512m --cpus 1 redis:7"
+          }
+        },
+        {
           "id": "docker.m3.l5.s6",
           "type": "lab",
           "title": "El worker que muere",
@@ -657,6 +723,16 @@
       ],
       "steps": [
         {
+          "id": "docker.m3.l6.s7",
+          "type": "theory",
+          "title": "Políticas de reinicio",
+          "body": "`--restart` decide qué hace Docker cuando el contenedor termina:\n\n- `no` (por defecto): nada.\n- `on-failure[:N]`: lo relanza solo si sale con código **distinto de 0**, como mucho N veces.\n- `always`: siempre, y también al arrancar el daemon, **aunque lo hubieras parado tú**.\n- `unless-stopped`: como `always`, pero **respeta que lo pararas a mano**.\n\nReiniciar no arregla la causa: si falla al arrancar, entra en bucle y `docker ps` lo muestra como `Restarting (1)`.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name cache --restart on-failure:5 redis:7"
+          }
+        },
+        {
           "id": "docker.m3.l6.s1",
           "type": "mcq",
           "prompt": "¿Qué hace `--restart unless-stopped`?",
@@ -705,6 +781,16 @@
           "prompt": "Una política de reinicio arregla un contenedor que falla por una variable de entorno que falta.",
           "answer": false,
           "explain": "Solo lo relanza; fallará una y otra vez (bucle de reinicios). Hay que arreglar la causa."
+        },
+        {
+          "id": "docker.m3.l6.s8",
+          "type": "theory",
+          "title": "Cambiar un contenedor que ya existe",
+          "body": "Algunas cosas se cambian en caliente con `docker update`: la política de reinicio y los límites de memoria y CPU.\n\nEl resto (variables de entorno, puertos, imagen, nombre de red…) queda fijado al crear el contenedor. Para cambiarlo hay que **recrearlo**: borrarlo (`docker rm -f`) y volver a lanzarlo con las opciones nuevas.",
+          "code": {
+            "lang": "bash",
+            "text": "docker update --restart always cache\ndocker inspect -f '{{.HostConfig.RestartPolicy.Name}}' cache"
+          }
         },
         {
           "id": "docker.m3.l6.s6",
