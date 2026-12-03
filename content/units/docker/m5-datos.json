@@ -16,6 +16,12 @@
       ],
       "steps": [
         {
+          "id": "docker.m5.l1.s5",
+          "type": "theory",
+          "title": "Cada contenedor, su capa",
+          "body": "Lo que un contenedor escribe va a **su** capa escribible:\n\n- `docker stop` + `docker start`: la capa sigue ahí, con los ficheros.\n- `docker rm`: la capa se borra. Un contenedor nuevo, aunque sea de la misma imagen y con el mismo nombre, empieza **limpio**.\n\nPor eso los contenedores se tratan como **desechables**: se destruyen y se recrean en cada despliegue. Los datos que importan (una base de datos, las subidas de usuarios) van **fuera**: en un volumen (siguiente lección) o en un servicio externo."
+        },
+        {
           "id": "docker.m5.l1.s1",
           "type": "mcq",
           "prompt": "Un contenedor escribe un fichero en `/tmp`. Haces `docker rm` y creas otro igual. ¿Está el fichero?",
@@ -47,6 +53,16 @@
           ],
           "answer": 0,
           "explain": "Los contenedores deben poder destruirse y recrearse sin perder nada: son ganado, no mascotas."
+        },
+        {
+          "id": "docker.m5.l1.s6",
+          "type": "theory",
+          "title": "Un contenedor para hacer pruebas",
+          "body": "- Para que un contenedor siga vivo sin hacer nada, dale un comando que no termine: `docker run -d --name caja alpine sleep 3600`.\n- `docker exec` no pasa por una shell, así que no entiende redirecciones (`>`). Para usarlas, pásale la línea a `sh -c`:",
+          "code": {
+            "lang": "bash",
+            "text": "docker exec caja sh -c \"date > /tmp/hora.txt\"\ndocker exec caja cat /tmp/hora.txt"
+          }
         },
         {
           "id": "docker.m5.l1.s4",
@@ -114,6 +130,16 @@
           "title": "Datos fuera del contenedor",
           "body": "Un **volumen** es almacenamiento gestionado por Docker (en Linux, en `/var/lib/docker/volumes/<nombre>/_data`) que se monta en una ruta del contenedor.\n\n- Sobrevive a `docker rm`.\n- Se puede compartir entre contenedores.\n- Si el volumen está vacío y la ruta de la imagen tiene ficheros, Docker los copia al volumen la primera vez.\n\n`-v datos:/data` → monta el volumen `datos` (lo crea si no existe) en `/data`.",
           "diagram": "volumes.svg"
+        },
+        {
+          "id": "docker.m5.l2.s6",
+          "type": "theory",
+          "title": "Gestionar volúmenes",
+          "body": "- `docker volume create datos`: lo crea (también se crea solo al usarlo en `-v`).\n- `docker volume ls` y `docker volume inspect datos`: listarlos y ver dónde están.\n- `docker volume rm datos` o `docker volume prune`: borrarlos.\n\n**`docker rm` no borra los volúmenes con nombre**: sobreviven al contenedor. `docker rm -v` solo borra los anónimos (los que Docker crea sin nombre).\n\nEn `-v A:/ruta`, si `A` es un **nombre** (sin `/` ni `.`), es un volumen. Si es una **ruta**, es una carpeta del host (siguiente lección).",
+          "code": {
+            "lang": "bash",
+            "text": "docker volume create fotos\ndocker run --rm -v fotos:/fotos alpine ls /fotos\ndocker volume ls"
+          }
         },
         {
           "id": "docker.m5.l2.s2",
@@ -326,6 +352,12 @@
       ],
       "steps": [
         {
+          "id": "docker.m5.l4.s4",
+          "type": "theory",
+          "title": "Dónde guarda los datos cada imagen",
+          "body": "Cada imagen de base de datos guarda sus datos en una ruta concreta, que documenta en su página de Docker Hub:\n\n- PostgreSQL: `/var/lib/postgresql/data`\n- MySQL / MariaDB: `/var/lib/mysql`\n- MongoDB: `/data/db`\n\nEl volumen tiene que montarse **exactamente ahí**. Si lo montas en otra ruta, la base de datos escribe en la capa escribible y lo pierdes todo al recrear el contenedor.\n\nY al revés: borrar el volumen (`docker volume rm`) borra los datos. Con Compose (módulo 7), `docker compose down -v` también borra los volúmenes."
+        },
+        {
           "id": "docker.m5.l4.s1",
           "type": "mcq",
           "prompt": "¿En qué ruta guarda sus datos la imagen oficial de PostgreSQL?",
@@ -344,6 +376,16 @@
           "prompt": "`docker compose down -v` o `docker volume rm pgdata` borran los datos de la base de datos.",
           "answer": true,
           "explain": "Por eso el `-v` de `compose down` hay que usarlo sabiendo lo que haces."
+        },
+        {
+          "id": "docker.m5.l4.s5",
+          "type": "theory",
+          "title": "Arrancar y usar PostgreSQL",
+          "body": "- La imagen `postgres` exige una contraseña: `-e POSTGRES_PASSWORD=…`. Sin ella, el contenedor sale con error.\n- Para lanzar SQL usas el cliente `psql` que trae la propia imagen: `-U postgres` entra con el usuario administrador y `-c` ejecuta una orden.\n- `\\dt` es la orden de `psql` que lista las tablas.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name pg -e POSTGRES_PASSWORD=clave -v pg-datos:/var/lib/postgresql/data postgres:16\ndocker exec pg psql -U postgres -c \"SELECT version();\""
+          }
         },
         {
           "id": "docker.m5.l4.s3",

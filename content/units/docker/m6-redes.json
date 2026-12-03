@@ -21,7 +21,7 @@
           "id": "docker.m6.l1.s1",
           "type": "theory",
           "title": "Los drivers que debes conocer",
-          "body": "- **bridge** (por defecto): red privada en el host; los contenedores salen a internet por NAT y se publican con `-p`.\n- **host**: el contenedor usa directamente la red del host. Sin aislamiento de red ni `-p` (en Linux).\n- **none**: sin red, solo loopback.\n- **overlay**: une contenedores de varios hosts (Swarm). **macvlan**: el contenedor tiene su propia IP en la LAN.",
+          "body": "- **bridge** (por defecto): red privada en el host; los contenedores salen a internet por NAT y se publican con `-p`.\n- **host**: el contenedor usa directamente la red del host. Sin aislamiento de red ni `-p` (en Linux).\n- **none**: sin red, solo loopback.\n- **overlay**: une contenedores de varios hosts (Swarm). **macvlan**: el contenedor tiene su propia IP en la LAN.\n\n`docker network ls` lista las redes. Siempre verás `bridge`, `host` y `none`, que Docker crea al instalarse.",
           "diagram": "network-drivers.svg"
         },
         {
@@ -122,7 +122,7 @@
           "id": "docker.m6.l2.s1",
           "type": "theory",
           "title": "Por nombre, solo en tu propia red",
-          "body": "En la red `bridge` **por defecto** los contenedores solo se ven **por IP**.\n\nEn una red **creada por ti** (`docker network create app-net`), Docker ofrece un **DNS interno** (en `127.0.0.11`): cada contenedor se resuelve por su **nombre** (y por sus alias). Así una API puede conectar a `db:5432` sin saber IPs.",
+          "body": "En la red `bridge` **por defecto** los contenedores solo se ven **por IP**.\n\nEn una red **creada por ti** (`docker network create app-net`), Docker ofrece un **DNS interno** (en `127.0.0.11`): cada contenedor se resuelve por su **nombre** (y por sus alias). Así una API puede conectar a `db:5432` sin saber IPs.\n\nDocker Compose (módulo 7) se apoya en esto: crea una red de usuario por proyecto y conecta a ella todos sus servicios, así que se encuentran por nombre sin configurar nada.",
           "diagram": "user-network-dns.svg"
         },
         {
@@ -144,6 +144,16 @@
           ],
           "answer": 0,
           "explain": "La red se llama `<proyecto>_default` y el nombre de servicio es un alias DNS."
+        },
+        {
+          "id": "docker.m6.l2.s7",
+          "type": "theory",
+          "title": "Gestionar redes",
+          "body": "- `docker network create app-net`: crea una red (driver `bridge`, con DNS).\n- `docker run --network app-net …`: lanza un contenedor en ella.\n- `docker network connect app-net api`: conecta un contenedor **que ya existe**, sin recrearlo. Un contenedor puede estar en varias redes a la vez.\n- `docker network inspect app-net`: qué contenedores hay dentro y con qué IP.",
+          "code": {
+            "lang": "bash",
+            "text": "docker network create mi-red\ndocker run -d --name buzon --network mi-red redis:7\ndocker network connect mi-red otro-contenedor\ndocker network inspect mi-red"
+          }
         },
         {
           "id": "docker.m6.l2.s4",
@@ -240,6 +250,16 @@
       ],
       "steps": [
         {
+          "id": "docker.m6.l3.s7",
+          "type": "theory",
+          "title": "EXPOSE, -p y -P",
+          "body": "- `EXPOSE 3000` en el Dockerfile solo **documenta** en qué puerto escucha la app. No publica nada ni hace que la app escuche ahí.\n- `-p HOST:CONTENEDOR` publica **cualquier** puerto, esté o no en `EXPOSE`.\n- `-P` (`--publish-all`) publica **todos los puertos de `EXPOSE`** en puertos altos aleatorios del host (32768 en adelante).\n- `docker port <contenedor>` te dice qué puerto del host le ha tocado a cada uno.",
+          "code": {
+            "lang": "bash",
+            "text": "docker run -d --name demo -P httpd\ndocker port demo"
+          }
+        },
+        {
           "id": "docker.m6.l3.s1",
           "type": "mcq",
           "prompt": "¿Qué hace la instrucción `EXPOSE 3000` en un Dockerfile?",
@@ -262,6 +282,12 @@
             "--publish-all"
           ],
           "explain": "Cada puerto `EXPOSE` se publica en un puerto alto aleatorio del host (32768+)."
+        },
+        {
+          "id": "docker.m6.l3.s8",
+          "type": "theory",
+          "title": "Entre contenedores no hay -p",
+          "body": "`-p` solo afecta al tráfico que entra **desde el host**. Entre contenedores de la misma red se habla directamente con el **nombre** del contenedor y el **puerto en el que escucha** el servicio dentro.\n\nSi `buzon` es un Redis publicado con `-p 7000:6379`, otro contenedor de su red conecta a `buzon:6379`, no a `7000`.\n\nY ojo: `localhost` dentro de un contenedor es **el propio contenedor**, no el host ni los demás."
         },
         {
           "id": "docker.m6.l3.s3",
