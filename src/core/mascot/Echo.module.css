@@ -1,0 +1,34 @@
+.echo {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+  /* Proporción del dibujo original: viewBox 120 × 110 */
+  aspect-ratio: 120 / 110;
+}
+
+.echo :global(svg) {
+  display: block;
+  overflow: visible;
+}
+
+.bounce {
+  animation: echo-bounce 200ms ease-out;
+}
+
+@keyframes echo-bounce {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-6%) scale(1.04);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bounce {
+    animation: none;
+  }
+}
