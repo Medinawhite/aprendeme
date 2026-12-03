@@ -1,0 +1,70 @@
+{
+  "unit": "docker",
+  "title": "Docker",
+  "description": "De cero a Mid en Docker: contenedores, imágenes, Dockerfile, datos, redes, Compose, imágenes de producción y Docker en CI/CD.",
+  "levels": {
+    "J": "Usa Docker con soltura en local: ejecutar, publicar, depurar y escribir Dockerfiles correctos.",
+    "J/M": "Entiende datos, redes, Compose y por qué fallan los contenedores; optimiza builds.",
+    "M": "Crea imágenes de producción seguras y las integra en CI/CD y plataformas como OpenShift."
+  },
+  "mapHeader": "$ docker history aprendeme/docker:mid",
+  "modules": [
+    {
+      "id": "docker.m1",
+      "file": "m1-fundamentos.json"
+    },
+    {
+      "id": "docker.m2",
+      "file": "m2-imagenes.json"
+    },
+    {
+      "id": "docker.m3",
+      "file": "m3-ciclo-de-vida.json"
+    },
+    {
+      "id": "docker.m4",
+      "file": "m4-dockerfile.json"
+    },
+    {
+      "id": "docker.m5",
+      "file": "m5-datos.json"
+    },
+    {
+      "id": "docker.m6",
+      "file": "m6-redes.json"
+    },
+    {
+      "id": "docker.m7",
+      "file": "m7-compose.json"
+    },
+    {
+      "id": "docker.m8",
+      "file": "m8-produccion.json"
+    },
+    {
+      "id": "docker.m9",
+      "file": "m9-cicd.json"
+    }
+  ],
+  "interviews": {
+    "junior": "interview-junior.json",
+    "mid": "interview-mid.json"
+  },
+  "sandbox": {
+    "setup": {
+      "images": [
+        "nginx:1.27",
+        "alpine:latest",
+        "redis:7",
+        "postgres:16",
+        "node:20-alpine"
+      ]
+    },
+    "files": {
+      "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+      "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+      "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+      "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+    }
+  }
+}

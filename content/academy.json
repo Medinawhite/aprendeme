@@ -1,0 +1,91 @@
+{
+  "name": "Aprendeme",
+  "mascot": {
+    "name": "Echo",
+    "phrases": {
+      "idle": [
+        "Otra vez por aquí. Bien: los servidores no se arreglan solos.",
+        "Café cargado, terminal abierta. Vamos.",
+        "Lo que aprendas hoy te salvará un despliegue un viernes por la tarde.",
+        "He visto caer mil servidores. Hoy no cae el tuyo."
+      ],
+      "success": [
+        "200 OK. Ni yo lo habría hecho mejor. Bueno, sí, pero no mucho.",
+        "Correcto. Así se contesta en una entrevista.",
+        "Bien. Ni un warning.",
+        "Eso es. Sigue así y me quedo sin trabajo."
+      ],
+      "fail": [
+        "exit 1. Tranquilo, a mí me pasó con mi primer clúster. Y con el segundo.",
+        "Casi. Lee la explicación: es justo lo que preguntan.",
+        "Fallar aquí es gratis. En producción, no tanto.",
+        "Error controlado. Respira y vuelve a intentarlo."
+      ],
+      "hint": [
+        "Una pista, pero que no se entere nadie.",
+        "Mira los logs. Siempre son los logs.",
+        "Pista: Docker casi nunca miente. Lo que pasa es que nos saltamos líneas."
+      ],
+      "achievement": [
+        "Insignia desbloqueada. Esto ya empieza a parecer un CV.",
+        "Mira tú. Hasta se me ha movido una antena."
+      ],
+      "interviewer": [
+        "Bien, empecemos. Piensa en voz alta.",
+        "Siguiente pregunta. Sin prisa, aquí no hay reloj.",
+        "Interesante… ¿y si te digo que esto es producción?"
+      ]
+    }
+  },
+  "achievements": [
+    {
+      "id": "academy.perfect-lesson",
+      "title": "Impecable",
+      "description": "Completa una lección sin fallar ninguna pregunta.",
+      "icon": "sparkle",
+      "rule": {
+        "type": "perfect-lesson",
+        "count": 1
+      }
+    },
+    {
+      "id": "academy.perfectionist",
+      "title": "Perfeccionista",
+      "description": "Completa 10 lecciones sin fallar ninguna pregunta.",
+      "icon": "crown",
+      "rule": {
+        "type": "perfect-lesson",
+        "count": 10
+      }
+    },
+    {
+      "id": "academy.no-hints",
+      "title": "Sin pistas",
+      "description": "Completa 5 labs sin pedir pistas ni ver la solución.",
+      "icon": "bulb-off",
+      "rule": {
+        "type": "labs-without-hints-count",
+        "count": 5
+      }
+    },
+    {
+      "id": "academy.comeback",
+      "title": "A la segunda va la vencida",
+      "description": "Acierta en el reintento una pregunta que habías fallado.",
+      "icon": "rotate",
+      "rule": {
+        "type": "comeback"
+      }
+    },
+    {
+      "id": "academy.improvement",
+      "title": "Mejora continua",
+      "description": "Sube 10 puntos o más en una entrevista respecto a tu intento anterior.",
+      "icon": "trend-up",
+      "rule": {
+        "type": "interview-improvement",
+        "delta": 10
+      }
+    }
+  ]
+}

@@ -1,0 +1,465 @@
+{
+  "id": "docker.m6",
+  "unit": "docker",
+  "title": "Redes",
+  "level": "J/M",
+  "summary": "Drivers de red, DNS entre contenedores y la diferencia entre exponer y publicar.",
+  "lessons": [
+    {
+      "id": "docker.m6.l1",
+      "title": "Drivers de red: bridge, host y none",
+      "level": "J/M",
+      "minutes": 7,
+      "tags": [
+        "redes",
+        "bridge",
+        "host",
+        "none"
+      ],
+      "steps": [
+        {
+          "id": "docker.m6.l1.s1",
+          "type": "theory",
+          "title": "Los drivers que debes conocer",
+          "body": "- **bridge** (por defecto): red privada en el host; los contenedores salen a internet por NAT y se publican con `-p`.\n- **host**: el contenedor usa directamente la red del host. Sin aislamiento de red ni `-p` (en Linux).\n- **none**: sin red, solo loopback.\n- **overlay**: une contenedores de varios hosts (Swarm). **macvlan**: el contenedor tiene su propia IP en la LAN.",
+          "diagram": "network-drivers.svg"
+        },
+        {
+          "id": "docker.m6.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Qué red usa un contenedor si no indicas `--network`?",
+          "options": [
+            "bridge (la red `bridge` por defecto)",
+            "host",
+            "none",
+            "overlay"
+          ],
+          "answer": 0,
+          "explain": "Se conecta a la red `bridge` por defecto (interfaz `docker0` en el host)."
+        },
+        {
+          "id": "docker.m6.l1.s3",
+          "type": "mcq",
+          "prompt": "¿Qué aporta `--network host` y qué cuesta?",
+          "options": [
+            "Sin capa de NAT y sin `-p`, pero sin aislamiento de red y con riesgo de choque de puertos",
+            "Más seguridad a cambio de rendimiento",
+            "Acceso a otros hosts del clúster",
+            "DNS automático entre contenedores"
+          ],
+          "answer": 0,
+          "explain": "Útil para casos de rendimiento de red o herramientas de red; con cuidado."
+        },
+        {
+          "id": "docker.m6.l1.s4",
+          "type": "mcq",
+          "prompt": "¿Cuándo tiene sentido `--network none`?",
+          "options": [
+            "Para un proceso que no debe tener red (por ejemplo, procesar datos sensibles aislado)",
+            "Para acelerar builds",
+            "Para que el contenedor use la IP del host",
+            "Nunca, es un driver obsoleto"
+          ],
+          "answer": 0,
+          "explain": "Reduce la superficie de ataque al mínimo."
+        },
+        {
+          "id": "docker.m6.l1.s5",
+          "type": "truefalse",
+          "prompt": "En Linux, con `--network host` no necesitas `-p` para acceder al servicio desde el host.",
+          "answer": true,
+          "explain": "El proceso escucha directamente en los puertos del host. Docker ignora `-p` en ese modo."
+        },
+        {
+          "id": "docker.m6.l1.s6",
+          "type": "lab",
+          "title": "Sin red",
+          "mode": "guided",
+          "brief": "Lista las redes de Docker y comprueba que un contenedor con `--network none` no puede salir: lanza un `alpine` de usar y tirar que haga `ping -c 1 8.8.8.8`.",
+          "setup": {
+            "images": [
+              "alpine:latest"
+            ]
+          },
+          "goals": [
+            {
+              "text": "Lista las redes",
+              "check": {
+                "ran": "^docker network (ls|list)\\b"
+              }
+            },
+            {
+              "text": "Un ping desde un contenedor sin red falla",
+              "check": {
+                "event": "^ping:[^>]*>8\\.8\\.8\\.8:fail$"
+              }
+            }
+          ],
+          "hints": [
+            "`docker network ls`",
+            "`docker run --rm --network none alpine ping -c 1 8.8.8.8`"
+          ],
+          "solution": [
+            "docker network ls",
+            "docker run --rm --network none alpine ping -c 1 8.8.8.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m6.l2",
+      "title": "Redes de usuario y DNS entre contenedores",
+      "level": "J/M",
+      "minutes": 9,
+      "tags": [
+        "redes",
+        "dns",
+        "network create"
+      ],
+      "context": "«La API no conecta con la base de datos» es la mitad de los tickets de Docker.",
+      "steps": [
+        {
+          "id": "docker.m6.l2.s1",
+          "type": "theory",
+          "title": "Por nombre, solo en tu propia red",
+          "body": "En la red `bridge` **por defecto** los contenedores solo se ven **por IP**.\n\nEn una red **creada por ti** (`docker network create app-net`), Docker ofrece un **DNS interno** (en `127.0.0.11`): cada contenedor se resuelve por su **nombre** (y por sus alias). Así una API puede conectar a `db:5432` sin saber IPs.",
+          "diagram": "user-network-dns.svg"
+        },
+        {
+          "id": "docker.m6.l2.s2",
+          "type": "truefalse",
+          "prompt": "En la red `bridge` por defecto, un contenedor puede hacer `ping db` usando el nombre de otro contenedor.",
+          "answer": false,
+          "explain": "La red por defecto no tiene resolución por nombre. Necesitas una red definida por el usuario (o el antiguo `--link`, obsoleto)."
+        },
+        {
+          "id": "docker.m6.l2.s3",
+          "type": "mcq",
+          "prompt": "¿Por qué en Docker Compose los servicios se encuentran por su nombre sin configurar nada?",
+          "options": [
+            "Compose crea una red de usuario para el proyecto y conecta a todos los servicios",
+            "Compose edita `/etc/hosts` del host",
+            "Compose usa `--network host`",
+            "Porque Compose usa IPs fijas"
+          ],
+          "answer": 0,
+          "explain": "La red se llama `<proyecto>_default` y el nombre de servicio es un alias DNS."
+        },
+        {
+          "id": "docker.m6.l2.s4",
+          "type": "fill",
+          "prompt": "Crea tu propia red:",
+          "template": "docker network ___ app-net",
+          "answers": [
+            "create"
+          ],
+          "explain": "Por defecto crea una red con driver `bridge`, pero con DNS interno."
+        },
+        {
+          "id": "docker.m6.l2.s5",
+          "type": "fill",
+          "prompt": "Conecta el contenedor `api`, que ya existe, a `app-net`:",
+          "template": "docker network ___ app-net api",
+          "answers": [
+            "connect"
+          ],
+          "explain": "Conecta un contenedor existente a otra red sin recrearlo. Puede estar en varias redes a la vez."
+        },
+        {
+          "id": "docker.m6.l2.s6",
+          "type": "lab",
+          "title": "Se encuentran por su nombre",
+          "mode": "guided",
+          "brief": "Crea la red `app-net`. Lanza en ella `redis:7` como `cache` y `nginx:1.27` como `web`. Desde `web`, haz `ping` a `cache` **por su nombre**.",
+          "setup": {
+            "images": [
+              "redis:7",
+              "nginx:1.27"
+            ]
+          },
+          "goals": [
+            {
+              "text": "Existe `app-net`",
+              "check": {
+                "network": {
+                  "name": "app-net",
+                  "exists": true
+                }
+              }
+            },
+            {
+              "text": "`cache` corriendo en `app-net`",
+              "check": {
+                "container": {
+                  "name": "cache",
+                  "status": "running",
+                  "network": "app-net"
+                }
+              }
+            },
+            {
+              "text": "`web` corriendo en `app-net`",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "status": "running",
+                  "network": "app-net"
+                }
+              }
+            },
+            {
+              "text": "`web` alcanza a `cache` por nombre",
+              "check": {
+                "event": "^ping:web>cache:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "`docker network create app-net`",
+            "`docker run -d --name cache --network app-net redis:7` y lo mismo para `web` con nginx.",
+            "`docker exec web ping -c 2 cache`"
+          ],
+          "solution": [
+            "docker network create app-net",
+            "docker run -d --name cache --network app-net redis:7",
+            "docker run -d --name web --network app-net nginx:1.27",
+            "docker exec web ping -c 2 cache"
+          ]
+        },
+        {
+          "id": "docker.m6.l2.s7",
+          "type": "interview",
+          "prompt": "Dos contenedores no se ven por nombre. ¿Qué está pasando y cómo lo arreglas?",
+          "modelAnswer": "Probablemente están en la red `bridge` por defecto, que no tiene DNS interno, o en redes distintas. Lo compruebo con `docker inspect` o `docker network inspect`. Creo una red de usuario (`docker network create`) y conecto ambos (`--network` al crearlos o `docker network connect`). Dentro de la red uso el nombre del contenedor (o un alias) y el **puerto interno** del servicio, no el publicado en el host. En Compose esto viene hecho por la red del proyecto.",
+          "keyPoints": [
+            "La red bridge por defecto no resuelve nombres",
+            "Comprobar redes con inspect / network inspect",
+            "Red de usuario + conectar ambos contenedores",
+            "Usar el puerto interno, no el publicado",
+            "Compose ya crea una red por proyecto"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m6.l3",
+      "title": "EXPOSE frente a -p",
+      "level": "J/M",
+      "minutes": 7,
+      "tags": [
+        "expose",
+        "puertos",
+        "-P"
+      ],
+      "steps": [
+        {
+          "id": "docker.m6.l3.s1",
+          "type": "mcq",
+          "prompt": "¿Qué hace la instrucción `EXPOSE 3000` en un Dockerfile?",
+          "options": [
+            "Documenta el puerto en los metadatos de la imagen; no publica nada",
+            "Publica el 3000 en el host",
+            "Abre el firewall del host",
+            "Hace que la app escuche en el 3000"
+          ],
+          "answer": 0,
+          "explain": "Es documentación (y la usa `-P`). Publicar es cosa de `docker run -p`."
+        },
+        {
+          "id": "docker.m6.l3.s2",
+          "type": "fill",
+          "prompt": "Publica todos los puertos expuestos en puertos aleatorios del host:",
+          "template": "docker run -d ___ nginx",
+          "answers": [
+            "-P",
+            "--publish-all"
+          ],
+          "explain": "Cada puerto `EXPOSE` se publica en un puerto alto aleatorio del host (32768+)."
+        },
+        {
+          "id": "docker.m6.l3.s3",
+          "type": "mcq",
+          "prompt": "Dentro de `app-net`, la API se conecta a Redis (`-p 6380:6379`). ¿A qué dirección?",
+          "options": [
+            "cache:6379 (puerto interno del contenedor)",
+            "cache:6380",
+            "localhost:6380",
+            "localhost:6379"
+          ],
+          "answer": 0,
+          "explain": "Entre contenedores se usa el puerto en el que escucha el servicio. El mapeo `-p` solo afecta al host. Y `localhost` dentro de la API es la propia API."
+        },
+        {
+          "id": "docker.m6.l3.s4",
+          "type": "predict",
+          "prompt": "Lanzaste `docker run -d --name web -P nginx`. ¿Qué devuelve esto?",
+          "command": "docker port web",
+          "options": [
+            "80/tcp -> 0.0.0.0:32768",
+            "8080",
+            "web: no ports",
+            "EXPOSE 80"
+          ],
+          "answer": 0,
+          "explain": "`docker port` muestra qué puerto del host corresponde a cada puerto del contenedor."
+        },
+        {
+          "id": "docker.m6.l3.s5",
+          "type": "truefalse",
+          "prompt": "Si una imagen no tiene `EXPOSE`, no puedes publicar su puerto con `-p`.",
+          "answer": false,
+          "explain": "`-p` funciona con cualquier puerto, esté o no documentado con EXPOSE."
+        },
+        {
+          "id": "docker.m6.l3.s6",
+          "type": "lab",
+          "title": "Puerto sorpresa",
+          "mode": "guided",
+          "brief": "Lanza `nginx:1.27` como `web` publicando **todos** sus puertos expuestos en puertos aleatorios, averigua cuál le ha tocado y haz `curl` a ese puerto.",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ]
+          },
+          "goals": [
+            {
+              "text": "`web` corriendo con `-P`",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "web",
+                      "status": "running"
+                    }
+                  },
+                  {
+                    "ran": "^docker run .*(-P|--publish-all)\\b"
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Averigua el puerto asignado",
+              "check": {
+                "ran": "^docker (port web|ps\\b)"
+              }
+            },
+            {
+              "text": "`curl` al puerto asignado",
+              "check": {
+                "event": "^curl:3\\d{4}:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "`docker run -d --name web -P nginx:1.27`",
+            "`docker port web`",
+            "`curl localhost:<puerto>`"
+          ],
+          "solution": [
+            "docker run -d --name web -P nginx:1.27",
+            "docker port web",
+            "curl localhost:32768"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m6.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: la API no llega a la base de datos",
+      "level": "J/M",
+      "minutes": 12,
+      "tags": [
+        "redes",
+        "dns",
+        "network connect"
+      ],
+      "context": "Si dominas este, dominas la mitad de los problemas de redes en Docker.",
+      "steps": [
+        {
+          "id": "docker.m6.t1.s1",
+          "type": "lab",
+          "title": "ENOTFOUND",
+          "mode": "troubleshoot",
+          "brief": "La API (`api`) no arranca: no encuentra la base de datos. `db` está en la red `app-net`. Diagnostica y deja `api` **corriendo** y respondiendo en el **3000**.",
+          "setup": {
+            "images": [
+              "postgres:16",
+              "acme/api:2.0"
+            ],
+            "networks": [
+              "app-net"
+            ],
+            "containers": [
+              {
+                "name": "db",
+                "image": "postgres:16",
+                "status": "running",
+                "network": "app-net",
+                "env": [
+                  "POSTGRES_PASSWORD=secreto"
+                ]
+              },
+              {
+                "name": "api",
+                "image": "acme/api:2.0",
+                "status": "exited",
+                "exitCode": 1,
+                "ports": [
+                  "3000:3000"
+                ],
+                "env": [
+                  "DATABASE_URL=postgres://postgres:secreto@db:5432/postgres"
+                ]
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Lee el error de la API",
+              "check": {
+                "ran": "^docker (container )?logs .*api"
+              }
+            },
+            {
+              "text": "Revisa en qué redes están",
+              "check": {
+                "ran": "^docker (network inspect|inspect)\\b"
+              }
+            },
+            {
+              "text": "`api` en `app-net` y corriendo",
+              "check": {
+                "container": {
+                  "name": "api",
+                  "status": "running",
+                  "network": "app-net"
+                }
+              }
+            },
+            {
+              "text": "Responde en el 3000",
+              "check": {
+                "event": "^curl:3000:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "`docker logs api` → `getaddrinfo ENOTFOUND db`.",
+            "`docker network inspect app-net`: ¿está `api` dentro?",
+            "`docker network connect app-net api` y luego `docker start api` (o `restart`)."
+          ],
+          "solution": [
+            "docker ps -a",
+            "docker logs api",
+            "docker network inspect app-net",
+            "docker network connect app-net api",
+            "docker start api",
+            "curl localhost:3000"
+          ]
+        }
+      ]
+    }
+  ]
+}

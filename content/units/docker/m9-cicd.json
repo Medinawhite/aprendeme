@@ -1,0 +1,619 @@
+{
+  "id": "docker.m9",
+  "unit": "docker",
+  "title": "Docker en CI/CD",
+  "level": "M",
+  "summary": "Docker como lo usarás en un pipeline: tags trazables, registros, multiarquitectura y requisitos de plataformas como OpenShift.",
+  "lessons": [
+    {
+      "id": "docker.m9.l1",
+      "title": "Estrategia de tags: SHA de git y semver",
+      "level": "M",
+      "minutes": 8,
+      "tags": [
+        "tags",
+        "semver",
+        "git",
+        "ci"
+      ],
+      "context": "Este módulo es Docker tal y como lo usarás en un pipeline real.",
+      "steps": [
+        {
+          "id": "docker.m9.l1.s1",
+          "type": "theory",
+          "title": "Cada imagen, trazable a su commit",
+          "body": "En CI cada build genera una imagen. Para saber **qué código** hay dentro y poder volver atrás:\n\n- Tag con el **SHA corto del commit**: `ghcr.io/acme/api:sha-3f9c2e1`. Único e inmutable.\n- En las releases, además, **semver**: `1.4.2`, y opcionalmente `1.4` y `1` como alias móviles.\n- Nunca reutilices un tag para un contenido distinto, y configura el registro para impedirlo si puedes."
+        },
+        {
+          "id": "docker.m9.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Qué aporta etiquetar con el SHA del commit?",
+          "options": [
+            "Trazabilidad exacta entre imagen y código, y tags únicos por build",
+            "Imágenes más pequeñas",
+            "Que no haga falta login en el registro",
+            "Compatibilidad con Windows"
+          ],
+          "answer": 0,
+          "explain": "Ves una imagen en producción y sabes qué commit es."
+        },
+        {
+          "id": "docker.m9.l1.s3",
+          "type": "fill",
+          "prompt": "Etiqueta con el commit actual:",
+          "template": "docker tag api:local ghcr.io/acme/api:sha-$(git rev-parse --short ___)",
+          "answers": [
+            "HEAD"
+          ],
+          "explain": "`git rev-parse --short HEAD` devuelve el SHA corto del commit actual (en GitHub Actions también tienes `${{ github.sha }}`)."
+        },
+        {
+          "id": "docker.m9.l1.s4",
+          "type": "truefalse",
+          "prompt": "Volver a publicar el tag `1.4.2` con otro contenido es aceptable si arreglas un bug pequeño.",
+          "answer": false,
+          "explain": "Rompe la reproducibilidad y las cachés. Publica `1.4.3`."
+        },
+        {
+          "id": "docker.m9.l1.s5",
+          "type": "mcq",
+          "prompt": "Publicas `1.4.2`. ¿Qué tags móviles suele actualizar también un pipeline semver?",
+          "options": [
+            "`1.4` y `1` (y quizá `latest`)",
+            "Ninguno",
+            "`1.4.1`",
+            "`sha-…`"
+          ],
+          "answer": 0,
+          "explain": "Así quien quiere «la última 1.x» puede seguir `1`, y quien quiere fijar, `1.4.2`."
+        },
+        {
+          "id": "docker.m9.l1.s6",
+          "type": "lab",
+          "title": "Etiqueta como en CI",
+          "mode": "guided",
+          "brief": "Construye la API como `api:local` y ponle dos tags para GHCR: uno con el **SHA del commit** (`ghcr.io/acme/api:sha-<sha>`) y otro con la versión **`1.0.0`**.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "`api:local` construida",
+              "check": {
+                "image": {
+                  "ref": "api:local"
+                }
+              }
+            },
+            {
+              "text": "Tag con el SHA del commit",
+              "check": {
+                "image": {
+                  "ref": "ghcr.io/acme/api:sha-3f9c2e1"
+                }
+              }
+            },
+            {
+              "text": "Tag `1.0.0`",
+              "check": {
+                "image": {
+                  "ref": "ghcr.io/acme/api:1.0.0"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`docker build -t api:local .`",
+            "`git rev-parse --short HEAD` te da el SHA.",
+            "`docker tag api:local ghcr.io/acme/api:sha-$(git rev-parse --short HEAD)`"
+          ],
+          "solution": [
+            "docker build -t api:local .",
+            "git rev-parse --short HEAD",
+            "docker tag api:local ghcr.io/acme/api:sha-$(git rev-parse --short HEAD)",
+            "docker tag api:local ghcr.io/acme/api:1.0.0",
+            "docker images"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m9.l2",
+      "title": "Login y push a un registro",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "registro",
+        "push",
+        "login",
+        "ghcr"
+      ],
+      "steps": [
+        {
+          "id": "docker.m9.l2.s1",
+          "type": "theory",
+          "title": "Del portátil al registro",
+          "body": "Flujo típico: **build** → **tag** con el nombre del registro → **login** con un token → **push**. Después el clúster hace **pull**.\n\nNunca pases el token con `-p` (queda en el historial de la shell y en `ps`): usa `--password-stdin`. En GitHub Actions, el `GITHUB_TOKEN` del workflow sirve para GHCR si el job tiene `packages: write`.",
+          "diagram": "push-flow.svg"
+        },
+        {
+          "id": "docker.m9.l2.s2",
+          "type": "order",
+          "prompt": "Ordena los pasos para publicar una imagen en un registro:",
+          "items": [
+            "docker build -t api:local .",
+            "docker tag api:local ghcr.io/acme/api:1.0.0",
+            "docker login ghcr.io",
+            "docker push ghcr.io/acme/api:1.0.0"
+          ],
+          "explain": "El tag con el nombre del registro es lo que le dice a `push` adónde ir."
+        },
+        {
+          "id": "docker.m9.l2.s3",
+          "type": "mcq",
+          "prompt": "¿Por qué `--password-stdin` en vez de `-p`?",
+          "options": [
+            "Para que el token no quede en el historial de la shell ni en la lista de procesos",
+            "Porque `-p` está obsoleto",
+            "Porque es más rápido",
+            "Porque GHCR no acepta `-p`"
+          ],
+          "answer": 0,
+          "explain": "Docker incluso avisa: *Using --password via the CLI is insecure*."
+        },
+        {
+          "id": "docker.m9.l2.s4",
+          "type": "fill",
+          "prompt": "Inicia sesión sin exponer el token:",
+          "template": "echo $CR_PAT | docker login ghcr.io -u miusuario ___",
+          "answers": [
+            "--password-stdin"
+          ],
+          "explain": "Lee el token de la entrada estándar."
+        },
+        {
+          "id": "docker.m9.l2.s5",
+          "type": "predict",
+          "prompt": "Tienes la imagen etiquetada pero no has hecho login. ¿Qué pasa?",
+          "command": "docker push ghcr.io/acme/api:1.0.0",
+          "options": [
+            "unauthorized: unauthenticated: User cannot be authenticated with the token provided.",
+            "1.0.0: digest: sha256:… size: 1572",
+            "An image does not exist locally with the tag: ghcr.io/acme/api",
+            "denied: requested access to the resource is denied (docker.io)"
+          ],
+          "answer": 0,
+          "explain": "Sin `docker login ghcr.io`, el registro rechaza la subida."
+        },
+        {
+          "id": "docker.m9.l2.s6",
+          "type": "lab",
+          "title": "Publica en GHCR",
+          "mode": "guided",
+          "brief": "Las imágenes `ghcr.io/acme/api:sha-3f9c2e1` y `ghcr.io/acme/api:1.0.0` ya existen en local. Inicia sesión en **ghcr.io** como `miusuario` usando el token de `$CR_PAT` de forma segura y **sube los dos tags**.",
+          "setup": {
+            "images": [
+              "api:local",
+              "ghcr.io/acme/api:sha-3f9c2e1=api:local",
+              "ghcr.io/acme/api:1.0.0=api:local"
+            ]
+          },
+          "goals": [
+            {
+              "text": "Sesión iniciada en ghcr.io con `--password-stdin`",
+              "check": {
+                "all": [
+                  {
+                    "login": "ghcr.io"
+                  },
+                  {
+                    "ran": "--password-stdin"
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Sube el tag del commit",
+              "check": {
+                "pushed": {
+                  "ref": "ghcr.io/acme/api:sha-3f9c2e1"
+                }
+              }
+            },
+            {
+              "text": "Sube el tag `1.0.0`",
+              "check": {
+                "pushed": {
+                  "ref": "ghcr.io/acme/api:1.0.0"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`echo $CR_PAT | docker login ghcr.io -u miusuario --password-stdin`",
+            "`docker push <nombre-completo:tag>` para cada uno."
+          ],
+          "solution": [
+            "echo $CR_PAT | docker login ghcr.io -u miusuario --password-stdin",
+            "docker push ghcr.io/acme/api:sha-3f9c2e1",
+            "docker push ghcr.io/acme/api:1.0.0"
+          ]
+        },
+        {
+          "id": "docker.m9.l2.s7",
+          "type": "interview",
+          "prompt": "Describe cómo construirías y publicarías una imagen Docker en un pipeline de CI.",
+          "modelAnswer": "En cada push el pipeline hace checkout, construye la imagen con BuildKit/buildx aprovechando la caché (por ejemplo, caché en el registro), ejecuta tests y un escaneo (Trivy) que falla con CRITICAL. Etiqueta con el SHA del commit y, en releases, con semver. Hace login en el registro con un token del propio CI (en GitHub Actions, `GITHUB_TOKEN` con `packages: write`) usando `--password-stdin` y hace push. El despliegue referencia el tag inmutable o el digest. Opcional: firmar la imagen (cosign) y generar SBOM.",
+          "keyPoints": [
+            "Build con BuildKit y caché",
+            "Tests y escaneo como puerta",
+            "Tags: SHA del commit + semver en releases",
+            "Login con token del CI y --password-stdin",
+            "Desplegar por tag inmutable/digest",
+            "Extra: firma y SBOM"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m9.l3",
+      "title": "Buildx y multiarquitectura",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "buildx",
+        "multiarch",
+        "arm64"
+      ],
+      "steps": [
+        {
+          "id": "docker.m9.l3.s1",
+          "type": "theory",
+          "title": "Una imagen, varias CPUs",
+          "body": "Si construyes en un Mac con Apple Silicon (`arm64`) y el servidor es `amd64`, el contenedor fallará con `exec format error`.\n\n`docker buildx` (BuildKit) construye para varias plataformas a la vez y publica un **índice multiplataforma**:\n\n`docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/acme/api:1.0.0 --push .`\n\nUsa emulación QEMU o builders nativos. Las imágenes multiplataforma se publican con `--push` (`--load` solo carga una plataforma en el Docker clásico)."
+        },
+        {
+          "id": "docker.m9.l3.s2",
+          "type": "mcq",
+          "prompt": "Un contenedor falla en el servidor con `exec format error`. ¿Causa más probable?",
+          "options": [
+            "La imagen se construyó para otra arquitectura (p. ej. arm64 en un servidor amd64)",
+            "Falta memoria",
+            "El ENTRYPOINT está en forma shell",
+            "Falta el login en el registro"
+          ],
+          "answer": 0,
+          "explain": "Muy típico al construir en un Mac M1/M2/M3 y desplegar en x86."
+        },
+        {
+          "id": "docker.m9.l3.s3",
+          "type": "fill",
+          "prompt": "Constrúyela para dos arquitecturas y publícala:",
+          "template": "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/acme/api:1.0.0 ___ .",
+          "answers": [
+            "--push"
+          ],
+          "explain": "El índice multiplataforma va directo al registro."
+        },
+        {
+          "id": "docker.m9.l3.s4",
+          "type": "truefalse",
+          "prompt": "`--load` puede cargar una imagen multiplataforma completa en el almacén clásico de Docker.",
+          "answer": false,
+          "explain": "El almacén clásico guarda una sola plataforma por tag. Por eso se usa `--push` (o el *containerd image store*)."
+        },
+        {
+          "id": "docker.m9.l3.s5",
+          "type": "mcq",
+          "prompt": "¿Cómo compruebas qué plataformas tiene una imagen publicada?",
+          "options": [
+            "docker buildx imagetools inspect ghcr.io/acme/api:1.0.0",
+            "docker images --platforms",
+            "docker history --all",
+            "docker info"
+          ],
+          "answer": 0,
+          "explain": "Muestra el índice y el digest de cada plataforma."
+        },
+        {
+          "id": "docker.m9.l3.s6",
+          "type": "lab",
+          "title": "Para Intel y ARM",
+          "mode": "guided",
+          "brief": "Crea un builder de buildx, construye y **publica** `ghcr.io/acme/api:1.0.0` para `linux/amd64` y `linux/arm64`, y comprueba las plataformas publicadas. (La sesión en ghcr.io ya está iniciada).",
+          "setup": {
+            "logins": {
+              "ghcr.io": "miusuario"
+            }
+          },
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Crea y usa un builder",
+              "check": {
+                "ran": "^docker buildx create .*--use"
+              }
+            },
+            {
+              "text": "Publica para amd64 y arm64",
+              "check": {
+                "pushed": {
+                  "ref": "ghcr.io/acme/api:1.0.0",
+                  "platforms": [
+                    "linux/amd64",
+                    "linux/arm64"
+                  ]
+                }
+              }
+            },
+            {
+              "text": "Inspecciona el índice publicado",
+              "check": {
+                "ran": "^docker buildx imagetools inspect .*ghcr\\.io/acme/api:1\\.0\\.0"
+              }
+            }
+          ],
+          "hints": [
+            "`docker buildx create --name multi --use`",
+            "`docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/acme/api:1.0.0 --push .`",
+            "`docker buildx imagetools inspect ghcr.io/acme/api:1.0.0`"
+          ],
+          "solution": [
+            "docker buildx create --name multi --use",
+            "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/acme/api:1.0.0 --push .",
+            "docker buildx imagetools inspect ghcr.io/acme/api:1.0.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m9.l4",
+      "title": "Requisitos de OpenShift: UID arbitrario y grupo 0",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "openshift",
+        "uid",
+        "permisos",
+        "seguridad"
+      ],
+      "steps": [
+        {
+          "id": "docker.m9.l4.s1",
+          "type": "theory",
+          "title": "Tu imagen no sabe con qué usuario correrá",
+          "body": "Por defecto OpenShift ejecuta cada contenedor con un **UID aleatorio** (p. ej. `1000650000`) y el **grupo 0** (root group), ignorando el `USER` del Dockerfile.\n\nPara que tu imagen funcione:\n- Los directorios donde escribe deben pertenecer al **grupo 0** con los mismos permisos que el dueño: `chgrp -R 0 /app && chmod -R g=u /app`.\n- **No escuches en puertos < 1024** (usa 8080).\n- No dependas de que el usuario exista en `/etc/passwd`.\n\nPuedes simularlo en local: `docker run --user 1000650000:0 …`.",
+          "diagram": "openshift-uid.svg",
+          "level": "M"
+        },
+        {
+          "id": "docker.m9.l4.s2",
+          "type": "mcq",
+          "prompt": "¿Por qué la imagen oficial de `nginx` falla en OpenShift con la configuración por defecto?",
+          "options": [
+            "Escucha en el 80 y escribe en rutas de root; con un UID arbitrario no tiene permisos",
+            "Porque OpenShift no admite Debian",
+            "Porque nginx necesita Kubernetes",
+            "Porque falta un healthcheck"
+          ],
+          "answer": 0,
+          "explain": "Por eso existe `nginxinc/nginx-unprivileged`, que escucha en el 8080."
+        },
+        {
+          "id": "docker.m9.l4.s3",
+          "type": "fill",
+          "prompt": "Da al grupo 0 los mismos permisos que al dueño:",
+          "template": "RUN chgrp -R 0 /app && chmod -R ___ /app",
+          "answers": [
+            "g=u"
+          ],
+          "explain": "El grupo hereda los permisos del dueño. Como el UID aleatorio siempre está en el grupo 0, puede escribir."
+        },
+        {
+          "id": "docker.m9.l4.s4",
+          "type": "truefalse",
+          "prompt": "En OpenShift, con la SCC `restricted` por defecto, el contenedor corre con el `USER` que pusiste en el Dockerfile.",
+          "answer": false,
+          "explain": "Se asigna un UID del rango del proyecto. Tu imagen debe funcionar con cualquier UID."
+        },
+        {
+          "id": "docker.m9.l4.s5",
+          "type": "lab",
+          "title": "A prueba de UID aleatorio",
+          "mode": "editor",
+          "brief": "La API escribe en `/app/cache` y escucha en el puerto 80. Arregla el Dockerfile para OpenShift, construye **`api:ocp`** y pruébala simulando OpenShift: arráncala como `api` con `--user 1000650000:0`, publicada en el 8080.",
+          "setup": {
+            "appWritesTo": "/app/cache"
+          },
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nENV PORT=80\nEXPOSE 80\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Permisos de grupo 0 en `/app`",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": "Dockerfile",
+                      "regex": "chgrp -R 0 /app"
+                    }
+                  },
+                  {
+                    "file": {
+                      "path": "Dockerfile",
+                      "regex": "chmod -R g=u /app"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Puerto no privilegiado",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": "Dockerfile",
+                      "regex": "^EXPOSE 8080\\b",
+                      "flags": "m"
+                    }
+                  },
+                  {
+                    "not": {
+                      "file": {
+                        "path": "Dockerfile",
+                        "regex": "^EXPOSE 80\\b",
+                        "flags": "m"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`api` corriendo con UID arbitrario",
+              "check": {
+                "container": {
+                  "name": "api",
+                  "status": "running",
+                  "user": "1000650000:0",
+                  "port": "8080:8080"
+                }
+              }
+            },
+            {
+              "text": "Responde",
+              "check": {
+                "event": "^curl:8080:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Prueba primero el Dockerfile tal cual con `--user 1000650000:0` y lee los logs.",
+            "`RUN mkdir -p /app/cache && chgrp -R 0 /app && chmod -R g=u /app`, `ENV PORT=8080` y `EXPOSE 8080`.",
+            "`docker run -d --name api --user 1000650000:0 -p 8080:8080 api:ocp`"
+          ],
+          "solution": [
+            "docker build -t api:ocp .",
+            "docker run -d --name api --user 1000650000:0 -p 8080:8080 api:ocp",
+            "curl localhost:8080"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nRUN mkdir -p /app/cache && chgrp -R 0 /app && chmod -R g=u /app\nENV PORT=8080\nEXPOSE 8080\nUSER 1001\nCMD [\"node\", \"server.js\"]\n"
+          }
+        },
+        {
+          "id": "docker.m9.l4.s6",
+          "type": "interview",
+          "prompt": "¿Qué cambios necesita una imagen para correr en OpenShift?",
+          "modelAnswer": "OpenShift ejecuta con un UID arbitrario del rango del proyecto y GID 0, así que la imagen no puede depender de root ni de un usuario concreto: los directorios escribibles pertenecen al grupo 0 con `chmod g=u`, la app escucha en puertos no privilegiados (8080), no se necesitan capacidades extra y no se asume entrada en `/etc/passwd`. Se prueba en local con `--user <uid>:0`. Para bases, imágenes UBI de Red Hat o variantes *unprivileged*.",
+          "keyPoints": [
+            "UID arbitrario + GID 0",
+            "chgrp 0 + chmod g=u en rutas escribibles",
+            "Puertos > 1024",
+            "No depender de root ni de /etc/passwd",
+            "Probar con --user en local; bases UBI/unprivileged"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m9.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: el clúster no puede ejecutar la imagen nueva",
+      "level": "M",
+      "minutes": 14,
+      "tags": [
+        "multiarch",
+        "push",
+        "registro"
+      ],
+      "context": "Lo que funciona en tu portátil y no en el clúster: el clásico, versión 2020s.",
+      "steps": [
+        {
+          "id": "docker.m9.t1.s1",
+          "type": "lab",
+          "title": "exec format error",
+          "mode": "troubleshoot",
+          "brief": "Has construido en tu Mac `ghcr.io/acme/api:sha-3f9c2e1` y el clúster (todo `amd64`) da `ImagePullBackOff` y, en otro entorno, `exec format error`. Averigua qué pasa y deja **publicado** ese tag para **`linux/amd64` y `linux/arm64`**.",
+          "setup": {
+            "images": [
+              "ghcr.io/acme/api:sha-3f9c2e1@arm64"
+            ]
+          },
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Comprueba la arquitectura de la imagen local",
+              "check": {
+                "ran": "^docker (image )?inspect .*ghcr\\.io/acme/api:sha-3f9c2e1"
+              }
+            },
+            {
+              "text": "Sesión iniciada en ghcr.io",
+              "check": {
+                "login": "ghcr.io"
+              }
+            },
+            {
+              "text": "Tag publicado para amd64 y arm64",
+              "check": {
+                "pushed": {
+                  "ref": "ghcr.io/acme/api:sha-3f9c2e1",
+                  "platforms": [
+                    "linux/amd64",
+                    "linux/arm64"
+                  ]
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`docker image inspect -f '{{.Architecture}}' <imagen>` → `arm64`. Y nunca se hizo push: de ahí `ImagePullBackOff`.",
+            "Inicia sesión con `echo $CR_PAT | docker login ghcr.io -u miusuario --password-stdin`.",
+            "Crea un builder y publica con `docker buildx build --platform linux/amd64,linux/arm64 -t … --push .`"
+          ],
+          "solution": [
+            "docker image inspect -f '{{.Architecture}}' ghcr.io/acme/api:sha-3f9c2e1",
+            "echo $CR_PAT | docker login ghcr.io -u miusuario --password-stdin",
+            "docker buildx create --name multi --use",
+            "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/acme/api:sha-3f9c2e1 --push ."
+          ]
+        }
+      ]
+    }
+  ]
+}

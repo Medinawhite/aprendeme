@@ -1,0 +1,662 @@
+{
+  "id": "docker.m7",
+  "unit": "docker",
+  "title": "Docker Compose",
+  "level": "J/M → M",
+  "summary": "Describir una aplicación multi-contenedor en un fichero: servicios, redes, volúmenes, variables y dependencias.",
+  "lessons": [
+    {
+      "id": "docker.m7.l1",
+      "title": "compose.yaml básico",
+      "level": "J/M",
+      "minutes": 9,
+      "tags": [
+        "compose",
+        "yaml",
+        "servicios"
+      ],
+      "context": "En cualquier equipo encontrarás un compose.yaml para levantar el entorno local.",
+      "steps": [
+        {
+          "id": "docker.m7.l1.s1",
+          "type": "theory",
+          "title": "Toda la app en un fichero",
+          "body": "Docker Compose describe una aplicación multi-contenedor en `compose.yaml`: **servicios**, **redes** y **volúmenes**. Con un solo comando (`docker compose up -d`) se crea todo.\n\nCompose crea una red `<proyecto>_default` y cada servicio es alcanzable por su **nombre**. El proyecto toma el nombre de la carpeta.",
+          "code": {
+            "lang": "yaml",
+            "text": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n    depends_on:\n      - cache\n  cache:\n    image: redis:7\n"
+          }
+        },
+        {
+          "id": "docker.m7.l1.s2",
+          "type": "mcq",
+          "prompt": "Tu carpeta se llama `tienda`. ¿Cómo se llama la red que crea `docker compose up`?",
+          "options": [
+            "tienda_default",
+            "default",
+            "compose_default",
+            "bridge"
+          ],
+          "answer": 0,
+          "explain": "Y los contenedores, `tienda-web-1`, `tienda-cache-1`…"
+        },
+        {
+          "id": "docker.m7.l1.s3",
+          "type": "spot-bug",
+          "prompt": "`docker compose up` da un error de YAML. ¿Qué línea falla?",
+          "lang": "yaml",
+          "code": "services:\n  web:\n    image nginx:1.27\n    ports:\n      - \"8080:80\"",
+          "answerLine": 3,
+          "explain": "Falta el `:` tras `image`. En YAML, la indentación y los dos puntos lo son todo."
+        },
+        {
+          "id": "docker.m7.l1.s4",
+          "type": "fill",
+          "prompt": "Levanta todo en segundo plano:",
+          "template": "docker compose ___ -d",
+          "answers": [
+            "up"
+          ],
+          "explain": "Crea redes, volúmenes y contenedores y los arranca en segundo plano."
+        },
+        {
+          "id": "docker.m7.l1.s5",
+          "type": "truefalse",
+          "prompt": "Hoy se usa `docker compose` (plugin v2 del CLI) en lugar del antiguo binario `docker-compose`.",
+          "answer": true,
+          "explain": "Compose v1 (`docker-compose`, en Python) está retirado. v2 va integrado como subcomando."
+        },
+        {
+          "id": "docker.m7.l1.s6",
+          "type": "lab",
+          "title": "Tu primer compose",
+          "mode": "editor",
+          "brief": "Escribe un `compose.yaml` con dos servicios: **`web`** (`nginx:1.27`, puerto 8080 → 80) y **`cache`** (`redis:7`). Levántalo en segundo plano y comprueba la web con `curl`.",
+          "setup": {
+            "images": [
+              "nginx:1.27",
+              "redis:7"
+            ]
+          },
+          "files": {
+            "compose.yaml": "services:\n  # define aquí web y cache\n"
+          },
+          "editable": [
+            "compose.yaml"
+          ],
+          "openFile": "compose.yaml",
+          "goals": [
+            {
+              "text": "Define los servicios `web` y `cache`",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": "compose.yaml",
+                      "regex": "^  web:\\s*$",
+                      "flags": "m"
+                    }
+                  },
+                  {
+                    "file": {
+                      "path": "compose.yaml",
+                      "regex": "^  cache:\\s*$",
+                      "flags": "m"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`lab-web-1` corriendo en 8080 → 80",
+              "check": {
+                "container": {
+                  "name": "lab-web-1",
+                  "status": "running",
+                  "port": "8080:80"
+                }
+              }
+            },
+            {
+              "text": "`lab-cache-1` corriendo",
+              "check": {
+                "container": {
+                  "name": "lab-cache-1",
+                  "status": "running",
+                  "image": "redis:7"
+                }
+              }
+            },
+            {
+              "text": "La web responde",
+              "check": {
+                "event": "^curl:8080:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Empieza por `services:` y debajo, indentados, `web:` y `cache:`.",
+            "`ports:` es una lista: `- \"8080:80\"`.",
+            "`docker compose up -d` y `curl localhost:8080`."
+          ],
+          "solution": [
+            "docker compose up -d",
+            "docker compose ps",
+            "curl localhost:8080"
+          ],
+          "solutionFiles": {
+            "compose.yaml": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n    depends_on:\n      - cache\n  cache:\n    image: redis:7\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m7.l2",
+      "title": "Ciclo de vida: up, down y logs",
+      "level": "J/M",
+      "minutes": 8,
+      "tags": [
+        "compose",
+        "up",
+        "down",
+        "logs"
+      ],
+      "steps": [
+        {
+          "id": "docker.m7.l2.s1",
+          "type": "mcq",
+          "prompt": "¿Qué diferencia hay entre `docker compose stop` y `docker compose down`?",
+          "options": [
+            "`stop` solo para los contenedores; `down` los para y los elimina junto con la red",
+            "Son iguales",
+            "`down` también borra las imágenes siempre",
+            "`stop` borra los volúmenes"
+          ],
+          "answer": 0,
+          "explain": "`down` deja los volúmenes con nombre salvo que añadas `-v`, y las imágenes salvo que añadas `--rmi`."
+        },
+        {
+          "id": "docker.m7.l2.s2",
+          "type": "mcq",
+          "prompt": "¿Qué hace `docker compose down -v`?",
+          "options": [
+            "Además elimina los volúmenes declarados en el compose (¡adiós datos!)",
+            "Muestra más información (verbose)",
+            "Valida el fichero",
+            "Para solo los servicios con volúmenes"
+          ],
+          "answer": 0,
+          "explain": "Útil para empezar de cero en local; peligroso si no sabes qué hay dentro."
+        },
+        {
+          "id": "docker.m7.l2.s3",
+          "type": "fill",
+          "prompt": "Mira el estado de los servicios del proyecto:",
+          "template": "docker compose ___",
+          "answers": [
+            "ps"
+          ],
+          "explain": "Lista los contenedores **de este proyecto** con su estado y puertos."
+        },
+        {
+          "id": "docker.m7.l2.s4",
+          "type": "predict",
+          "prompt": "Con todo levantado, cambias en `compose.yaml` la imagen de `web` a `nginx:1.27-alpine` y ejecutas:",
+          "command": "docker compose up -d",
+          "options": [
+            "Recrea solo `web`; `db` sigue igual (\"Running\")",
+            "Recrea todos los servicios",
+            "No hace nada: ya estaba levantado",
+            "Error: el proyecto ya existe"
+          ],
+          "answer": 0,
+          "explain": "Compose compara la configuración deseada con la actual y solo recrea lo que ha cambiado."
+        },
+        {
+          "id": "docker.m7.l2.s5",
+          "type": "lab",
+          "title": "Arriba, abajo y lo que queda",
+          "mode": "guided",
+          "brief": "Hay un `compose.yaml` con `web` y `db`. Levántalo, mira el estado, lee los logs de `db` y tíralo abajo **conservando los datos**.",
+          "setup": {
+            "images": [
+              "nginx:1.27",
+              "postgres:16"
+            ]
+          },
+          "files": {
+            "compose.yaml": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n\nvolumes:\n  pgdata:\n"
+          },
+          "editable": [
+            "compose.yaml"
+          ],
+          "openFile": "compose.yaml",
+          "goals": [
+            {
+              "text": "Levanta el proyecto",
+              "check": {
+                "event": "^compose:up$"
+              }
+            },
+            {
+              "text": "Mira el estado y los logs de `db`",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^docker compose ps\\b"
+                  },
+                  {
+                    "ran": "^docker compose logs .*\\bdb\\b"
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Tíralo abajo",
+              "check": {
+                "event": "^compose:down$"
+              }
+            },
+            {
+              "text": "El volumen de datos sigue existiendo",
+              "check": {
+                "volume": {
+                  "name": "lab_pgdata",
+                  "exists": true
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`docker compose up -d`, `docker compose ps`, `docker compose logs db`.",
+            "`docker compose down` **sin** `-v`.",
+            "Compruébalo con `docker volume ls`: el volumen se llama `lab_pgdata`."
+          ],
+          "solution": [
+            "docker compose up -d",
+            "docker compose ps",
+            "docker compose logs db",
+            "docker compose down",
+            "docker volume ls"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m7.l3",
+      "title": "Variables, .env y overrides",
+      "level": "J/M",
+      "minutes": 9,
+      "tags": [
+        "compose",
+        "env",
+        "override"
+      ],
+      "steps": [
+        {
+          "id": "docker.m7.l3.s1",
+          "type": "theory",
+          "title": "Un compose, varios entornos",
+          "body": "- `${VAR}` en el compose se **interpola** con variables del shell o del fichero **`.env`** junto al compose. `${VAR:-defecto}` da un valor por defecto.\n- `environment:` define variables **dentro** del contenedor; `env_file:` las carga de un fichero.\n- `compose.override.yaml` se fusiona **automáticamente** con `compose.yaml`. Para otros ficheros: `docker compose -f compose.yaml -f compose.prod.yaml up -d`.",
+          "code": {
+            "lang": "yaml",
+            "text": "services:\n  web:\n    image: nginx:${NGINX_TAG}\n    ports:\n      - \"${WEB_PORT}:80\"\n"
+          }
+        },
+        {
+          "id": "docker.m7.l3.s2",
+          "type": "mcq",
+          "prompt": "¿Para qué sirve el fichero `.env` que está junto a `compose.yaml`?",
+          "options": [
+            "Para interpolar variables `${…}` dentro del propio compose",
+            "Para inyectar automáticamente todas sus variables en todos los contenedores",
+            "Para guardar secretos cifrados",
+            "Para definir los servicios"
+          ],
+          "answer": 0,
+          "explain": "Error muy común: pensar que `.env` llega a los contenedores. Solo lo hace si lo usas en `environment:` o en `env_file:`."
+        },
+        {
+          "id": "docker.m7.l3.s3",
+          "type": "truefalse",
+          "prompt": "`compose.override.yaml` se aplica automáticamente al hacer `docker compose up`.",
+          "answer": true,
+          "explain": "Patrón típico: el override de desarrollo añade bind mounts y puertos de depuración."
+        },
+        {
+          "id": "docker.m7.l3.s4",
+          "type": "fill",
+          "prompt": "Combina el compose base con el de producción:",
+          "template": "docker compose -f compose.yaml ___ compose.prod.yaml up -d",
+          "answers": [
+            "-f"
+          ],
+          "explain": "Los ficheros se fusionan en orden: los últimos sobrescriben a los primeros."
+        },
+        {
+          "id": "docker.m7.l3.s5",
+          "type": "mcq",
+          "prompt": "`WEB_PORT=9000` está exportada en tu shell y `.env` dice `WEB_PORT=8081`. ¿Qué puerto usa Compose?",
+          "options": [
+            "9000: el shell tiene prioridad sobre `.env`",
+            "8081: `.env` tiene prioridad",
+            "Da error por conflicto",
+            "El 80"
+          ],
+          "answer": 0,
+          "explain": "Orden: variables del shell > `.env` > valores por defecto `${VAR:-x}`."
+        },
+        {
+          "id": "docker.m7.l3.s6",
+          "type": "lab",
+          "title": "Configurable sin tocar el compose",
+          "mode": "editor",
+          "brief": "El `compose.yaml` usa `${NGINX_TAG}` y `${WEB_PORT}`. Crea un **`.env`** para usar `nginx:1.27-alpine` en el puerto **8081**, levántalo y compruébalo.",
+          "setup": {
+            "images": [
+              "nginx:1.27-alpine"
+            ]
+          },
+          "files": {
+            "compose.yaml": "services:\n  web:\n    image: nginx:${NGINX_TAG}\n    ports:\n      - \"${WEB_PORT}:80\"\n",
+            ".env": ""
+          },
+          "editable": [
+            ".env"
+          ],
+          "openFile": ".env",
+          "goals": [
+            {
+              "text": "`.env` define `NGINX_TAG` y `WEB_PORT`",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": ".env",
+                      "regex": "^NGINX_TAG=1\\.27-alpine\\s*$",
+                      "flags": "m"
+                    }
+                  },
+                  {
+                    "file": {
+                      "path": ".env",
+                      "regex": "^WEB_PORT=8081\\s*$",
+                      "flags": "m"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`lab-web-1` con `nginx:1.27-alpine` en 8081",
+              "check": {
+                "container": {
+                  "name": "lab-web-1",
+                  "status": "running",
+                  "image": "nginx:1.27-alpine",
+                  "port": "8081:80"
+                }
+              }
+            },
+            {
+              "text": "Responde en el 8081",
+              "check": {
+                "event": "^curl:8081:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Formato `CLAVE=valor`, una por línea, sin espacios ni comillas.",
+            "Puedes ver el resultado de la interpolación con `docker compose config`."
+          ],
+          "solution": [
+            "docker compose config",
+            "docker compose up -d",
+            "curl localhost:8081"
+          ],
+          "solutionFiles": {
+            ".env": "NGINX_TAG=1.27-alpine\nWEB_PORT=8081\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m7.l4",
+      "title": "depends_on y healthchecks",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "compose",
+        "depends_on",
+        "healthcheck"
+      ],
+      "steps": [
+        {
+          "id": "docker.m7.l4.s1",
+          "type": "theory",
+          "title": "Arrancado no es lo mismo que listo",
+          "body": "`depends_on: [db]` solo garantiza que el contenedor `db` **arranca antes**. No espera a que Postgres acepte conexiones.\n\nPara esperar de verdad: define un `healthcheck` en `db` y usa `condition: service_healthy` en el servicio que depende de él. Aun así, tu app debería reintentar la conexión: en producción las dependencias también se caen.",
+          "code": {
+            "lang": "yaml",
+            "text": "services:\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@db:5432/postgres\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      timeout: 3s\n      retries: 5\n"
+          },
+          "level": "M"
+        },
+        {
+          "id": "docker.m7.l4.s2",
+          "type": "truefalse",
+          "prompt": "`depends_on` garantiza que la base de datos acepta conexiones antes de arrancar la API.",
+          "answer": false,
+          "explain": "Solo ordena el arranque. Sin `condition: service_healthy` (y un healthcheck), la API puede arrancar con la BD aún inicializándose."
+        },
+        {
+          "id": "docker.m7.l4.s3",
+          "type": "spot-bug",
+          "prompt": "Compose se queja: *dependency db has no healthcheck*. ¿Qué línea provoca el error?",
+          "lang": "yaml",
+          "code": "services:\n  api:\n    image: acme/api:2.0\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16",
+          "answerLine": 6,
+          "explain": "`service_healthy` exige que `db` tenga un `healthcheck`, en el compose o en su imagen."
+        },
+        {
+          "id": "docker.m7.l4.s4",
+          "type": "mcq",
+          "prompt": "¿Qué comando es un buen healthcheck para PostgreSQL?",
+          "options": [
+            "pg_isready -U postgres",
+            "ps aux | grep postgres",
+            "curl localhost:5432",
+            "ls /var/lib/postgresql/data"
+          ],
+          "answer": 0,
+          "explain": "`pg_isready` comprueba que el servidor acepta conexiones. Que el proceso exista no significa que esté listo."
+        },
+        {
+          "id": "docker.m7.l4.s5",
+          "type": "lab",
+          "title": "Espera a que esté lista",
+          "mode": "editor",
+          "brief": "Con este compose la API arranca antes de que Postgres esté listo y muere con `ECONNREFUSED`. Añade un **healthcheck** a `db` y haz que `api` espere a que esté **healthy**. Levántalo y comprueba que la API responde.",
+          "setup": {
+            "images": [
+              "acme/api:2.0",
+              "postgres:16"
+            ]
+          },
+          "files": {
+            "compose.yaml": "services:\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@db:5432/postgres\n    depends_on:\n      - db\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n"
+          },
+          "editable": [
+            "compose.yaml"
+          ],
+          "openFile": "compose.yaml",
+          "goals": [
+            {
+              "text": "`db` tiene un healthcheck con `pg_isready`",
+              "check": {
+                "file": {
+                  "path": "compose.yaml",
+                  "regex": "healthcheck:[\\s\\S]*pg_isready"
+                }
+              }
+            },
+            {
+              "text": "`api` espera a `service_healthy`",
+              "check": {
+                "file": {
+                  "path": "compose.yaml",
+                  "regex": "condition:\\s*service_healthy"
+                }
+              }
+            },
+            {
+              "text": "`db` healthy y `api` corriendo",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "lab-db-1",
+                      "health": "healthy"
+                    }
+                  },
+                  {
+                    "container": {
+                      "name": "lab-api-1",
+                      "status": "running"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "La API responde",
+              "check": {
+                "event": "^curl:3000:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Bajo `db:` añade `healthcheck:` con `test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]`.",
+            "Cambia `depends_on: - db` por la forma larga con `condition: service_healthy`.",
+            "Si ya lo levantaste mal: `docker compose down` y `docker compose up -d`."
+          ],
+          "solution": [
+            "docker compose up -d",
+            "docker compose ps",
+            "curl localhost:3000"
+          ],
+          "solutionFiles": {
+            "compose.yaml": "services:\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@db:5432/postgres\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      timeout: 3s\n      retries: 5\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m7.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: docker compose up no levanta el entorno",
+      "level": "M",
+      "minutes": 14,
+      "tags": [
+        "compose",
+        "puertos",
+        "dns"
+      ],
+      "context": "Tu primer día en un equipo empieza casi siempre con un compose que «a mí me funciona».",
+      "steps": [
+        {
+          "id": "docker.m7.t1.s1",
+          "type": "lab",
+          "title": "El entorno local no arranca",
+          "mode": "troubleshoot",
+          "brief": "Un compañero nuevo ejecuta `docker compose up -d` y no hay manera. Tiene además un `nginx` antiguo corriendo a mano (`old-web`). Consigue que **los tres servicios** queden corriendo, con la web en el **8080** y la API en el **3000**.",
+          "setup": {
+            "images": [
+              "nginx:1.27",
+              "acme/api:2.0",
+              "postgres:16"
+            ],
+            "containers": [
+              {
+                "name": "old-web",
+                "image": "nginx:1.27",
+                "status": "running",
+                "ports": [
+                  "8080:80"
+                ]
+              }
+            ]
+          },
+          "files": {
+            "compose.yaml": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@database:5432/postgres\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      retries: 5\n"
+          },
+          "editable": [
+            "compose.yaml"
+          ],
+          "openFile": "compose.yaml",
+          "goals": [
+            {
+              "text": "`lab-web-1` corriendo en el 8080",
+              "check": {
+                "container": {
+                  "name": "lab-web-1",
+                  "status": "running",
+                  "port": "8080:80"
+                }
+              }
+            },
+            {
+              "text": "`lab-api-1` corriendo",
+              "check": {
+                "container": {
+                  "name": "lab-api-1",
+                  "status": "running"
+                }
+              }
+            },
+            {
+              "text": "`lab-db-1` healthy",
+              "check": {
+                "container": {
+                  "name": "lab-db-1",
+                  "health": "healthy"
+                }
+              }
+            },
+            {
+              "text": "Web y API responden",
+              "check": {
+                "all": [
+                  {
+                    "event": "^curl:8080:ok$"
+                  },
+                  {
+                    "event": "^curl:3000:ok$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Lee bien el error de `up`: ¿quién tiene ya el puerto 8080? (`docker ps`)",
+            "`old-web` es un contenedor suelto: páralo o bórralo.",
+            "La API sale con error: `docker compose logs api`. ¿Cómo se llama el servicio de la BD y qué host usa `DATABASE_URL`?"
+          ],
+          "solution": [
+            "docker compose up -d",
+            "docker ps",
+            "docker rm -f old-web",
+            "docker compose logs api",
+            "docker compose up -d",
+            "docker compose ps",
+            "curl localhost:8080",
+            "curl localhost:3000"
+          ],
+          "solutionFiles": {
+            "compose.yaml": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@db:5432/postgres\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      retries: 5\n"
+          }
+        }
+      ]
+    }
+  ]
+}

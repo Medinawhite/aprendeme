@@ -1,0 +1,13 @@
+{
+  "units": [
+    {
+      "id": "docker",
+      "title": "Docker",
+      "tagline": "Contenedores, imágenes, Dockerfile, redes, volúmenes, Compose e imágenes de producción.",
+      "color": "#4C9AFF",
+      "icon": "cube",
+      "simulator": "docker",
+      "status": "available"
+    }
+  ]
+}

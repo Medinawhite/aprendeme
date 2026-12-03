@@ -1,0 +1,308 @@
+{
+  "id": "docker.interview.mid",
+  "unit": "docker",
+  "level": "M",
+  "title": "Entrevista Docker · Mid",
+  "intro": "Nivel Mid: optimización, seguridad, CI/CD y plataformas. 12 pasos con dos labs de troubleshooting. Echo no va a ponértelo fácil.",
+  "passMark": 70,
+  "steps": [
+    {
+      "id": "docker.interview.mid.s1",
+      "type": "interview",
+      "prompt": "¿Cómo optimizarías una imagen que pesa 1,2 GB y tarda mucho en construirse?",
+      "modelAnswer": "Miro `docker history` para ver qué capas pesan. Uso una base mínima (slim/alpine/distroless), multi-stage para dejar fuera compiladores y dependencias de build, `.dockerignore` para reducir el contexto, ordeno las capas para maximizar la caché (dependencias antes que código), junto comandos y limpio cachés de paquetes en el mismo RUN, instalo solo dependencias de producción y en CI uso caché de BuildKit (por ejemplo en el registro).",
+      "keyPoints": [
+        "Analizar con docker history",
+        "Base mínima",
+        "Multi-stage",
+        ".dockerignore y orden de capas para la caché",
+        "Limpiar en el mismo RUN; solo deps de producción",
+        "Caché de BuildKit en CI"
+      ],
+      "relatedLessons": [
+        "docker.m4.l3",
+        "docker.m8.l1",
+        "docker.m8.l2",
+        "docker.m4.t1"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s2",
+      "type": "predict",
+      "prompt": "La imagen `tool` tiene `ENTRYPOINT [\"/usr/bin/app\"]` y `CMD [\"serve\"]`. ¿Qué ejecuta esto?",
+      "command": "docker run tool --version",
+      "options": [
+        "Ejecuta: /usr/bin/app --version",
+        "Ejecuta: --version (error)",
+        "Ejecuta: /usr/bin/app serve --version",
+        "Ejecuta: serve --version"
+      ],
+      "answer": 0,
+      "explain": "Los argumentos de `run` reemplazan el CMD y se añaden al ENTRYPOINT.",
+      "relatedLessons": [
+        "docker.m4.l4"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s3",
+      "type": "mcq",
+      "prompt": "`docker stop` tarda siempre 10 segundos con tu imagen, cuyo Dockerfile termina en `CMD npm start`. ¿Causa?",
+      "options": [
+        "La forma shell y `npm` no propagan SIGTERM al proceso de node, así que llega el SIGKILL",
+        "El daemon va lento",
+        "Falta un HEALTHCHECK",
+        "El contenedor no tiene límite de memoria"
+      ],
+      "answer": 0,
+      "explain": "Usa forma exec y ejecuta `node` directamente (o un init como tini).",
+      "relatedLessons": [
+        "docker.m3.l5",
+        "docker.m4.l4"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s4",
+      "type": "interview",
+      "prompt": "¿Cómo gestionas los secretos en el build y en runtime?",
+      "modelAnswer": "En build, nunca con ARG, ENV ni COPY porque quedan en capas o historial; uso secretos de BuildKit (`RUN --mount=type=secret` + `--secret`) o SSH forwarding. En runtime, los inyecta la plataforma: variables desde un secret del orquestador, Docker/Kubernetes secrets montados como ficheros o un gestor (Vault, AWS Secrets Manager). Además `.dockerignore` para no copiar `.env`, y escaneo de secretos en CI.",
+      "keyPoints": [
+        "Nada de ARG/ENV/COPY para secretos",
+        "BuildKit secret mounts",
+        "Runtime: secretos del orquestador o gestor",
+        ".dockerignore y escaneo de secretos"
+      ],
+      "relatedLessons": [
+        "docker.m8.l4",
+        "docker.m4.l5"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s5",
+      "type": "truefalse",
+      "prompt": "`depends_on` con la forma corta garantiza que la base de datos acepta conexiones antes de arrancar la API.",
+      "answer": false,
+      "explain": "Solo ordena el arranque. Hace falta healthcheck + `condition: service_healthy` (y reintentos en la app).",
+      "relatedLessons": [
+        "docker.m7.l4"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s6",
+      "type": "lab",
+      "title": "Auditoría exprés",
+      "mode": "troubleshoot",
+      "brief": "Seguridad exige que la API no corra como root y que la imagen no tenga CRITICAL. Construye **`api:secure`** que cumpla ambas cosas.",
+      "files": {
+        "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+        "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+        "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+        "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+      },
+      "editable": [
+        "Dockerfile"
+      ],
+      "openFile": "Dockerfile",
+      "goals": [
+        {
+          "text": "Usuario no root en el Dockerfile",
+          "check": {
+            "file": {
+              "path": "Dockerfile",
+              "regex": "^USER (?!root\\b|0\\b)\\S+",
+              "flags": "m"
+            }
+          }
+        },
+        {
+          "text": "`api:secure` sin root",
+          "check": {
+            "image": {
+              "ref": "api:secure",
+              "user": "node"
+            }
+          }
+        },
+        {
+          "text": "Sin CRITICAL",
+          "check": {
+            "event": "^trivy:api:secure:critical=0$"
+          }
+        }
+      ],
+      "hints": [
+        "Base `node:20-alpine` y `USER node` antes del CMD.",
+        "`docker build -t api:secure .` y `trivy image --severity CRITICAL api:secure`."
+      ],
+      "solution": [
+        "docker build -t api:secure .",
+        "trivy image --severity CRITICAL api:secure"
+      ],
+      "solutionFiles": {
+        "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nUSER node\nCMD [\"node\", \"server.js\"]\n"
+      },
+      "relatedLessons": [
+        "docker.m8.l3",
+        "docker.m8.l5",
+        "docker.m8.t1"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s7",
+      "type": "interview",
+      "prompt": "¿Cómo garantizas que en producción se ejecuta exactamente la imagen que se probó?",
+      "modelAnswer": "Imágenes construidas una sola vez en CI y promocionadas entre entornos, nunca reconstruidas. Tags inmutables (SHA del commit, semver) con el registro configurado para no sobrescribir, y el despliegue fijado por digest. Opcionalmente firma con cosign y verificación en el clúster (políticas de admisión), y SBOM para saber qué contiene.",
+      "keyPoints": [
+        "Build once, promote",
+        "Tags inmutables, sin sobrescribir",
+        "Desplegar por digest",
+        "Firma y verificación",
+        "SBOM"
+      ],
+      "relatedLessons": [
+        "docker.m2.l4",
+        "docker.m9.l1",
+        "docker.m9.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s8",
+      "type": "mcq",
+      "prompt": "La imagen funciona en tu Mac M2 pero en el servidor da `exec format error`. ¿Solución correcta?",
+      "options": [
+        "Construir y publicar una imagen multiplataforma con buildx (`--platform linux/amd64,linux/arm64`)",
+        "Añadir `--privileged`",
+        "Cambiar el ENTRYPOINT a forma shell",
+        "Usar `latest`"
+      ],
+      "answer": 0,
+      "explain": "La imagen era arm64 y el servidor amd64.",
+      "relatedLessons": [
+        "docker.m9.l3",
+        "docker.m9.t1"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s9",
+      "type": "lab",
+      "title": "Entorno roto",
+      "mode": "troubleshoot",
+      "brief": "El compose del proyecto no levanta. Haz que `web` (8080), `api` (3000) y `db` (healthy) queden funcionando.",
+      "setup": {
+        "images": [
+          "nginx:1.27",
+          "acme/api:2.0",
+          "postgres:16"
+        ]
+      },
+      "files": {
+        "compose.yaml": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@database:5432/postgres\n    depends_on:\n      - db\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n"
+      },
+      "editable": [
+        "compose.yaml"
+      ],
+      "openFile": "compose.yaml",
+      "goals": [
+        {
+          "text": "`lab-db-1` healthy",
+          "check": {
+            "container": {
+              "name": "lab-db-1",
+              "health": "healthy"
+            }
+          }
+        },
+        {
+          "text": "`lab-api-1` corriendo",
+          "check": {
+            "container": {
+              "name": "lab-api-1",
+              "status": "running"
+            }
+          }
+        },
+        {
+          "text": "Web y API responden",
+          "check": {
+            "all": [
+              {
+                "event": "^curl:8080:ok$"
+              },
+              {
+                "event": "^curl:3000:ok$"
+              }
+            ]
+          }
+        }
+      ],
+      "hints": [
+        "`docker compose logs api`: ¿a qué host intenta conectar?",
+        "El servicio de la BD se llama `db`, no `database`. Y la API debe esperar a que `db` esté healthy."
+      ],
+      "solution": [
+        "docker compose up -d",
+        "docker compose logs api",
+        "docker compose up -d",
+        "curl localhost:8080",
+        "curl localhost:3000"
+      ],
+      "solutionFiles": {
+        "compose.yaml": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n  api:\n    image: acme/api:2.0\n    ports:\n      - \"3000:3000\"\n    environment:\n      DATABASE_URL: postgres://postgres:secreto@db:5432/postgres\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secreto\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]\n      interval: 5s\n      retries: 5\n"
+      },
+      "relatedLessons": [
+        "docker.m7.l4",
+        "docker.m7.t1",
+        "docker.m6.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s10",
+      "type": "interview",
+      "prompt": "¿Qué tendrías en cuenta para que una imagen funcione en OpenShift?",
+      "modelAnswer": "Que funcione con un UID arbitrario y GID 0: rutas escribibles con grupo 0 y `chmod g=u`, puertos por encima de 1024, sin necesitar root ni capacidades extra, y sin depender de `/etc/passwd`. Lo pruebo en local con `--user 1000650000:0`. Como base, UBI o variantes unprivileged.",
+      "keyPoints": [
+        "UID arbitrario y GID 0",
+        "chgrp 0 / chmod g=u",
+        "Puertos > 1024",
+        "Sin root ni capacidades",
+        "Probar con --user"
+      ],
+      "relatedLessons": [
+        "docker.m9.l4"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s11",
+      "type": "mcq",
+      "prompt": "Un contenedor sin límites de memoria tiene una fuga. ¿Qué pasa en un host compartido?",
+      "options": [
+        "Puede consumir la memoria del host y provocar que el kernel mate otros procesos",
+        "Docker lo para al llegar a 1 GB",
+        "Nada: los contenedores no pueden pasar del 50 %",
+        "Se reinicia solo cada hora"
+      ],
+      "answer": 0,
+      "explain": "Pon siempre `--memory` (y `--cpus`) o los equivalentes del orquestador.",
+      "relatedLessons": [
+        "docker.m8.l6"
+      ]
+    },
+    {
+      "id": "docker.interview.mid.s12",
+      "type": "interview",
+      "prompt": "¿Qué diferencias ves entre ejecutar contenedores con Docker en un host y en Kubernetes u OpenShift?",
+      "modelAnswer": "Docker en un host ejecuta y gestiona contenedores en una máquina; los reinicios son locales y el healthcheck solo marca estado. Un orquestador programa contenedores (pods) en un clúster, gestiona réplicas, autoescalado, despliegues progresivos y rollbacks, service discovery y balanceo, probes de liveness/readiness que sí actúan, secretos y configuración, y políticas de seguridad (SCC en OpenShift). La imagen es la misma (OCI); cambia quién la ejecuta y cómo.",
+      "keyPoints": [
+        "Un host frente a un clúster",
+        "Réplicas, escalado y rollbacks",
+        "Service discovery y balanceo",
+        "Probes que actúan",
+        "Secretos y políticas de seguridad",
+        "Misma imagen OCI"
+      ],
+      "relatedLessons": [
+        "docker.m8.l6",
+        "docker.m9.l4"
+      ]
+    }
+  ]
+}

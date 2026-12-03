@@ -1,0 +1,274 @@
+{
+  "id": "docker.interview.junior",
+  "unit": "docker",
+  "level": "J",
+  "title": "Entrevista Docker · Junior",
+  "intro": "Echo se ha puesto la corbata. Son 11 pasos: preguntas abiertas, rápidas y dos problemas reales en la consola. Responde como lo harías en voz alta.",
+  "passMark": 70,
+  "steps": [
+    {
+      "id": "docker.interview.junior.s1",
+      "type": "interview",
+      "prompt": "Explícame qué es un contenedor y en qué se diferencia de una máquina virtual.",
+      "modelAnswer": "Un contenedor es un proceso del host aislado con namespaces (qué ve) y limitado con cgroups (qué consume). Comparte el kernel del host, así que es ligero y arranca en milisegundos. Una VM virtualiza hardware y lleva su propio kernel y SO sobre un hipervisor: más aislamiento, más peso. Uso contenedores para empaquetar apps de forma reproducible y VMs cuando necesito otro kernel o aislamiento fuerte.",
+      "keyPoints": [
+        "Proceso aislado que comparte el kernel",
+        "namespaces + cgroups",
+        "VM: kernel propio sobre hipervisor",
+        "Ligereza frente a aislamiento",
+        "Cuándo usar cada uno"
+      ],
+      "relatedLessons": [
+        "docker.m1.l1"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s2",
+      "type": "mcq",
+      "prompt": "¿Cuál es la diferencia entre una imagen y un contenedor?",
+      "options": [
+        "La imagen es una plantilla de solo lectura; el contenedor es una instancia en ejecución con una capa escribible",
+        "Son lo mismo con distinto nombre",
+        "El contenedor es la plantilla y la imagen la instancia",
+        "La imagen solo existe en el registro"
+      ],
+      "answer": 0,
+      "explain": "Imagen = clase; contenedor = objeto.",
+      "relatedLessons": [
+        "docker.m1.l3"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s3",
+      "type": "fill",
+      "prompt": "Completa para que nginx sea accesible en localhost:8080:",
+      "template": "docker run -d --name web ___ 8080:80 nginx",
+      "answers": [
+        "-p",
+        "--publish"
+      ],
+      "explain": "Publica el 80 del contenedor en el 8080 del host.",
+      "relatedLessons": [
+        "docker.m3.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s4",
+      "type": "interview",
+      "prompt": "Escribe un Dockerfile para una API de Node.js y explica por qué ordenas así las instrucciones.",
+      "modelAnswer": "FROM node:20-alpine, WORKDIR /app, COPY package*.json ./, RUN npm ci --omit=dev, COPY . ., EXPOSE 3000, CMD [\"node\",\"server.js\"]. Copio primero los ficheros de dependencias e instalo para aprovechar la caché de capas: el código cambia en cada commit pero las dependencias rara vez. Uso una base ligera, `npm ci` para instalaciones reproducibles, CMD en forma exec y un `.dockerignore` con node_modules, .git y .env.",
+      "keyPoints": [
+        "Base ligera (alpine/slim)",
+        "Dependencias antes que el código (caché)",
+        "npm ci reproducible",
+        "CMD en forma exec",
+        ".dockerignore"
+      ],
+      "relatedLessons": [
+        "docker.m4.l1",
+        "docker.m4.l3",
+        "docker.m4.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s5",
+      "type": "predict",
+      "prompt": "Acabas de ejecutar `docker run hello-world`. ¿Qué muestra esto?",
+      "command": "docker ps",
+      "options": [
+        "Solo la cabecera, sin filas",
+        "Una fila con el contenedor en estado Exited (0)",
+        "Error: no such container",
+        "Una fila con el contenedor Up"
+      ],
+      "answer": 0,
+      "explain": "`ps` sin `-a` solo muestra los que están corriendo.",
+      "relatedLessons": [
+        "docker.m1.l4"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s6",
+      "type": "truefalse",
+      "prompt": "Si borras un contenedor con `docker rm`, se pierden los datos que tenía en un volumen con nombre.",
+      "answer": false,
+      "explain": "Los volúmenes con nombre sobreviven al contenedor; solo se borran con `docker volume rm`/`prune`.",
+      "relatedLessons": [
+        "docker.m5.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s7",
+      "type": "lab",
+      "title": "La web no carga",
+      "mode": "troubleshoot",
+      "brief": "Te dicen: «He arrancado nginx pero en el navegador `localhost:8080` no carga». Diagnostica y arréglalo: `web` debe responder en el **8080**.",
+      "setup": {
+        "images": [
+          "nginx:1.27"
+        ],
+        "containers": [
+          {
+            "name": "web",
+            "image": "nginx:1.27",
+            "status": "running",
+            "ports": [
+              "80:8080"
+            ]
+          }
+        ]
+      },
+      "goals": [
+        {
+          "text": "Revisa el contenedor y sus puertos",
+          "check": {
+            "ran": "^docker (ps|port|inspect)\\b"
+          }
+        },
+        {
+          "text": "`web` corriendo con 8080 → 80",
+          "check": {
+            "container": {
+              "name": "web",
+              "status": "running",
+              "port": "8080:80"
+            }
+          }
+        },
+        {
+          "text": "Responde",
+          "check": {
+            "event": "^curl:8080:ok$"
+          }
+        }
+      ],
+      "hints": [
+        "`docker ps`: mira la columna PORTS.",
+        "Está publicado al revés (`80:8080`). Hay que recrearlo."
+      ],
+      "solution": [
+        "docker ps",
+        "docker rm -f web",
+        "docker run -d --name web -p 8080:80 nginx:1.27",
+        "curl localhost:8080"
+      ],
+      "relatedLessons": [
+        "docker.m3.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s8",
+      "type": "interview",
+      "prompt": "Un contenedor se reinicia una y otra vez. ¿Cómo lo investigas?",
+      "modelAnswer": "Miro `docker ps -a` para ver el estado y el código de salida, leo `docker logs` (con `--tail` y del intento anterior), y uso `docker inspect` para ver State (ExitCode, OOMKilled), la política de reinicio y las variables. Si el contenedor muere al arrancar, `exec` no sirve: lanzo una copia con `--entrypoint sh` para reproducir a mano. Causas típicas: variable o configuración que falta, dependencia no disponible, OOM (137), comando erróneo (127).",
+      "keyPoints": [
+        "ps -a y código de salida",
+        "logs",
+        "inspect (OOMKilled, restart policy, env)",
+        "--entrypoint sh porque exec no sirve",
+        "Causas típicas"
+      ],
+      "relatedLessons": [
+        "docker.m3.l4",
+        "docker.m3.l5",
+        "docker.m3.t1"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s9",
+      "type": "mcq",
+      "prompt": "Dos contenedores en la red `bridge` por defecto no se encuentran por nombre. ¿Solución?",
+      "options": [
+        "Crear una red de usuario y conectar ambos",
+        "Usar `--link` en todos",
+        "Publicar los puertos con -p",
+        "Reiniciar el daemon"
+      ],
+      "answer": 0,
+      "explain": "Las redes definidas por el usuario incluyen DNS interno.",
+      "relatedLessons": [
+        "docker.m6.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s10",
+      "type": "interview",
+      "prompt": "¿Para qué sirve Docker Compose y qué comandos usas a diario?",
+      "modelAnswer": "Para describir en un fichero una aplicación multi-contenedor (servicios, redes, volúmenes, variables) y levantarla con un comando. Crea una red por proyecto, así los servicios se encuentran por nombre. A diario: `docker compose up -d`, `ps`, `logs -f servicio`, `exec servicio sh`, `down` (y `down -v` sabiendo que borra volúmenes), y `config` para validar.",
+      "keyPoints": [
+        "Aplicación multi-contenedor declarativa",
+        "Red por proyecto y DNS por nombre de servicio",
+        "up -d / ps / logs / exec / down",
+        "down -v borra volúmenes"
+      ],
+      "relatedLessons": [
+        "docker.m7.l1",
+        "docker.m7.l2"
+      ]
+    },
+    {
+      "id": "docker.interview.junior.s11",
+      "type": "lab",
+      "title": "La base de datos olvidadiza",
+      "mode": "troubleshoot",
+      "brief": "Tras recrear `db` (postgres:16, contraseña `secreto`) se pierde todo. Déjala con los datos en el volumen **`pgdata`** y demuestra que la tabla `pedidos` sobrevive a recrear el contenedor.",
+      "setup": {
+        "images": [
+          "postgres:16"
+        ],
+        "containers": [
+          {
+            "name": "db",
+            "image": "postgres:16",
+            "status": "running",
+            "env": [
+              "POSTGRES_PASSWORD=secreto"
+            ]
+          }
+        ]
+      },
+      "goals": [
+        {
+          "text": "`db` con `pgdata` en la ruta de datos",
+          "check": {
+            "container": {
+              "name": "db",
+              "status": "running",
+              "mount": "pgdata:/var/lib/postgresql/data"
+            }
+          }
+        },
+        {
+          "text": "La tabla sobrevive a recrear",
+          "check": {
+            "all": [
+              {
+                "event": "^psql:db:create:pedidos$"
+              },
+              {
+                "event": "^psql:db:found:pedidos$"
+              }
+            ]
+          }
+        }
+      ],
+      "hints": [
+        "`docker inspect db` → no tiene ningún montaje.",
+        "Recrea con `-v pgdata:/var/lib/postgresql/data`, crea la tabla, recrea y lista con `\\dt`."
+      ],
+      "solution": [
+        "docker inspect db",
+        "docker rm -f db",
+        "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
+        "docker exec db psql -U postgres -c \"CREATE TABLE pedidos (id int);\"",
+        "docker rm -f db",
+        "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
+        "docker exec db psql -U postgres -c \"\\dt\""
+      ],
+      "relatedLessons": [
+        "docker.m5.l4",
+        "docker.m5.t1"
+      ]
+    }
+  ]
+}

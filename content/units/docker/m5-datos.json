@@ -1,0 +1,508 @@
+{
+  "id": "docker.m5",
+  "unit": "docker",
+  "title": "Datos y volúmenes",
+  "level": "J/M",
+  "summary": "Dónde viven los datos de un contenedor y cómo hacer que sobrevivan: volúmenes, bind mounts y tmpfs.",
+  "lessons": [
+    {
+      "id": "docker.m5.l1",
+      "title": "La capa escribible es efímera",
+      "level": "J/M",
+      "minutes": 7,
+      "tags": [
+        "datos",
+        "capa-escribible"
+      ],
+      "steps": [
+        {
+          "id": "docker.m5.l1.s1",
+          "type": "mcq",
+          "prompt": "Un contenedor escribe un fichero en `/tmp`. Haces `docker rm` y creas otro igual. ¿Está el fichero?",
+          "options": [
+            "No: cada contenedor tiene su propia capa escribible, que se borra con él",
+            "Sí, porque es la misma imagen",
+            "Sí, porque `/tmp` es especial",
+            "Solo si usaste `--restart always`"
+          ],
+          "answer": 0,
+          "explain": "Un contenedor nuevo empieza con una capa escribible vacía encima de la imagen."
+        },
+        {
+          "id": "docker.m5.l1.s2",
+          "type": "truefalse",
+          "prompt": "`docker stop` + `docker start` conserva los ficheros escritos en el contenedor.",
+          "answer": true,
+          "explain": "Parar no borra la capa escribible. Lo que la borra es `docker rm`."
+        },
+        {
+          "id": "docker.m5.l1.s3",
+          "type": "mcq",
+          "prompt": "¿Dónde deberían vivir los datos que importan (una base de datos, subidas de usuarios)?",
+          "options": [
+            "En un volumen o en un servicio externo",
+            "En la capa escribible del contenedor",
+            "En la imagen",
+            "En variables de entorno"
+          ],
+          "answer": 0,
+          "explain": "Los contenedores deben poder destruirse y recrearse sin perder nada: son ganado, no mascotas."
+        },
+        {
+          "id": "docker.m5.l1.s4",
+          "type": "lab",
+          "title": "Desaparecido",
+          "mode": "guided",
+          "brief": "Comprueba con tus propios ojos que la capa escribible muere con el contenedor:\n\n1. Lanza `alpine` en segundo plano como `temp` con el comando `sleep 3600`.\n2. Escribe un fichero dentro: `docker exec temp sh -c \"echo hola > /tmp/nota.txt\"`.\n3. Borra `temp`, crea otro `temp` igual e intenta leer `/tmp/nota.txt`.",
+          "setup": {
+            "images": [
+              "alpine:latest"
+            ]
+          },
+          "goals": [
+            {
+              "text": "Escribe `/tmp/nota.txt` en `temp`",
+              "check": {
+                "event": "^fs-write:container:temp:/tmp/nota\\.txt$"
+              }
+            },
+            {
+              "text": "Borra el contenedor",
+              "check": {
+                "container": {
+                  "name": "temp",
+                  "status": "absent"
+                }
+              }
+            },
+            {
+              "text": "En el nuevo `temp` el fichero ya no existe",
+              "check": {
+                "event": "^fs-read:container:temp:/tmp/nota\\.txt:miss$"
+              }
+            }
+          ],
+          "hints": [
+            "`docker run -d --name temp alpine sleep 3600`",
+            "`docker rm -f temp` y vuelve a lanzar el mismo `run`.",
+            "`docker exec temp cat /tmp/nota.txt`"
+          ],
+          "solution": [
+            "docker run -d --name temp alpine sleep 3600",
+            "docker exec temp sh -c \"echo hola > /tmp/nota.txt\"",
+            "docker exec temp cat /tmp/nota.txt",
+            "docker rm -f temp",
+            "docker run -d --name temp alpine sleep 3600",
+            "docker exec temp cat /tmp/nota.txt"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m5.l2",
+      "title": "Volúmenes con nombre",
+      "level": "J/M",
+      "minutes": 8,
+      "tags": [
+        "volumenes",
+        "volume"
+      ],
+      "steps": [
+        {
+          "id": "docker.m5.l2.s1",
+          "type": "theory",
+          "title": "Datos fuera del contenedor",
+          "body": "Un **volumen** es almacenamiento gestionado por Docker (en Linux, en `/var/lib/docker/volumes/<nombre>/_data`) que se monta en una ruta del contenedor.\n\n- Sobrevive a `docker rm`.\n- Se puede compartir entre contenedores.\n- Si el volumen está vacío y la ruta de la imagen tiene ficheros, Docker los copia al volumen la primera vez.\n\n`-v datos:/data` → monta el volumen `datos` (lo crea si no existe) en `/data`.",
+          "diagram": "volumes.svg"
+        },
+        {
+          "id": "docker.m5.l2.s2",
+          "type": "fill",
+          "prompt": "Crea un volumen llamado `datos`:",
+          "template": "docker volume ___ datos",
+          "answers": [
+            "create"
+          ],
+          "explain": "También se crea solo al usarlo en `-v` si no existe."
+        },
+        {
+          "id": "docker.m5.l2.s3",
+          "type": "mcq",
+          "prompt": "En `-v datos:/data`, ¿qué es `datos`?",
+          "options": [
+            "Un volumen con nombre (si no existe, se crea)",
+            "Una carpeta relativa del host",
+            "Una variable de entorno",
+            "Un tmpfs"
+          ],
+          "answer": 0,
+          "explain": "Si la parte izquierda es un nombre (sin `/` ni `.`), es un volumen. Si es una ruta, es un bind mount."
+        },
+        {
+          "id": "docker.m5.l2.s4",
+          "type": "truefalse",
+          "prompt": "`docker rm` borra también los volúmenes con nombre que usaba el contenedor.",
+          "answer": false,
+          "explain": "Los volúmenes con nombre solo se borran con `docker volume rm` o `docker volume prune`. `docker rm -v` solo borra los anónimos."
+        },
+        {
+          "id": "docker.m5.l2.s5",
+          "type": "lab",
+          "title": "Datos que sobreviven",
+          "mode": "guided",
+          "brief": "Crea el volumen `datos`. Con un contenedor `alpine` **de usar y tirar** (`--rm`) escribe `/data/nota.txt` en él, y luego **léelo desde otro contenedor distinto**.",
+          "setup": {
+            "images": [
+              "alpine:latest"
+            ]
+          },
+          "goals": [
+            {
+              "text": "Existe el volumen `datos`",
+              "check": {
+                "volume": {
+                  "name": "datos",
+                  "exists": true
+                }
+              }
+            },
+            {
+              "text": "Escribe `nota.txt` en el volumen",
+              "check": {
+                "event": "^fs-write:volume:datos:/nota\\.txt$"
+              }
+            },
+            {
+              "text": "Léelo desde otro contenedor",
+              "check": {
+                "event": "^fs-read:volume:datos:/nota\\.txt:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "`docker volume create datos`",
+            "`docker run --rm -v datos:/data alpine sh -c \"echo hola > /data/nota.txt\"`",
+            "`docker run --rm -v datos:/data alpine cat /data/nota.txt`"
+          ],
+          "solution": [
+            "docker volume create datos",
+            "docker run --rm -v datos:/data alpine sh -c \"echo hola > /data/nota.txt\"",
+            "docker run --rm -v datos:/data alpine cat /data/nota.txt",
+            "docker volume ls"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m5.l3",
+      "title": "Bind mounts y tmpfs",
+      "level": "J/M",
+      "minutes": 8,
+      "tags": [
+        "bind-mount",
+        "tmpfs",
+        "desarrollo"
+      ],
+      "steps": [
+        {
+          "id": "docker.m5.l3.s1",
+          "type": "theory",
+          "title": "Tres formas de montar",
+          "body": "- **Volumen** (`-v nombre:/ruta`): gestionado por Docker. Para datos persistentes.\n- **Bind mount** (`-v ./carpeta:/ruta` o `--mount type=bind,…`): una ruta **del host**. Ideal en desarrollo (recarga en caliente) y para ficheros de configuración. Depende de la estructura del host y de sus permisos (UID/GID).\n- **tmpfs** (`--tmpfs /ruta`): en **memoria**, nunca toca disco y desaparece al parar. Para datos temporales o sensibles.\n\nAñade `:ro` para montar en solo lectura."
+        },
+        {
+          "id": "docker.m5.l3.s2",
+          "type": "mcq",
+          "prompt": "¿Cuál es el caso de uso típico de un bind mount?",
+          "options": [
+            "Desarrollo: editar código en el host y verlo al instante en el contenedor",
+            "Guardar los datos de producción de una BD",
+            "Compartir secretos entre hosts",
+            "Acelerar la descarga de imágenes"
+          ],
+          "answer": 0,
+          "explain": "En producción se prefieren volúmenes: no dependen de rutas concretas del host."
+        },
+        {
+          "id": "docker.m5.l3.s3",
+          "type": "mcq",
+          "prompt": "¿Para qué usarías un `tmpfs`?",
+          "options": [
+            "Datos temporales que no deben escribirse en disco",
+            "Persistir una base de datos",
+            "Compartir ficheros entre hosts",
+            "Montar el código fuente"
+          ],
+          "answer": 0,
+          "explain": "Ejemplo: ficheros de sesión o claves temporales que no quieres que acaben en disco."
+        },
+        {
+          "id": "docker.m5.l3.s4",
+          "type": "fill",
+          "prompt": "Monta la carpeta en modo solo lectura:",
+          "template": "docker run -d -p 8080:80 -v ./web:/usr/share/nginx/html:___ nginx",
+          "answers": [
+            "ro"
+          ],
+          "explain": "En solo lectura el contenedor no puede modificar tus ficheros del host. Buena práctica para configs y estáticos."
+        },
+        {
+          "id": "docker.m5.l3.s5",
+          "type": "truefalse",
+          "prompt": "Con un bind mount, si editas el fichero en el host, el contenedor ve el cambio al instante.",
+          "answer": true,
+          "explain": "Es literalmente el mismo fichero. Por eso es tan cómodo en desarrollo."
+        },
+        {
+          "id": "docker.m5.l3.s6",
+          "type": "lab",
+          "title": "Web en caliente",
+          "mode": "editor",
+          "brief": "Sirve la carpeta `web/` con nginx en el **8080** mediante un **bind mount de solo lectura** en `/usr/share/nginx/html`. Luego edita `web/index.html` para que diga **Aprendeme** y comprueba con `curl` que el cambio se ve sin reiniciar nada.",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ]
+          },
+          "files": {
+            "web/index.html": "<h1>Hola desde el host</h1>\n"
+          },
+          "editable": [
+            "web/index.html"
+          ],
+          "openFile": "web/index.html",
+          "goals": [
+            {
+              "text": "`web` sirviendo `./web` en solo lectura",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "status": "running",
+                  "mount": "./web:/usr/share/nginx/html",
+                  "port": "8080:80"
+                }
+              }
+            },
+            {
+              "text": "`index.html` dice Aprendeme",
+              "check": {
+                "file": {
+                  "path": "web/index.html",
+                  "contains": "Aprendeme"
+                }
+              }
+            },
+            {
+              "text": "`curl` devuelve la página nueva",
+              "check": {
+                "event": "^curl:8080:ok:.*Aprendeme"
+              }
+            }
+          ],
+          "hints": [
+            "`docker run -d --name web -p 8080:80 -v ./web:/usr/share/nginx/html:ro nginx:1.27`",
+            "Edita el fichero en el editor y vuelve a hacer `curl localhost:8080`."
+          ],
+          "solution": [
+            "docker run -d --name web -p 8080:80 -v ./web:/usr/share/nginx/html:ro nginx:1.27",
+            "curl localhost:8080",
+            "curl localhost:8080"
+          ],
+          "solutionFiles": {
+            "web/index.html": "<h1>Hola desde Aprendeme</h1>\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m5.l4",
+      "title": "Persistir una base de datos",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "postgres",
+        "volumenes",
+        "backup"
+      ],
+      "steps": [
+        {
+          "id": "docker.m5.l4.s1",
+          "type": "mcq",
+          "prompt": "¿En qué ruta guarda sus datos la imagen oficial de PostgreSQL?",
+          "options": [
+            "/var/lib/postgresql/data",
+            "/data",
+            "/etc/postgresql",
+            "/usr/share/postgres"
+          ],
+          "answer": 0,
+          "explain": "Cada imagen documenta su ruta de datos. Montar el volumen en la ruta equivocada = perder datos al recrear."
+        },
+        {
+          "id": "docker.m5.l4.s2",
+          "type": "truefalse",
+          "prompt": "`docker compose down -v` o `docker volume rm pgdata` borran los datos de la base de datos.",
+          "answer": true,
+          "explain": "Por eso el `-v` de `compose down` hay que usarlo sabiendo lo que haces."
+        },
+        {
+          "id": "docker.m5.l4.s3",
+          "type": "lab",
+          "title": "Una BD que no olvida",
+          "mode": "guided",
+          "brief": "Lanza `postgres:16` como `db`, con la contraseña `secreto` y sus datos en el volumen **`pgdata`**. Crea la tabla `pedidos`, **destruye** el contenedor, vuelve a crearlo con el mismo volumen y comprueba que la tabla sigue ahí.",
+          "setup": {
+            "images": [
+              "postgres:16"
+            ]
+          },
+          "goals": [
+            {
+              "text": "`db` corriendo con `pgdata` en la ruta de datos",
+              "check": {
+                "container": {
+                  "name": "db",
+                  "status": "running",
+                  "image": "postgres:16",
+                  "mount": "pgdata:/var/lib/postgresql/data"
+                }
+              }
+            },
+            {
+              "text": "Crea la tabla `pedidos`",
+              "check": {
+                "event": "^psql:db:create:pedidos$"
+              }
+            },
+            {
+              "text": "Tras recrear `db`, la tabla sigue existiendo",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^docker (container )?rm .*db"
+                  },
+                  {
+                    "event": "^psql:db:found:pedidos$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16`",
+            "`docker exec db psql -U postgres -c \"CREATE TABLE pedidos (id int);\"`",
+            "`docker rm -f db`, el mismo `run` y `docker exec db psql -U postgres -c \"\\dt\"`."
+          ],
+          "solution": [
+            "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
+            "docker exec db psql -U postgres -c \"CREATE TABLE pedidos (id int);\"",
+            "docker rm -f db",
+            "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
+            "docker exec db psql -U postgres -c \"\\dt\""
+          ]
+        },
+        {
+          "id": "docker.m5.l4.s4",
+          "type": "interview",
+          "prompt": "¿Cómo persistes los datos de una base de datos en Docker y cómo harías un backup?",
+          "modelAnswer": "Monto un volumen con nombre en el directorio de datos de la imagen (en Postgres, `/var/lib/postgresql/data`), nunca dejo los datos en la capa escribible. Para backups uso la herramienta lógica de la BD (`docker exec db pg_dump …` hacia un fichero fuera) o, con la BD parada, un contenedor temporal que monte el volumen y haga un `tar`. Pruebo la restauración periódicamente. En producción seria, prefiero una BD gestionada o un operador en Kubernetes con backups automáticos.",
+          "keyPoints": [
+            "Volumen con nombre en la ruta de datos de la imagen",
+            "Nunca en la capa escribible",
+            "Backup lógico (pg_dump) o tar del volumen con un contenedor temporal",
+            "Probar la restauración",
+            "En producción: BD gestionada u operador"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m5.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: los datos desaparecen en cada despliegue",
+      "level": "J/M",
+      "minutes": 12,
+      "tags": [
+        "volumenes",
+        "postgres",
+        "inspect"
+      ],
+      "context": "Un error de una sola ruta que cuesta los datos de un cliente. Pasa más de lo que crees.",
+      "steps": [
+        {
+          "id": "docker.m5.t1.s1",
+          "type": "lab",
+          "title": "Amnesia en producción",
+          "mode": "troubleshoot",
+          "brief": "Cada vez que se despliega, `db` (postgres:16) pierde todas las tablas, aunque «tiene un volumen». Encuentra el error con `inspect`, corrígelo recreando `db` (contraseña `secreto`) y **demuestra** que ahora la tabla `pedidos` sobrevive a un `rm` y un nuevo `run`.",
+          "setup": {
+            "images": [
+              "postgres:16"
+            ],
+            "volumes": [
+              "pgdata"
+            ],
+            "containers": [
+              {
+                "name": "db",
+                "image": "postgres:16",
+                "status": "running",
+                "env": [
+                  "POSTGRES_PASSWORD=secreto"
+                ],
+                "mounts": [
+                  "pgdata:/var/lib/postgres"
+                ]
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Inspecciona los montajes de `db`",
+              "check": {
+                "ran": "^docker (container )?inspect .*db"
+              }
+            },
+            {
+              "text": "`db` con `pgdata` montado en la ruta correcta",
+              "check": {
+                "container": {
+                  "name": "db",
+                  "status": "running",
+                  "mount": "pgdata:/var/lib/postgresql/data"
+                }
+              }
+            },
+            {
+              "text": "La tabla `pedidos` sobrevive a recrear el contenedor",
+              "check": {
+                "all": [
+                  {
+                    "event": "^psql:db:create:pedidos$"
+                  },
+                  {
+                    "event": "^psql:db:found:pedidos$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`docker inspect db` → sección `Mounts`. ¿Dónde está montado `pgdata`?",
+            "Está en `/var/lib/postgres` y la imagen guarda en `/var/lib/postgresql/data`.",
+            "Recrea con `-v pgdata:/var/lib/postgresql/data`, crea la tabla, recrea otra vez y lista con `\\dt`."
+          ],
+          "solution": [
+            "docker inspect db",
+            "docker rm -f db",
+            "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
+            "docker exec db psql -U postgres -c \"CREATE TABLE pedidos (id int);\"",
+            "docker rm -f db",
+            "docker run -d --name db -e POSTGRES_PASSWORD=secreto -v pgdata:/var/lib/postgresql/data postgres:16",
+            "docker exec db psql -U postgres -c \"\\dt\""
+          ]
+        }
+      ]
+    }
+  ]
+}

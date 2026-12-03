@@ -1,0 +1,445 @@
+{
+  "id": "docker.m1",
+  "unit": "docker",
+  "title": "Fundamentos",
+  "level": "J",
+  "summary": "Qué es un contenedor, cómo se diferencia de una VM, qué piezas componen Docker y la diferencia entre imagen y contenedor.",
+  "lessons": [
+    {
+      "id": "docker.m1.l1",
+      "title": "Qué es un contenedor (y qué no es)",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "contenedores",
+        "vm",
+        "namespaces",
+        "cgroups"
+      ],
+      "context": "Es la pregunta de calentamiento de casi cualquier entrevista DevOps. Que no te pille.",
+      "steps": [
+        {
+          "id": "docker.m1.l1.s1",
+          "type": "theory",
+          "title": "Un proceso con anteojeras",
+          "body": "Un contenedor **no es una máquina pequeña**: es un proceso normal del host al que el kernel le limita lo que ve y lo que consume.\n\n- **Qué ve** lo deciden los **namespaces**: sus propios procesos (PID), red, sistema de ficheros (mount), hostname (UTS), usuarios…\n- **Cuánto consume** lo limitan los **cgroups**: CPU, memoria, E/S.\n\nUna **VM** virtualiza hardware: lleva su propio kernel y su sistema operativo completo sobre un hipervisor. Un contenedor **comparte el kernel del host**.",
+          "diagram": "vm-vs-container.svg"
+        },
+        {
+          "id": "docker.m1.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Qué comparten todos los contenedores que corren en una misma máquina?",
+          "options": [
+            "El kernel del host",
+            "El sistema de ficheros",
+            "La dirección IP",
+            "Su capa de escritura"
+          ],
+          "answer": 0,
+          "explain": "Todos usan el mismo kernel del host. Por eso arrancan tan rápido y por eso un contenedor Linux necesita un kernel Linux."
+        },
+        {
+          "id": "docker.m1.l1.s3",
+          "type": "truefalse",
+          "prompt": "Un contenedor arranca un sistema operativo completo, igual que una VM.",
+          "answer": false,
+          "explain": "No hay arranque de SO: Docker lanza un proceso con namespaces y cgroups. Lo que trae la imagen son ficheros (bibliotecas, binarios), no un kernel."
+        },
+        {
+          "id": "docker.m1.l1.s4",
+          "type": "mcq",
+          "prompt": "¿Por qué un contenedor arranca en milisegundos y una VM tarda segundos o minutos?",
+          "options": [
+            "No arranca kernel ni SO: solo lanza un proceso aislado",
+            "Porque usa menos CPU que una VM",
+            "Porque las imágenes están comprimidas",
+            "Porque Docker mantiene contenedores precargados en memoria"
+          ],
+          "answer": 0,
+          "explain": "Arrancar un contenedor es crear un proceso con unas restricciones. Una VM tiene que arrancar su kernel y su sistema completo."
+        },
+        {
+          "id": "docker.m1.l1.s5",
+          "type": "mcq",
+          "prompt": "¿Qué mecanismo del kernel decide qué **ve** un contenedor (procesos, red, ficheros)?",
+          "options": [
+            "namespaces",
+            "cgroups",
+            "SELinux",
+            "iptables"
+          ],
+          "answer": 0,
+          "explain": "Los namespaces aíslan la visión. Los cgroups limitan recursos. SELinux/AppArmor añaden control de acceso, e iptables gestiona reglas de red."
+        },
+        {
+          "id": "docker.m1.l1.s6",
+          "type": "mcq",
+          "prompt": "¿Y qué mecanismo limita cuánta CPU y memoria puede **consumir**?",
+          "options": [
+            "cgroups",
+            "namespaces",
+            "chroot",
+            "seccomp"
+          ],
+          "answer": 0,
+          "explain": "Los cgroups (control groups) ponen límites y contabilizan recursos. Cuando un contenedor supera su límite de memoria, el kernel lo mata (OOM)."
+        },
+        {
+          "id": "docker.m1.l1.s7",
+          "type": "truefalse",
+          "prompt": "En un Mac o Windows, Docker Desktop ejecuta los contenedores Linux dentro de una VM Linux ligera.",
+          "answer": true,
+          "explain": "Los contenedores Linux necesitan un kernel Linux. Docker Desktop lo aporta con una VM que no ves."
+        },
+        {
+          "id": "docker.m1.l1.s8",
+          "type": "interview",
+          "prompt": "¿Qué diferencia hay entre un contenedor y una máquina virtual? ¿Cuándo usarías cada uno?",
+          "modelAnswer": "Una VM virtualiza hardware: tiene su propio kernel y SO sobre un hipervisor, con aislamiento fuerte pero más peso y arranque lento. Un contenedor es un proceso del host aislado con namespaces y limitado con cgroups: comparte el kernel, pesa MB y arranca en milisegundos. Uso contenedores para empaquetar y desplegar aplicaciones de forma reproducible y densa; VMs cuando necesito otro sistema operativo/kernel, un aislamiento más fuerte (multi-tenant no confiable) o virtualizar infraestructura completa. A menudo se combinan: contenedores dentro de VMs.",
+          "keyPoints": [
+            "El contenedor comparte el kernel del host; la VM tiene el suyo",
+            "Aislamiento con namespaces y límites con cgroups",
+            "Contenedores: ligeros y rápidos de arrancar",
+            "VM: aislamiento más fuerte u otro SO/kernel",
+            "Se combinan en la práctica (contenedores sobre VMs)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m1.l2",
+      "title": "Arquitectura: cliente, daemon, containerd y runc",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "arquitectura",
+        "dockerd",
+        "containerd",
+        "runc"
+      ],
+      "context": "Saber qué pieza hace qué te permite depurar: no es lo mismo que falle la CLI que el daemon.",
+      "steps": [
+        {
+          "id": "docker.m1.l2.s1",
+          "type": "theory",
+          "title": "Quién hace qué",
+          "body": "Cuando escribes `docker run`:\n\n1. El **cliente** (`docker`, la CLI) envía una petición a la **API** del daemon, normalmente por el socket `/var/run/docker.sock`.\n2. **dockerd** (el daemon) gestiona imágenes, redes y volúmenes, y delega los contenedores en…\n3. **containerd**, que gestiona su ciclo de vida, y este usa…\n4. **runc**, que crea de verdad el proceso con namespaces y cgroups siguiendo el estándar **OCI**.",
+          "diagram": "architecture.svg"
+        },
+        {
+          "id": "docker.m1.l2.s2",
+          "type": "order",
+          "prompt": "Ordena lo que ocurre cuando ejecutas `docker run nginx`:",
+          "items": [
+            "La CLI envía la petición a la API de dockerd",
+            "dockerd comprueba si tiene la imagen y, si no, la descarga",
+            "containerd prepara y gestiona el contenedor",
+            "runc crea el proceso aislado con namespaces y cgroups"
+          ],
+          "explain": "CLI → API de dockerd → containerd → runc. La CLI no crea contenedores: solo es un cliente de una API."
+        },
+        {
+          "id": "docker.m1.l2.s3",
+          "type": "mcq",
+          "prompt": "¿Qué componente crea realmente el proceso del contenedor siguiendo la especificación OCI?",
+          "options": [
+            "runc",
+            "dockerd",
+            "La CLI docker",
+            "Docker Hub"
+          ],
+          "answer": 0,
+          "explain": "runc es el runtime de bajo nivel OCI. Kubernetes también acaba usando runc (vía containerd o CRI-O), sin dockerd."
+        },
+        {
+          "id": "docker.m1.l2.s4",
+          "type": "fill",
+          "prompt": "¿Por dónde habla normalmente la CLI con el daemon en Linux?",
+          "template": "/var/run/___",
+          "answers": [
+            "docker.sock"
+          ],
+          "explain": "El socket Unix del daemon. Quien puede escribir en él controla Docker, y por tanto el host."
+        },
+        {
+          "id": "docker.m1.l2.s5",
+          "type": "mcq",
+          "prompt": "¿Por qué es delicado montar `/var/run/docker.sock` dentro de un contenedor?",
+          "options": [
+            "Ese contenedor puede controlar el daemon y, con ello, obtener root en el host",
+            "Porque ralentiza el daemon",
+            "Porque el socket solo admite una conexión",
+            "No es delicado, es la forma recomendada de usar Docker en CI"
+          ],
+          "answer": 0,
+          "explain": "Con acceso al socket puedes lanzar un contenedor privilegiado que monte `/` del host. Es equivalente a dar root.",
+          "level": "J/M"
+        },
+        {
+          "id": "docker.m1.l2.s6",
+          "type": "truefalse",
+          "prompt": "Si la CLI no puede conectar con el daemon, `docker ps` falla aunque el binario `docker` esté instalado.",
+          "answer": true,
+          "explain": "Verás `Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?`."
+        },
+        {
+          "id": "docker.m1.l2.s7",
+          "type": "lab",
+          "title": "Cliente y servidor",
+          "mode": "guided",
+          "brief": "Comprueba que hablas con el daemon: mira la versión del **cliente y del servidor** y la información general del motor.",
+          "goals": [
+            {
+              "text": "Muestra la versión de cliente y servidor",
+              "check": {
+                "ran": "^docker version\\b"
+              }
+            },
+            {
+              "text": "Muestra la información del motor (drivers, número de contenedores…)",
+              "check": {
+                "ran": "^docker info\\b"
+              }
+            }
+          ],
+          "hints": [
+            "`docker --version` solo enseña el cliente. Hay un subcomando que enseña los dos.",
+            "Prueba `docker version` y luego `docker info`. Fíjate en *Storage Driver* y *Cgroup Driver*."
+          ],
+          "solution": [
+            "docker version",
+            "docker info"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m1.l3",
+      "title": "Imagen frente a contenedor",
+      "level": "J",
+      "minutes": 5,
+      "tags": [
+        "imagen",
+        "contenedor",
+        "capas"
+      ],
+      "context": "Confundir imagen y contenedor es el error número uno de quien empieza.",
+      "steps": [
+        {
+          "id": "docker.m1.l3.s1",
+          "type": "theory",
+          "title": "Plantilla e instancia",
+          "body": "- Una **imagen** es una plantilla **de solo lectura** formada por capas: ficheros + metadatos (comando por defecto, variables, puertos…).\n- Un **contenedor** es una imagen en ejecución: las capas de la imagen + **una capa escribible** propia + un proceso.\n\nComo en programación: la imagen es la **clase** y el contenedor, el **objeto**. De una imagen puedes lanzar todos los contenedores que quieras.",
+          "diagram": "image-vs-container.svg"
+        },
+        {
+          "id": "docker.m1.l3.s2",
+          "type": "mcq",
+          "prompt": "Si la imagen es la clase, el contenedor es…",
+          "options": [
+            "La instancia (el objeto)",
+            "La herencia",
+            "La interfaz",
+            "El compilador"
+          ],
+          "answer": 0,
+          "explain": "Cada contenedor es una instancia independiente creada a partir de la misma plantilla."
+        },
+        {
+          "id": "docker.m1.l3.s3",
+          "type": "truefalse",
+          "prompt": "Puedes lanzar cinco contenedores a la vez desde la misma imagen.",
+          "answer": true,
+          "explain": "Comparten las capas de la imagen en disco; cada uno tiene su propia capa escribible."
+        },
+        {
+          "id": "docker.m1.l3.s4",
+          "type": "truefalse",
+          "prompt": "Si un contenedor modifica un fichero, la imagen de la que viene cambia.",
+          "answer": false,
+          "explain": "La imagen es de solo lectura. El cambio va a la capa escribible del contenedor (copy-on-write)."
+        },
+        {
+          "id": "docker.m1.l3.s5",
+          "type": "mcq",
+          "prompt": "¿Qué pasa con lo escrito en la capa escribible cuando **borras** el contenedor?",
+          "options": [
+            "Se pierde",
+            "Se guarda en la imagen",
+            "Se mueve a un volumen automáticamente",
+            "Se sube al registro"
+          ],
+          "answer": 0,
+          "explain": "La capa escribible vive y muere con el contenedor. Para datos que importan: volúmenes (módulo 5)."
+        },
+        {
+          "id": "docker.m1.l3.s6",
+          "type": "lab",
+          "title": "Dos contenedores, una imagen",
+          "mode": "guided",
+          "brief": "Lanza **dos** contenedores de nginx en segundo plano, llamados `web1` y `web2`, a partir de la imagen `nginx:1.27`. Luego comprueba que solo hay **una** imagen.",
+          "goals": [
+            {
+              "text": "`web1` corriendo con `nginx:1.27`",
+              "check": {
+                "container": {
+                  "name": "web1",
+                  "status": "running",
+                  "image": "nginx:1.27"
+                }
+              }
+            },
+            {
+              "text": "`web2` corriendo con `nginx:1.27`",
+              "check": {
+                "container": {
+                  "name": "web2",
+                  "status": "running",
+                  "image": "nginx:1.27"
+                }
+              }
+            },
+            {
+              "text": "Lista las imágenes locales",
+              "check": {
+                "ran": "^docker (images|image ls)\\b"
+              }
+            }
+          ],
+          "hints": [
+            "Para segundo plano usa `-d` y para el nombre `--name`.",
+            "`docker run -d --name web1 nginx:1.27` y lo mismo para `web2`. Después `docker images`."
+          ],
+          "solution": [
+            "docker run -d --name web1 nginx:1.27",
+            "docker run -d --name web2 nginx:1.27",
+            "docker ps",
+            "docker images"
+          ],
+          "outro": "Dos contenedores, una sola imagen descargada: las capas se comparten."
+        }
+      ]
+    },
+    {
+      "id": "docker.m1.l4",
+      "title": "Tu primer contenedor",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "run",
+        "ps",
+        "rm",
+        "hello-world"
+      ],
+      "context": "Toca teclear. Lo importante no es el mensaje, sino entender por qué el contenedor se para solo.",
+      "steps": [
+        {
+          "id": "docker.m1.l4.s1",
+          "type": "lab",
+          "title": "Hola, contenedor",
+          "mode": "guided",
+          "brief": "Ejecuta la imagen `hello-world` dándole el nombre `saludo`. Luego busca el contenedor (spoiler: ya no está corriendo) y bórralo.",
+          "goals": [
+            {
+              "text": "Ejecuta `hello-world` con el nombre `saludo`",
+              "check": {
+                "container": {
+                  "name": "saludo",
+                  "image": "hello-world"
+                }
+              }
+            },
+            {
+              "text": "Encuentra el contenedor parado",
+              "check": {
+                "ran": "^docker (ps|container ls) .*(-a|--all)\\b"
+              }
+            },
+            {
+              "text": "Bórralo",
+              "check": {
+                "container": {
+                  "name": "saludo",
+                  "status": "absent"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`docker run --name saludo hello-world`. Si no tienes la imagen, Docker la descarga solo.",
+            "`docker ps` solo muestra los que están corriendo. Añade `-a`.",
+            "Para borrar un contenedor: `docker rm saludo`."
+          ],
+          "solution": [
+            "docker run --name saludo hello-world",
+            "docker ps -a",
+            "docker rm saludo"
+          ]
+        },
+        {
+          "id": "docker.m1.l4.s2",
+          "type": "predict",
+          "prompt": "Justo después de `docker run hello-world`, ¿qué muestra esto?",
+          "command": "docker ps",
+          "options": [
+            "CONTAINER ID   IMAGE   COMMAND   CREATED   STATUS   PORTS   NAMES\n(sin filas)",
+            "a1b2c3d4e5f6   hello-world   \"/hello\"   Up 3 seconds   saludo",
+            "Error: no containers found",
+            "a1b2c3d4e5f6   hello-world   \"/hello\"   Exited (0)   saludo"
+          ],
+          "answer": 0,
+          "explain": "`hello-world` imprime su mensaje y termina. `docker ps` solo lista contenedores **en ejecución**, así que sale la cabecera vacía."
+        },
+        {
+          "id": "docker.m1.l4.s3",
+          "type": "fill",
+          "prompt": "Muestra todos los contenedores, también los parados:",
+          "template": "docker ps ___",
+          "answers": [
+            "-a",
+            "--all"
+          ],
+          "explain": "Con `-a` ves también los contenedores parados (`Exited`) y creados."
+        },
+        {
+          "id": "docker.m1.l4.s4",
+          "type": "mcq",
+          "prompt": "¿Por qué el contenedor de `hello-world` termina solo?",
+          "options": [
+            "Su proceso principal imprime el mensaje y acaba; el contenedor vive lo que vive su proceso",
+            "Docker para los contenedores tras 10 segundos",
+            "Porque no le pusiste `-d`",
+            "Porque falló la descarga"
+          ],
+          "answer": 0,
+          "explain": "Regla de oro: **un contenedor corre mientras su proceso principal (PID 1) corre**."
+        },
+        {
+          "id": "docker.m1.l4.s5",
+          "type": "order",
+          "prompt": "Ordena lo que hizo `docker run hello-world` la primera vez:",
+          "items": [
+            "Buscar la imagen en local",
+            "No encontrarla y descargarla de Docker Hub",
+            "Crear el contenedor",
+            "Ejecutar el proceso y mostrar su salida"
+          ],
+          "explain": "`Unable to find image 'hello-world:latest' locally` → pull → create → start."
+        },
+        {
+          "id": "docker.m1.l4.s6",
+          "type": "mcq",
+          "prompt": "¿Qué comando hace en un paso lo que `docker create` + `docker start` hacen en dos?",
+          "options": [
+            "docker run",
+            "docker exec",
+            "docker build",
+            "docker up"
+          ],
+          "answer": 0,
+          "explain": "`docker run` = (pull si hace falta) + create + start (+ attach si no usas `-d`)."
+        }
+      ]
+    }
+  ]
+}

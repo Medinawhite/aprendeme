@@ -1,0 +1,567 @@
+{
+  "images": [
+    {
+      "ref": "hello-world:latest",
+      "sizeMB": 0.013,
+      "kind": "oneshot",
+      "cmd": [
+        "/hello"
+      ],
+      "shell": null,
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "exitCode": 0,
+      "output": [
+        "",
+        "Hello from Docker!",
+        "This message shows that your installation appears to be working correctly.",
+        "",
+        "To generate this message, Docker took the following steps:",
+        " 1. The Docker client contacted the Docker daemon.",
+        " 2. The Docker daemon pulled the \"hello-world\" image from the Docker Hub.",
+        " 3. The Docker daemon created a new container from that image which runs the",
+        "    executable that produces the output you are currently reading.",
+        " 4. The Docker daemon streamed that output to the Docker client, which sent it",
+        "    to your terminal.",
+        ""
+      ],
+      "layers": [
+        {
+          "createdBy": "COPY hello / # buildkit",
+          "sizeMB": 0.013
+        },
+        {
+          "createdBy": "CMD [\"/hello\"]",
+          "sizeMB": 0
+        }
+      ]
+    },
+    {
+      "ref": "nginx:1.27",
+      "sizeMB": 192,
+      "kind": "server",
+      "port": 80,
+      "cmd": [
+        "nginx",
+        "-g",
+        "daemon off;"
+      ],
+      "entrypoint": [
+        "/docker-entrypoint.sh"
+      ],
+      "shell": "/bin/sh",
+      "os": "debian",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "logs": [
+        "/docker-entrypoint.sh: Configuration complete; ready for start up",
+        "2026/12/03 09:14:02 [notice] 1#1: nginx/1.27.3",
+        "2026/12/03 09:14:02 [notice] 1#1: start worker processes"
+      ],
+      "http": {
+        "/": "<!DOCTYPE html>\n<html>\n<head><title>Welcome to nginx!</title></head>\n<body>\n<h1>Welcome to nginx!</h1>\n</body>\n</html>\n"
+      },
+      "healthTools": [
+        "curl"
+      ],
+      "files": {
+        "/etc/nginx/conf.d/default.conf": "server {\n    listen       80;\n    server_name  localhost;\n\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+        "/usr/share/nginx/html/index.html": "<!DOCTYPE html>\n<html>\n<head><title>Welcome to nginx!</title></head>\n<body>\n<h1>Welcome to nginx!</h1>\n</body>\n</html>\n",
+        "/etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"12\"\nID=debian\n"
+      },
+      "process": "nginx: master process nginx -g daemon off;",
+      "cves": {
+        "critical": 2,
+        "high": 18
+      },
+      "layers": [
+        {
+          "createdBy": "# debian.sh --arch 'amd64' out/ 'bookworm'",
+          "sizeMB": 74.8
+        },
+        {
+          "createdBy": "RUN /bin/sh -c set -x && groupadd --system --gid 101 nginx && apt-get update && apt-get install …",
+          "sizeMB": 112
+        },
+        {
+          "createdBy": "COPY docker-entrypoint.sh / # buildkit",
+          "sizeMB": 0.002
+        },
+        {
+          "createdBy": "EXPOSE map[80/tcp:{}]",
+          "sizeMB": 0
+        },
+        {
+          "createdBy": "STOPSIGNAL SIGQUIT",
+          "sizeMB": 0
+        },
+        {
+          "createdBy": "CMD [\"nginx\" \"-g\" \"daemon off;\"]",
+          "sizeMB": 0
+        }
+      ]
+    },
+    {
+      "ref": "nginx:1.27-alpine",
+      "sizeMB": 48,
+      "kind": "server",
+      "inherits": "nginx:1.27",
+      "os": "alpine",
+      "cves": {
+        "critical": 0,
+        "high": 1
+      },
+      "files": {
+        "/etc/nginx/conf.d/default.conf": "server {\n    listen       80;\n    server_name  localhost;\n\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+        "/usr/share/nginx/html/index.html": "<!DOCTYPE html>\n<html>\n<head><title>Welcome to nginx!</title></head>\n<body>\n<h1>Welcome to nginx!</h1>\n</body>\n</html>\n",
+        "/etc/os-release": "NAME=\"Alpine Linux\"\nID=alpine\nVERSION_ID=3.20.3\nPRETTY_NAME=\"Alpine Linux v3.20\"\n"
+      }
+    },
+    {
+      "ref": "nginx:latest",
+      "sizeMB": 192,
+      "kind": "server",
+      "inherits": "nginx:1.27"
+    },
+    {
+      "ref": "redis:7",
+      "sizeMB": 117,
+      "kind": "server",
+      "port": 6379,
+      "cmd": [
+        "redis-server"
+      ],
+      "shell": "/bin/sh",
+      "os": "debian",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 1,
+        "high": 9
+      },
+      "logs": [
+        "1:C 03 Dec 2026 09:14:02.000 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo",
+        "1:M 03 Dec 2026 09:14:02.001 * Ready to accept connections tcp"
+      ],
+      "http": null,
+      "process": "redis-server *:6379"
+    },
+    {
+      "ref": "postgres:16",
+      "sizeMB": 432,
+      "kind": "server",
+      "port": 5432,
+      "cmd": [
+        "postgres"
+      ],
+      "shell": "/bin/bash",
+      "os": "debian",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 1,
+        "high": 14
+      },
+      "requiredEnv": {
+        "POSTGRES_PASSWORD": [
+          "Error: Database is uninitialized and superuser password is not specified.",
+          "       You must specify POSTGRES_PASSWORD to a non-empty value for the",
+          "       superuser. For example, \"-e POSTGRES_PASSWORD=password\" on \"docker run\"."
+        ]
+      },
+      "dataDir": "/var/lib/postgresql/data",
+      "psql": true,
+      "healthTools": [
+        "pg_isready"
+      ],
+      "startupDelay": 1,
+      "logs": [
+        "PostgreSQL init process complete; ready for start up.",
+        "2026-12-03 09:14:03.120 UTC [1] LOG:  database system is ready to accept connections"
+      ],
+      "process": "postgres"
+    },
+    {
+      "ref": "alpine:latest",
+      "sizeMB": 7.8,
+      "kind": "os",
+      "cmd": [
+        "/bin/sh"
+      ],
+      "shell": "/bin/sh",
+      "os": "alpine",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 0,
+        "high": 0
+      },
+      "files": {
+        "/etc/os-release": "NAME=\"Alpine Linux\"\nID=alpine\nVERSION_ID=3.20.3\nPRETTY_NAME=\"Alpine Linux v3.20\"\n"
+      }
+    },
+    {
+      "ref": "alpine:3.20",
+      "sizeMB": 7.8,
+      "kind": "os",
+      "inherits": "alpine:latest"
+    },
+    {
+      "ref": "busybox:latest",
+      "sizeMB": 4.3,
+      "kind": "os",
+      "cmd": [
+        "sh"
+      ],
+      "shell": "/bin/sh",
+      "os": "busybox",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "ref": "ubuntu:24.04",
+      "sizeMB": 78,
+      "kind": "os",
+      "cmd": [
+        "/bin/bash"
+      ],
+      "shell": "/bin/bash",
+      "os": "ubuntu",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 0,
+        "high": 3
+      }
+    },
+    {
+      "ref": "node:20",
+      "sizeMB": 1100,
+      "kind": "os",
+      "cmd": [
+        "node"
+      ],
+      "shell": "/bin/sh",
+      "os": "debian",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "user": "root",
+      "users": [
+        "root",
+        "node"
+      ],
+      "cves": {
+        "critical": 3,
+        "high": 41
+      }
+    },
+    {
+      "ref": "node:20-slim",
+      "sizeMB": 200,
+      "kind": "os",
+      "inherits": "node:20",
+      "cves": {
+        "critical": 0,
+        "high": 6
+      }
+    },
+    {
+      "ref": "node:20-alpine",
+      "sizeMB": 135,
+      "kind": "os",
+      "inherits": "node:20",
+      "os": "alpine",
+      "cves": {
+        "critical": 0,
+        "high": 2
+      }
+    },
+    {
+      "ref": "node:22-alpine",
+      "sizeMB": 150,
+      "kind": "os",
+      "inherits": "node:20-alpine"
+    },
+    {
+      "ref": "python:3.12",
+      "sizeMB": 1020,
+      "kind": "os",
+      "cmd": [
+        "python3"
+      ],
+      "shell": "/bin/sh",
+      "os": "debian",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 2,
+        "high": 37
+      }
+    },
+    {
+      "ref": "python:3.12-slim",
+      "sizeMB": 130,
+      "kind": "os",
+      "inherits": "python:3.12",
+      "cves": {
+        "critical": 0,
+        "high": 5
+      }
+    },
+    {
+      "ref": "golang:1.22",
+      "sizeMB": 814,
+      "kind": "os",
+      "cmd": [
+        "bash"
+      ],
+      "shell": "/bin/bash",
+      "os": "debian",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 2,
+        "high": 25
+      }
+    },
+    {
+      "ref": "golang:1.22-alpine",
+      "sizeMB": 250,
+      "kind": "os",
+      "inherits": "golang:1.22",
+      "os": "alpine",
+      "cves": {
+        "critical": 0,
+        "high": 1
+      }
+    },
+    {
+      "ref": "gcr.io/distroless/static-debian12:nonroot",
+      "sizeMB": 2.5,
+      "kind": "os",
+      "cmd": [],
+      "shell": null,
+      "os": "distroless",
+      "user": "nonroot",
+      "users": [
+        "nonroot"
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "cves": {
+        "critical": 0,
+        "high": 0
+      }
+    },
+    {
+      "ref": "aquasec/trivy:latest",
+      "sizeMB": 160,
+      "kind": "oneshot",
+      "cmd": [
+        "trivy"
+      ],
+      "shell": null,
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "ref": "acme/api:2.0",
+      "sizeMB": 180,
+      "kind": "server",
+      "port": 3000,
+      "cmd": [
+        "node",
+        "server.js"
+      ],
+      "shell": "/bin/sh",
+      "os": "alpine",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "user": "node",
+      "requiredEnv": {
+        "DATABASE_URL": [
+          "Error: la variable DATABASE_URL no está definida",
+          "    at Object.<anonymous> (/app/server.js:4:9)"
+        ]
+      },
+      "dependsOn": {
+        "urlFromEnv": "DATABASE_URL"
+      },
+      "http": {
+        "/": "{\"status\":\"ok\",\"version\":\"2.0\"}"
+      },
+      "logs": [
+        "Conectado a la base de datos",
+        "API escuchando en :3000"
+      ],
+      "process": "node server.js",
+      "errors": {
+        "dnsFail": "Error: getaddrinfo ENOTFOUND {host}",
+        "notReady": "Error: connect ECONNREFUSED {host}:5432"
+      }
+    },
+    {
+      "ref": "acme/worker:1.0",
+      "sizeMB": 95,
+      "kind": "server",
+      "port": null,
+      "cmd": [
+        "node",
+        "worker.js"
+      ],
+      "shell": "/bin/sh",
+      "os": "alpine",
+      "minMemoryMB": 200,
+      "logs": [
+        "Worker iniciado. Procesando cola 'pedidos'…",
+        "Cargando 180 MB de índices en memoria…"
+      ],
+      "oomLogs": [
+        "Cargando 180 MB de índices en memoria…",
+        "Killed"
+      ],
+      "process": "node worker.js"
+    },
+    {
+      "ref": "api:old",
+      "sizeMB": 1240,
+      "kind": "app",
+      "port": 3000,
+      "cmd": [
+        "/bin/sh",
+        "-c",
+        "npm start"
+      ],
+      "shell": "/bin/sh",
+      "os": "debian",
+      "base": "node:20",
+      "user": "root",
+      "cves": {
+        "critical": 3,
+        "high": 44
+      },
+      "http": {
+        "/": "{\"status\":\"ok\"}"
+      },
+      "logs": [
+        "> api-pedidos@1.0.0 start",
+        "> node server.js",
+        "API escuchando en :3000"
+      ],
+      "layers": [
+        {
+          "createdBy": "FROM node:20",
+          "sizeMB": 1100
+        },
+        {
+          "createdBy": "WORKDIR /app",
+          "sizeMB": 0
+        },
+        {
+          "createdBy": "COPY . . # buildkit",
+          "sizeMB": 96
+        },
+        {
+          "createdBy": "RUN /bin/sh -c npm install # buildkit",
+          "sizeMB": 44
+        },
+        {
+          "createdBy": "ARG NPM_TOKEN=npm_S3cr3tT0k3n",
+          "sizeMB": 0
+        },
+        {
+          "createdBy": "EXPOSE map[3000/tcp:{}]",
+          "sizeMB": 0
+        },
+        {
+          "createdBy": "CMD [\"/bin/sh\" \"-c\" \"npm start\"]",
+          "sizeMB": 0
+        }
+      ]
+    }
+  ],
+  "buildCosts": [
+    {
+      "match": "^RUN .*npm (ci|install).*--omit=dev",
+      "sizeMB": 18
+    },
+    {
+      "match": "^RUN .*npm (ci|install)",
+      "sizeMB": 44
+    },
+    {
+      "match": "^RUN .*pip install",
+      "sizeMB": 60
+    },
+    {
+      "match": "^RUN .*apt-get install",
+      "sizeMB": 120
+    },
+    {
+      "match": "^RUN .*apk add",
+      "sizeMB": 8
+    },
+    {
+      "match": "^RUN .*go (build|mod download)",
+      "sizeMB": 240
+    },
+    {
+      "match": "^COPY --from=",
+      "sizeMB": 7
+    },
+    {
+      "match": "^COPY \\. ",
+      "sizeMB": "context"
+    },
+    {
+      "match": "^(COPY|ADD) ",
+      "sizeMB": 0.01
+    },
+    {
+      "match": "^RUN ",
+      "sizeMB": 0.5
+    }
+  ],
+  "contextSizes": {
+    "node_modules": 178,
+    "default": 0.02
+  },
+  "env": {
+    "CR_PAT": "ghp_simulado_no_es_real",
+    "HOME": "/home/dev",
+    "USER": "dev"
+  },
+  "git": {
+    "shortSha": "3f9c2e1",
+    "branch": "main"
+  },
+  "user": "dev",
+  "host": "aprendeme",
+  "cwd": "~/lab",
+  "project": "lab"
+}

@@ -1,0 +1,781 @@
+{
+  "id": "docker.m4",
+  "unit": "docker",
+  "title": "Dockerfile",
+  "level": "J → J/M",
+  "summary": "Escribir Dockerfiles correctos, rápidos de construir y fáciles de mantener.",
+  "lessons": [
+    {
+      "id": "docker.m4.l1",
+      "title": "Instrucciones básicas: FROM, RUN, COPY y WORKDIR",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "dockerfile",
+        "build"
+      ],
+      "context": "El Dockerfile es lo que más vas a escribir. Las bases, bien aprendidas desde el principio.",
+      "steps": [
+        {
+          "id": "docker.m4.l1.s1",
+          "type": "theory",
+          "title": "Un Dockerfile mínimo",
+          "body": "Un Dockerfile es la receta de una imagen. Se ejecuta de arriba abajo:\n\n- `FROM` → imagen base. Siempre la primera instrucción.\n- `WORKDIR` → directorio de trabajo (lo crea si no existe).\n- `COPY` → copia ficheros del contexto de build a la imagen.\n- `RUN` → ejecuta un comando **durante el build** (instalar dependencias).\n- `EXPOSE` → documenta el puerto. `CMD` → comando por defecto **al arrancar** el contenedor.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          }
+        },
+        {
+          "id": "docker.m4.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Qué diferencia hay entre `RUN` y `CMD`?",
+          "options": [
+            "`RUN` se ejecuta al construir la imagen; `CMD` al arrancar el contenedor",
+            "Son equivalentes",
+            "`RUN` se ejecuta al arrancar; `CMD` al construir",
+            "`CMD` solo sirve para comandos de shell"
+          ],
+          "answer": 0,
+          "explain": "`RUN npm ci` instala en la imagen. `CMD [\"node\",\"server.js\"]` es lo que se ejecuta cada vez que creas un contenedor."
+        },
+        {
+          "id": "docker.m4.l1.s3",
+          "type": "mcq",
+          "prompt": "¿Cuándo usarías `ADD` en vez de `COPY`?",
+          "options": [
+            "Solo si necesitas que descomprima un tar local o descargar de una URL; si no, `COPY`",
+            "Siempre, es más moderno",
+            "Para copiar carpetas (COPY solo copia ficheros)",
+            "Para copiar desde otra etapa"
+          ],
+          "answer": 0,
+          "explain": "`COPY` es explícito y predecible. `ADD` tiene «magia» (auto-extracción de tar, URLs) que puede sorprender."
+        },
+        {
+          "id": "docker.m4.l1.s4",
+          "type": "spot-bug",
+          "prompt": "Este Dockerfile falla en `npm install` porque no encuentra `package.json`. ¿Qué línea es la culpable?",
+          "lang": "dockerfile",
+          "code": "FROM node:20-alpine\nCOPY . /app\nRUN cd /app\nRUN npm install\nCMD [\"node\", \"/app/server.js\"]",
+          "answerLine": 3,
+          "explain": "Cada `RUN` se ejecuta en una shell nueva: el `cd` no persiste a la siguiente instrucción. Usa `WORKDIR /app`."
+        },
+        {
+          "id": "docker.m4.l1.s5",
+          "type": "fill",
+          "prompt": "Primera instrucción del Dockerfile:",
+          "template": "___ node:20-alpine",
+          "answers": [
+            "FROM"
+          ],
+          "explain": "Todo Dockerfile empieza por `FROM` (solo `ARG` puede ir antes)."
+        },
+        {
+          "id": "docker.m4.l1.s6",
+          "type": "lab",
+          "title": "Tu primer Dockerfile",
+          "mode": "editor",
+          "brief": "Empaqueta esta API de Node en una imagen **`api:1.0`**, arráncala como `api` publicando el puerto **3000** y comprueba que responde.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "# Escribe aquí tu Dockerfile\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Base `node:20-alpine`",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^FROM node:20-alpine\\b",
+                  "flags": "mi"
+                }
+              }
+            },
+            {
+              "text": "Copias las dependencias **antes** que el código",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "COPY package\\*?(-lock)?\\.json[^\\n]*\\n(.*\\n)*?RUN npm (ci|install)[^\\n]*\\n(.*\\n)*?COPY \\. ",
+                  "flags": "i"
+                }
+              }
+            },
+            {
+              "text": "Imagen `api:1.0` construida",
+              "check": {
+                "image": {
+                  "ref": "api:1.0"
+                }
+              }
+            },
+            {
+              "text": "`api` corriendo con 3000 → 3000",
+              "check": {
+                "container": {
+                  "name": "api",
+                  "status": "running",
+                  "image": "api:1.0",
+                  "port": "3000:3000"
+                }
+              }
+            },
+            {
+              "text": "Responde a `curl`",
+              "check": {
+                "event": "^curl:3000:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Estructura: FROM → WORKDIR → COPY package*.json → RUN npm ci → COPY . . → EXPOSE → CMD.",
+            "Construye con `docker build -t api:1.0 .` (¡el punto final!).",
+            "`docker run -d --name api -p 3000:3000 api:1.0` y `curl localhost:3000`."
+          ],
+          "solution": [
+            "docker build -t api:1.0 .",
+            "docker run -d --name api -p 3000:3000 api:1.0",
+            "curl localhost:3000"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m4.l2",
+      "title": "Build context y .dockerignore",
+      "level": "J",
+      "minutes": 7,
+      "tags": [
+        "contexto",
+        "dockerignore",
+        "secretos"
+      ],
+      "steps": [
+        {
+          "id": "docker.m4.l2.s1",
+          "type": "theory",
+          "title": "El punto del final importa",
+          "body": "En `docker build -t api .`, el `.` es el **contexto de build**: la carpeta cuyo contenido se envía al builder. `COPY` solo puede leer ficheros **de dentro** del contexto.\n\n`.dockerignore` excluye cosas del contexto: `node_modules`, `.git`, `.env`, builds locales… Menos que enviar, builds más rápidas y **cero secretos filtrados** con `COPY . .`.",
+          "code": {
+            "lang": "text",
+            "text": "node_modules\n.git\n.env\n*.log\ndist"
+          }
+        },
+        {
+          "id": "docker.m4.l2.s2",
+          "type": "mcq",
+          "prompt": "¿Qué es el `.` en `docker build -t api .`?",
+          "options": [
+            "El contexto de build: la carpeta que se envía al builder",
+            "La ubicación del Dockerfile únicamente",
+            "El directorio donde se guarda la imagen",
+            "El directorio de trabajo dentro de la imagen"
+          ],
+          "answer": 0,
+          "explain": "Por defecto el Dockerfile se busca en la raíz del contexto, pero puedes indicarlo con `-f`."
+        },
+        {
+          "id": "docker.m4.l2.s3",
+          "type": "truefalse",
+          "prompt": "`COPY ../config.json .` funciona si el fichero existe en la carpeta padre.",
+          "answer": false,
+          "explain": "No se puede salir del contexto. Error: `failed to compute cache key: \"/config.json\": not found`."
+        },
+        {
+          "id": "docker.m4.l2.s4",
+          "type": "mcq",
+          "prompt": "¿Por qué meter `.env` y `.git` en `.dockerignore`?",
+          "options": [
+            "Para no meter secretos ni el historial en la imagen, y para no invalidar la caché",
+            "Porque Docker no sabe leerlos",
+            "Porque ocupan mucho en la imagen final siempre",
+            "Es solo una convención estética"
+          ],
+          "answer": 0,
+          "explain": "Con `COPY . .` todo lo que haya en el contexto acaba en una capa… y las capas se pueden inspeccionar."
+        },
+        {
+          "id": "docker.m4.l2.s5",
+          "type": "fill",
+          "prompt": "Fichero para excluir cosas del contexto:",
+          "template": ".___",
+          "answers": [
+            "dockerignore"
+          ],
+          "explain": "Va en la raíz del contexto y usa una sintaxis parecida a `.gitignore`."
+        },
+        {
+          "id": "docker.m4.l2.s6",
+          "type": "lab",
+          "title": "Contexto limpio",
+          "mode": "editor",
+          "brief": "El contexto pesa 180 MB porque incluye `node_modules`, y además hay un `.env` con una contraseña. Crea un **`.dockerignore`** que excluya `node_modules`, `.git` y `.env`, y construye **`api:1.1`**. Comprueba que el `.env` no ha acabado dentro de la imagen.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n",
+            ".env": "DB_PASSWORD=Sup3rS3creta!\n",
+            "node_modules/express/package.json": "{\"name\":\"express\",\"version\":\"4.21.1\"}\n",
+            ".git/HEAD": "ref: refs/heads/main\n",
+            ".dockerignore": ""
+          },
+          "editable": [
+            ".dockerignore"
+          ],
+          "openFile": ".dockerignore",
+          "goals": [
+            {
+              "text": "`.dockerignore` excluye `node_modules`",
+              "check": {
+                "file": {
+                  "path": ".dockerignore",
+                  "regex": "^/?node_modules/?$",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "…y `.env` y `.git`",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": ".dockerignore",
+                      "regex": "^/?\\.env$",
+                      "flags": "m"
+                    }
+                  },
+                  {
+                    "file": {
+                      "path": ".dockerignore",
+                      "regex": "^/?\\.git/?$",
+                      "flags": "m"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Imagen `api:1.1` construida sin el `.env` dentro",
+              "check": {
+                "image": {
+                  "ref": "api:1.1",
+                  "noFile": "/app/.env"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Una entrada por línea: `node_modules`, `.git`, `.env`.",
+            "Fíjate en `transferring context` en la salida del build: debería bajar mucho.",
+            "`docker build -t api:1.1 .`"
+          ],
+          "solution": [
+            "docker build -t api:1.1 ."
+          ],
+          "solutionFiles": {
+            ".dockerignore": "node_modules\n.git\n.env\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m4.l3",
+      "title": "Caché de capas y orden de instrucciones",
+      "level": "J",
+      "minutes": 8,
+      "tags": [
+        "cache",
+        "capas",
+        "optimizacion"
+      ],
+      "context": "Una build de 4 minutos que podría tardar 10 segundos es dinero y paciencia. Y una pregunta fija de entrevista.",
+      "steps": [
+        {
+          "id": "docker.m4.l3.s1",
+          "type": "theory",
+          "title": "Lo que cambia poco, arriba",
+          "body": "Docker reutiliza (**CACHED**) una capa si la instrucción y sus entradas no han cambiado. En cuanto una capa cambia, **todas las siguientes se reconstruyen**.\n\nPor eso se copian primero los ficheros de dependencias, se instalan, y **después** el código, que cambia en cada commit.",
+          "diagram": "layer-cache.svg"
+        },
+        {
+          "id": "docker.m4.l3.s2",
+          "type": "order",
+          "prompt": "Ordena este Dockerfile para aprovechar al máximo la caché:",
+          "items": [
+            "FROM node:20-alpine",
+            "WORKDIR /app",
+            "COPY package*.json ./",
+            "RUN npm ci",
+            "COPY . .",
+            "CMD [\"node\", \"server.js\"]"
+          ],
+          "explain": "Las dependencias cambian poco; el código, mucho. Si el código va antes de `npm ci`, cada commit reinstala todo."
+        },
+        {
+          "id": "docker.m4.l3.s3",
+          "type": "mcq",
+          "prompt": "Con el orden correcto, cambias solo `server.js` y reconstruyes. ¿Qué pasos se ejecutan de verdad?",
+          "options": [
+            "Solo `COPY . .` y los siguientes",
+            "Todos",
+            "Solo `RUN npm ci`",
+            "Ninguno: la imagen no cambia"
+          ],
+          "answer": 0,
+          "explain": "FROM, WORKDIR, COPY package*.json y RUN npm ci salen como CACHED."
+        },
+        {
+          "id": "docker.m4.l3.s4",
+          "type": "spot-bug",
+          "prompt": "Cada build tarda 4 minutos aunque solo cambies una línea de código. ¿Qué línea lo provoca?",
+          "lang": "dockerfile",
+          "code": "FROM node:20-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]",
+          "answerLine": 3,
+          "explain": "`COPY . .` antes de `npm ci`: cualquier cambio en el código invalida la caché de la instalación de dependencias."
+        },
+        {
+          "id": "docker.m4.l3.s5",
+          "type": "truefalse",
+          "prompt": "`docker build --no-cache` fuerza a reconstruir todas las capas.",
+          "answer": true,
+          "explain": "Útil cuando quieres asegurarte de coger parches nuevos de `apt`/`apk`, que la caché no detecta."
+        },
+        {
+          "id": "docker.m4.l3.s6",
+          "type": "lab",
+          "title": "Haz que la caché trabaje para ti",
+          "mode": "editor",
+          "brief": "Este Dockerfile reinstala dependencias en cada cambio. **Reordénalo**, construye `api:2.0`, cambia algo en `server.js` y **reconstruye**: `npm ci` debe salir como `CACHED`.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci --omit=dev\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile",
+            "server.js"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Dependencias antes que el código",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "COPY package\\*?(-lock)?\\.json[^\\n]*\\n(.*\\n)*?RUN npm (ci|install)[^\\n]*\\n(.*\\n)*?COPY \\. ",
+                  "flags": "i"
+                }
+              }
+            },
+            {
+              "text": "Imagen `api:2.0` construida",
+              "check": {
+                "image": {
+                  "ref": "api:2.0"
+                }
+              }
+            },
+            {
+              "text": "Tras cambiar `server.js`, `npm ci` sale de la caché",
+              "check": {
+                "event": "^cache-hit:RUN npm (ci|install)"
+              }
+            }
+          ],
+          "hints": [
+            "Mueve `COPY . .` debajo de `RUN npm ci` y añade `COPY package*.json ./` antes.",
+            "Construye una vez, edita `server.js` (por ejemplo el mensaje del log) y vuelve a construir con el mismo comando."
+          ],
+          "solution": [
+            "docker build -t api:2.0 .",
+            "docker build -t api:2.0 ."
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m4.l4",
+      "title": "CMD frente a ENTRYPOINT",
+      "level": "J/M",
+      "minutes": 8,
+      "tags": [
+        "cmd",
+        "entrypoint",
+        "exec-form"
+      ],
+      "context": "Pregunta clásica de entrevista. Y fuente de bugs de apagado que nadie entiende.",
+      "steps": [
+        {
+          "id": "docker.m4.l4.s1",
+          "type": "theory",
+          "title": "El ejecutable y sus argumentos",
+          "body": "- `ENTRYPOINT` → **el ejecutable** del contenedor.\n- `CMD` → **argumentos por defecto** (o el comando por defecto si no hay ENTRYPOINT).\n- `docker run imagen ARGS` **reemplaza** el `CMD`. Para cambiar el ENTRYPOINT: `--entrypoint`.\n\nUsa la **forma exec** (`[\"node\", \"server.js\"]`). La forma shell (`node server.js`) lanza `/bin/sh -c`, así que el PID 1 es `sh` y no reenvía las señales a tu app.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "ENTRYPOINT [\"curl\", \"-s\"]\nCMD [\"https://example.com\"]\n\n# docker run img              → curl -s https://example.com\n# docker run img https://x.io → curl -s https://x.io"
+          }
+        },
+        {
+          "id": "docker.m4.l4.s2",
+          "type": "predict",
+          "prompt": "La imagen `herramienta` tiene `ENTRYPOINT [\"curl\", \"-s\"]` y `CMD [\"https://example.com\"]`. ¿Qué hace esto?",
+          "command": "docker run herramienta https://aprendeme.dev",
+          "options": [
+            "Ejecuta: curl -s https://aprendeme.dev",
+            "Ejecuta: https://aprendeme.dev (error, no es un comando)",
+            "Ejecuta: curl -s https://example.com https://aprendeme.dev",
+            "Error: ENTRYPOINT no admite argumentos"
+          ],
+          "answer": 0,
+          "explain": "Los argumentos de `docker run` sustituyen al `CMD` y se añaden al `ENTRYPOINT`."
+        },
+        {
+          "id": "docker.m4.l4.s3",
+          "type": "mcq",
+          "prompt": "Una imagen tiene `CMD [\"npm\", \"start\"]` y ningún ENTRYPOINT. ¿Qué hace `docker run app node -v`?",
+          "options": [
+            "Ejecuta `node -v` en lugar de `npm start`",
+            "Ejecuta `npm start node -v`",
+            "Ejecuta los dos",
+            "Da error"
+          ],
+          "answer": 0,
+          "explain": "Sin ENTRYPOINT, lo que pasas tras la imagen reemplaza el comando entero."
+        },
+        {
+          "id": "docker.m4.l4.s4",
+          "type": "mcq",
+          "prompt": "¿Cuál es el problema de `CMD node server.js` (forma shell)?",
+          "options": [
+            "El PID 1 es `/bin/sh` y no reenvía SIGTERM a node: el apagado no es limpio",
+            "No funciona en Alpine",
+            "No permite variables de entorno",
+            "Ocupa una capa más"
+          ],
+          "answer": 0,
+          "explain": "Por eso `docker stop` tarda 10 s y acaba en SIGKILL. BuildKit incluso avisa: *JSONArgsRecommended*."
+        },
+        {
+          "id": "docker.m4.l4.s5",
+          "type": "fill",
+          "prompt": "Sustituye el ENTRYPOINT por una shell para investigar:",
+          "template": "docker run -it ___ sh api:1.0",
+          "answers": [
+            "--entrypoint"
+          ],
+          "explain": "Imprescindible para depurar una imagen cuyo ENTRYPOINT falla al arrancar."
+        },
+        {
+          "id": "docker.m4.l4.s6",
+          "type": "lab",
+          "title": "Una imagen-herramienta",
+          "mode": "editor",
+          "brief": "Crea una imagen **`pinger:1.0`** basada en `alpine` cuyo ejecutable sea `ping -c 3` y cuyo destino por defecto sea `localhost`. Ejecútala una vez **cambiando el destino** a `aprendeme.dev` y con `--rm`.",
+          "files": {
+            "Dockerfile": "FROM alpine:3.20\n# Completa el ENTRYPOINT y el CMD\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "ENTRYPOINT en forma exec con `ping`",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^ENTRYPOINT \\[\\s*\\\"ping\\\"",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "CMD por defecto `localhost`",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^CMD \\[\\s*\\\"localhost\\\"\\s*\\]",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "Imagen `pinger:1.0` construida",
+              "check": {
+                "image": {
+                  "ref": "pinger:1.0"
+                }
+              }
+            },
+            {
+              "text": "Ejecútala cambiando el destino",
+              "check": {
+                "ran": "^docker run .*--rm.*pinger:1\\.0 +aprendeme\\.dev"
+              }
+            }
+          ],
+          "hints": [
+            "`ENTRYPOINT [\"ping\", \"-c\", \"3\"]` y `CMD [\"localhost\"]`.",
+            "`docker build -t pinger:1.0 .`",
+            "`docker run --rm pinger:1.0 aprendeme.dev`"
+          ],
+          "solution": [
+            "docker build -t pinger:1.0 .",
+            "docker run --rm pinger:1.0",
+            "docker run --rm pinger:1.0 aprendeme.dev"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM alpine:3.20\nENTRYPOINT [\"ping\", \"-c\", \"3\"]\nCMD [\"localhost\"]\n"
+          }
+        },
+        {
+          "id": "docker.m4.l4.s7",
+          "type": "interview",
+          "prompt": "¿Qué diferencia hay entre CMD y ENTRYPOINT y cuándo usarías cada uno?",
+          "modelAnswer": "ENTRYPOINT define el ejecutable fijo del contenedor y CMD los argumentos por defecto (o el comando entero si no hay ENTRYPOINT). Los argumentos de `docker run` reemplazan el CMD; el ENTRYPOINT solo se cambia con `--entrypoint`. Uso ENTRYPOINT para imágenes que se comportan como un binario o con un script de arranque (`docker-entrypoint.sh` que acaba en `exec \"$@\"`), y CMD para el comando por defecto de una app. Siempre en forma exec, para que la app sea PID 1 y reciba las señales.",
+          "keyPoints": [
+            "ENTRYPOINT = ejecutable; CMD = argumentos/comando por defecto",
+            "Los args de `docker run` reemplazan CMD; `--entrypoint` cambia ENTRYPOINT",
+            "Patrón entrypoint script + `exec \"$@\"`",
+            "Forma exec para que la app sea PID 1 y reciba señales"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m4.l5",
+      "title": "ARG frente a ENV",
+      "level": "J/M",
+      "minutes": 7,
+      "tags": [
+        "arg",
+        "env",
+        "build-arg"
+      ],
+      "steps": [
+        {
+          "id": "docker.m4.l5.s1",
+          "type": "theory",
+          "title": "Tiempo de build frente a tiempo de ejecución",
+          "body": "- `ARG` existe **solo durante el build**. Se pasa con `--build-arg`. Un `ARG` antes de `FROM` solo sirve para el `FROM`.\n- `ENV` queda **guardada en la imagen** y está disponible en el contenedor (se puede sobrescribir con `-e`).\n\nNinguno de los dos sirve para secretos: los valores quedan visibles en `docker history` o en `docker inspect`.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "ARG NODE_VERSION=20\nFROM node:${NODE_VERSION}-alpine\nENV PORT=3000\n"
+          }
+        },
+        {
+          "id": "docker.m4.l5.s2",
+          "type": "mcq",
+          "prompt": "¿Qué variable sigue disponible cuando el contenedor ya está corriendo?",
+          "options": [
+            "ENV",
+            "ARG",
+            "Las dos",
+            "Ninguna"
+          ],
+          "answer": 0,
+          "explain": "ARG desaparece al terminar el build; ENV queda en la configuración de la imagen."
+        },
+        {
+          "id": "docker.m4.l5.s3",
+          "type": "fill",
+          "prompt": "Construye con otra versión de Node:",
+          "template": "docker build ___ NODE_VERSION=22 -t api:node22 .",
+          "answers": [
+            "--build-arg"
+          ],
+          "explain": "Sobrescribe el valor por defecto del `ARG`."
+        },
+        {
+          "id": "docker.m4.l5.s4",
+          "type": "truefalse",
+          "prompt": "`ARG` es un buen sitio para pasar un token privado porque no queda en la imagen.",
+          "answer": false,
+          "explain": "Los valores de ARG usados en un `RUN` quedan registrados en `docker history`. Para secretos: `RUN --mount=type=secret` (módulo 8)."
+        },
+        {
+          "id": "docker.m4.l5.s5",
+          "type": "truefalse",
+          "prompt": "Un `ARG` declarado antes de `FROM` no está disponible en las instrucciones posteriores al `FROM` salvo que lo vuelvas a declarar.",
+          "answer": true,
+          "explain": "Cada etapa tiene su propio ámbito. Tras el `FROM` escribe otra vez `ARG NODE_VERSION` (sin valor) para usarlo."
+        },
+        {
+          "id": "docker.m4.l5.s6",
+          "type": "lab",
+          "title": "Versión configurable",
+          "mode": "editor",
+          "brief": "Construye la API con **Node 22** sin tocar el Dockerfile, como `api:node22`. Luego arráncala como `api` escuchando en el **8080** (variable `PORT`) y publícala en el 8080 del host.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "ARG NODE_VERSION=20\nFROM node:${NODE_VERSION}-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nENV PORT=3000\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Imagen `api:node22` basada en `node:22-alpine`",
+              "check": {
+                "image": {
+                  "ref": "api:node22",
+                  "base": "node:22-alpine"
+                }
+              }
+            },
+            {
+              "text": "`api` corriendo con `PORT=8080`",
+              "check": {
+                "container": {
+                  "name": "api",
+                  "status": "running",
+                  "env": "PORT=8080"
+                }
+              }
+            },
+            {
+              "text": "Publicada en 8080 y respondiendo",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "api",
+                      "port": "8080:8080"
+                    }
+                  },
+                  {
+                    "event": "^curl:8080:ok$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`--build-arg NODE_VERSION=22`.",
+            "En `docker run`, `-e PORT=8080 -p 8080:8080`."
+          ],
+          "solution": [
+            "docker build --build-arg NODE_VERSION=22 -t api:node22 .",
+            "docker run -d --name api -e PORT=8080 -p 8080:8080 api:node22",
+            "curl localhost:8080"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m4.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: la build tarda 6 minutos y la imagen pesa 1,2 GB",
+      "level": "J/M",
+      "minutes": 12,
+      "tags": [
+        "optimizacion",
+        "cache",
+        "alpine"
+      ],
+      "context": "Optimizar una imagen es de lo primero que te piden en un equipo nuevo.",
+      "steps": [
+        {
+          "id": "docker.m4.t1.s1",
+          "type": "lab",
+          "title": "Build lenta y pesada",
+          "mode": "troubleshoot",
+          "brief": "El equipo se queja: cada build tarda una eternidad y la imagen `api` pesa más de 1 GB. Arregla el Dockerfile y el contexto, y construye **`api:fix`** por debajo de **300 MB**.",
+          "setup": {
+            "images": [
+              "api:old"
+            ]
+          },
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY . .\nRUN npm install\nEXPOSE 3000\nCMD npm start\n",
+            "node_modules/express/package.json": "{\"name\":\"express\",\"version\":\"4.21.1\"}\n",
+            ".dockerignore": ""
+          },
+          "editable": [
+            "Dockerfile",
+            ".dockerignore"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Base ligera (alpine o slim)",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^FROM node:\\d+(\\.\\d+)*-(alpine|slim)\\b",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "`node_modules` fuera del contexto",
+              "check": {
+                "file": {
+                  "path": ".dockerignore",
+                  "regex": "^/?node_modules/?$",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "Dependencias antes que el código",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "COPY package\\*?(-lock)?\\.json[^\\n]*\\n(.*\\n)*?RUN npm (ci|install)[^\\n]*\\n(.*\\n)*?COPY \\. ",
+                  "flags": "i"
+                }
+              }
+            },
+            {
+              "text": "`api:fix` pesa menos de 300 MB",
+              "check": {
+                "image": {
+                  "ref": "api:fix",
+                  "maxSizeMB": 300
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Mira el tamaño actual con `docker images` y las capas con `docker history api:old`.",
+            "Cambia `node:20` por `node:20-alpine`, añade un `.dockerignore` y reordena las capas.",
+            "`npm ci --omit=dev` además evita instalar dependencias de desarrollo."
+          ],
+          "solution": [
+            "docker images",
+            "docker history api:old",
+            "docker build -t api:fix .",
+            "docker images"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n",
+            ".dockerignore": "node_modules\n.git\n.env\n"
+          }
+        }
+      ]
+    }
+  ]
+}

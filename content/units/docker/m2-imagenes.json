@@ -1,0 +1,544 @@
+{
+  "id": "docker.m2",
+  "unit": "docker",
+  "title": "Imágenes y registros",
+  "level": "J",
+  "summary": "Cómo se nombran las imágenes, cómo se descargan y borran, qué son las capas y por qué los digests importan.",
+  "lessons": [
+    {
+      "id": "docker.m2.l1",
+      "title": "Nombres y tags",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "tags",
+        "registro",
+        "latest"
+      ],
+      "context": "Los nombres de imagen aparecen en cada pipeline. Leerlos bien evita sustos.",
+      "steps": [
+        {
+          "id": "docker.m2.l1.s1",
+          "type": "theory",
+          "title": "Anatomía de un nombre de imagen",
+          "body": "`registro/namespace/repositorio:tag`\n\n- `ghcr.io/acme/pagos:2.1.0` → registro `ghcr.io`, organización `acme`, repositorio `pagos`, tag `2.1.0`.\n- Si omites el **registro**, Docker usa `docker.io` (Docker Hub).\n- En Docker Hub, si omites el **namespace**, usa `library` (imágenes oficiales).\n- Si omites el **tag**, usa `latest`.",
+          "diagram": "image-name.svg"
+        },
+        {
+          "id": "docker.m2.l1.s2",
+          "type": "mcq",
+          "prompt": "`docker pull nginx` descarga realmente…",
+          "options": [
+            "docker.io/library/nginx:latest",
+            "nginx.org/nginx:stable",
+            "docker.io/nginx/nginx:1.0",
+            "ghcr.io/library/nginx:latest"
+          ],
+          "answer": 0,
+          "explain": "Registro por defecto `docker.io`, namespace `library` para oficiales y tag `latest`."
+        },
+        {
+          "id": "docker.m2.l1.s3",
+          "type": "order",
+          "prompt": "Ordena las partes de `ghcr.io/acme/pagos:2.1.0`: registro, organización, repositorio y tag.",
+          "items": [
+            "ghcr.io",
+            "acme",
+            "pagos",
+            "2.1.0"
+          ],
+          "explain": "Registro → namespace (usuario u organización) → repositorio → tag."
+        },
+        {
+          "id": "docker.m2.l1.s4",
+          "type": "truefalse",
+          "prompt": "`latest` siempre apunta a la versión más reciente publicada.",
+          "answer": false,
+          "explain": "`latest` es solo el tag por defecto. Apunta a lo último que alguien etiquetó como `latest`, que puede ser cualquier cosa (o nada)."
+        },
+        {
+          "id": "docker.m2.l1.s5",
+          "type": "mcq",
+          "prompt": "¿Por qué se evita `latest` en producción?",
+          "options": [
+            "No es reproducible: hoy y mañana puede ser una imagen distinta",
+            "Es más lento de descargar",
+            "Ocupa más espacio",
+            "Kubernetes no lo admite"
+          ],
+          "answer": 0,
+          "explain": "Dos nodos pueden tener `latest` distintos y un rollback es imposible si no sabes qué versión era. Usa tags inmutables (semver, SHA) o digests."
+        },
+        {
+          "id": "docker.m2.l1.s6",
+          "type": "fill",
+          "prompt": "Ponle a tu imagen local el nombre que necesita el registro:",
+          "template": "docker ___ api:1.0 ghcr.io/acme/api:1.0",
+          "answers": [
+            "tag"
+          ],
+          "explain": "`docker tag ORIGEN DESTINO` crea otro nombre que apunta a la misma imagen (mismo IMAGE ID). No copia nada."
+        },
+        {
+          "id": "docker.m2.l1.s7",
+          "type": "interview",
+          "prompt": "¿Qué problemas tiene usar `latest` en producción y qué harías en su lugar?",
+          "modelAnswer": "`latest` es un tag mutable: no garantiza qué versión se despliega, distintos nodos pueden tener distinto contenido en caché, los rollbacks son a ciegas y no hay trazabilidad con el código. Usaría tags inmutables ligados a la versión (semver) y/o al commit (SHA de git), y para máxima garantía desplegaría por digest (`imagen@sha256:…`). Además, política de no sobrescribir tags en el registro.",
+          "keyPoints": [
+            "`latest` es mutable y no reproducible",
+            "Problemas de caché/consistencia entre nodos y rollbacks",
+            "Tags inmutables: semver y/o SHA de git",
+            "Desplegar por digest para garantía total"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m2.l2",
+      "title": "pull, images y rmi",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "pull",
+        "images",
+        "rmi",
+        "prune"
+      ],
+      "steps": [
+        {
+          "id": "docker.m2.l2.s1",
+          "type": "lab",
+          "title": "Gestiona tus imágenes",
+          "mode": "guided",
+          "brief": "Descarga `nginx:1.27-alpine` y `redis:7`, revisa las imágenes locales y **elimina la imagen `hello-world`**, que ya no necesitas.",
+          "setup": {
+            "images": [
+              "hello-world:latest",
+              "nginx:1.27"
+            ],
+            "containers": [
+              {
+                "name": "saludo",
+                "image": "hello-world:latest",
+                "status": "exited",
+                "exitCode": 0
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Tienes `nginx:1.27-alpine`",
+              "check": {
+                "image": {
+                  "ref": "nginx:1.27-alpine"
+                }
+              }
+            },
+            {
+              "text": "Tienes `redis:7`",
+              "check": {
+                "image": {
+                  "ref": "redis:7"
+                }
+              }
+            },
+            {
+              "text": "`hello-world` ya no está",
+              "check": {
+                "image": {
+                  "ref": "hello-world",
+                  "exists": false
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`docker pull <imagen>:<tag>` descarga sin ejecutar.",
+            "`docker rmi` falla si un contenedor (aunque esté parado) usa la imagen. Busca con `docker ps -a`.",
+            "Borra antes el contenedor `saludo` con `docker rm saludo` y luego `docker rmi hello-world`."
+          ],
+          "solution": [
+            "docker pull nginx:1.27-alpine",
+            "docker pull redis:7",
+            "docker images",
+            "docker ps -a",
+            "docker rm saludo",
+            "docker rmi hello-world"
+          ]
+        },
+        {
+          "id": "docker.m2.l2.s2",
+          "type": "predict",
+          "prompt": "Tienes un contenedor parado creado desde `hello-world`. ¿Qué pasa?",
+          "command": "docker rmi hello-world",
+          "options": [
+            "Error response from daemon: conflict: unable to remove repository reference \"hello-world\" (must force) - container 4f1e2a9c0b7d is using its referenced image",
+            "Untagged: hello-world:latest\nDeleted: sha256:d2c94e…",
+            "Error: No such image: hello-world",
+            "hello-world removed (container also removed)"
+          ],
+          "answer": 0,
+          "explain": "Mientras exista un contenedor de esa imagen, aunque esté parado, Docker no la borra (salvo `-f`, que solo la desetiqueta)."
+        },
+        {
+          "id": "docker.m2.l2.s3",
+          "type": "mcq",
+          "prompt": "¿Diferencia entre `docker rm` y `docker rmi`?",
+          "options": [
+            "`rm` borra contenedores; `rmi` borra imágenes",
+            "Son alias",
+            "`rm` borra imágenes; `rmi` borra contenedores",
+            "`rmi` borra solo imágenes remotas"
+          ],
+          "answer": 0,
+          "explain": "`rm` → contenedores (`docker container rm`). `rmi` → imágenes (`docker image rm`)."
+        },
+        {
+          "id": "docker.m2.l2.s4",
+          "type": "mcq",
+          "prompt": "`nginx:1.27` pesa unos 190 MB y `nginx:1.27-alpine` unos 48 MB. ¿Por qué?",
+          "options": [
+            "La variante alpine usa Alpine Linux como base (musl, busybox), mucho más pequeña que Debian",
+            "La alpine viene comprimida",
+            "La alpine no incluye nginx, solo el cliente",
+            "Es la misma imagen; Docker calcula mal el tamaño"
+          ],
+          "answer": 0,
+          "explain": "Alpine es una distribución mínima (~8 MB). Menos tamaño y menos superficie de ataque, a cambio de usar musl en vez de glibc."
+        },
+        {
+          "id": "docker.m2.l2.s5",
+          "type": "fill",
+          "prompt": "Borra las imágenes colgantes que quedan tras reconstruir:",
+          "template": "docker image ___",
+          "answers": [
+            "prune"
+          ],
+          "explain": "Sin `-a` borra solo las imágenes *dangling* (`<none>:<none>`); con `-a`, todas las que no usa ningún contenedor."
+        },
+        {
+          "id": "docker.m2.l2.s6",
+          "type": "truefalse",
+          "prompt": "`docker image prune` (sin `-a`) borra las imágenes que no usa ningún contenedor en ejecución.",
+          "answer": false,
+          "explain": "Sin `-a` solo borra las **dangling** (sin tag). Con `-a` borra todas las que no usa ningún contenedor (incluidos los parados)."
+        }
+      ]
+    },
+    {
+      "id": "docker.m2.l3",
+      "title": "Capas y copy-on-write",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "capas",
+        "overlay2",
+        "history"
+      ],
+      "steps": [
+        {
+          "id": "docker.m2.l3.s1",
+          "type": "theory",
+          "title": "Una imagen es una pila de capas",
+          "body": "Cada instrucción del Dockerfile que modifica ficheros (`RUN`, `COPY`, `ADD`) crea una **capa** de solo lectura. Las capas se identifican por su contenido y **se comparten** entre imágenes.\n\nEl contenedor añade arriba una **capa escribible**. Si modifica un fichero de una capa inferior, primero se **copia** a la capa escribible y se modifica ahí: **copy-on-write**. El *storage driver* que lo hace posible en Linux es normalmente `overlay2`.",
+          "diagram": "layers-cow.svg"
+        },
+        {
+          "id": "docker.m2.l3.s2",
+          "type": "truefalse",
+          "prompt": "Dos imágenes construidas sobre `node:20-alpine` comparten en disco las capas de esa base.",
+          "answer": true,
+          "explain": "Las capas son direccionables por contenido: si son idénticas, se guardan una sola vez y se descargan una sola vez."
+        },
+        {
+          "id": "docker.m2.l3.s3",
+          "type": "mcq",
+          "prompt": "¿Qué comando muestra las capas de una imagen y la instrucción que creó cada una?",
+          "options": [
+            "docker history",
+            "docker layers",
+            "docker inspect --layers",
+            "docker image tree"
+          ],
+          "answer": 0,
+          "explain": "`docker history nginx:1.27` lista las capas, su tamaño y la instrucción (`CREATED BY`)."
+        },
+        {
+          "id": "docker.m2.l3.s4",
+          "type": "mcq",
+          "prompt": "Un `RUN` descarga un fichero de 500 MB y un `RUN` posterior lo borra. ¿Cuánto pesa ese fichero en la imagen final?",
+          "options": [
+            "Sigue pesando 500 MB: está en la capa anterior; el borrado solo lo oculta",
+            "0 MB: se borró",
+            "250 MB: se comprime",
+            "Depende del storage driver"
+          ],
+          "answer": 0,
+          "explain": "Cada capa es inmutable. Para que no pese, descarga, usa y borra **en el mismo `RUN`** (o usa multi-stage).",
+          "level": "J/M"
+        },
+        {
+          "id": "docker.m2.l3.s5",
+          "type": "mcq",
+          "prompt": "¿Qué *storage driver* usa Docker por defecto en un Linux moderno?",
+          "options": [
+            "overlay2",
+            "aufs",
+            "devicemapper",
+            "btrfs"
+          ],
+          "answer": 0,
+          "explain": "`overlay2` es el recomendado y por defecto. aufs y devicemapper están obsoletos. Lo ves en `docker info`."
+        },
+        {
+          "id": "docker.m2.l3.s6",
+          "type": "lab",
+          "title": "Mira dentro de una imagen",
+          "mode": "guided",
+          "brief": "Inspecciona las capas de `nginx:1.27`: ¿qué instrucción creó la capa más grande?",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ]
+          },
+          "goals": [
+            {
+              "text": "Muestra el historial de capas de `nginx:1.27`",
+              "check": {
+                "ran": "^docker (image )?history .*nginx:1\\.27"
+              }
+            }
+          ],
+          "hints": [
+            "`docker history <imagen>`"
+          ],
+          "solution": [
+            "docker history nginx:1.27"
+          ],
+          "outro": "La capa más grande es la del `RUN` que instala nginx. Las de `CMD`, `EXPOSE` o `ENV` pesan 0 B: solo son metadatos."
+        }
+      ]
+    },
+    {
+      "id": "docker.m2.l4",
+      "title": "Digests e inmutabilidad",
+      "level": "J/M",
+      "minutes": 6,
+      "tags": [
+        "digest",
+        "sha256",
+        "multiarch"
+      ],
+      "context": "En entrevistas Mid sale mucho: «¿cómo garantizas que producción ejecuta lo mismo que probaste?».",
+      "steps": [
+        {
+          "id": "docker.m2.l4.s1",
+          "type": "theory",
+          "title": "Tag frente a digest",
+          "body": "- Un **tag** (`nginx:1.27`) es un puntero **mutable**: el mantenedor puede moverlo a otra imagen (por ejemplo, tras un parche de seguridad).\n- Un **digest** (`nginx@sha256:4c0f…`) es el hash del contenido: **inmutable**. Si cambia un solo byte, cambia el digest.\n\nPara garantizar que despliegas exactamente lo que probaste, referencia por digest.",
+          "code": {
+            "lang": "bash",
+            "text": "docker pull nginx@sha256:4c0fdaa8b6341bfdeca5f18f7837462c80cff90527ee35ef185571e1c327beac\ndocker images --digests"
+          }
+        },
+        {
+          "id": "docker.m2.l4.s2",
+          "type": "mcq",
+          "prompt": "¿Qué garantiza que despliegas exactamente la misma imagen que probaste?",
+          "options": [
+            "Referenciarla por digest",
+            "Usar `latest`",
+            "Usar un tag semver",
+            "Hacer `docker pull` dos veces"
+          ],
+          "answer": 0,
+          "explain": "Un tag semver es una buena práctica, pero sigue siendo mutable. El digest es el contenido."
+        },
+        {
+          "id": "docker.m2.l4.s3",
+          "type": "truefalse",
+          "prompt": "Dos `docker pull nginx:1.27` hechos con un mes de diferencia devuelven siempre el mismo digest.",
+          "answer": false,
+          "explain": "Las imágenes oficiales se reconstruyen con parches de la base: el tag `1.27` puede apuntar a un digest nuevo."
+        },
+        {
+          "id": "docker.m2.l4.s4",
+          "type": "fill",
+          "prompt": "Descarga por digest:",
+          "template": "docker pull nginx___sha256:4c0fdaa8b634…",
+          "answers": [
+            "@"
+          ],
+          "explain": "La sintaxis es `repositorio@sha256:<hash>`."
+        },
+        {
+          "id": "docker.m2.l4.s5",
+          "type": "mcq",
+          "prompt": "Haces pull de `node:20` en tu Mac con chip Apple y en un servidor x86. Los digests son distintos. ¿Por qué?",
+          "options": [
+            "El tag apunta a un índice multiplataforma y cada arquitectura tiene su propia imagen",
+            "Docker Desktop modifica las imágenes",
+            "Uno de los dos pulls está corrupto",
+            "Los digests incluyen la fecha de descarga"
+          ],
+          "answer": 0,
+          "explain": "`node:20` es un *manifest list* (índice OCI) con una entrada por plataforma (`linux/amd64`, `linux/arm64`…). Cada una tiene su digest."
+        },
+        {
+          "id": "docker.m2.l4.s6",
+          "type": "lab",
+          "title": "Encuentra el digest",
+          "mode": "guided",
+          "brief": "Descarga `redis:7` y muestra las imágenes locales **con su digest**.",
+          "goals": [
+            {
+              "text": "Tienes `redis:7`",
+              "check": {
+                "image": {
+                  "ref": "redis:7"
+                }
+              }
+            },
+            {
+              "text": "Lista las imágenes mostrando el digest",
+              "check": {
+                "ran": "^docker (images|image ls) .*--digests"
+              }
+            }
+          ],
+          "hints": [
+            "`docker images` tiene una opción para añadir la columna DIGEST."
+          ],
+          "solution": [
+            "docker pull redis:7",
+            "docker images --digests"
+          ]
+        },
+        {
+          "id": "docker.m2.l4.s7",
+          "type": "interview",
+          "prompt": "¿Qué diferencia hay entre un tag y un digest y cuál usarías para desplegar en producción?",
+          "modelAnswer": "El tag es una etiqueta mutable que apunta a un manifest; el digest es el hash SHA-256 del manifest y es inmutable. En producción conviene un tag inmutable y significativo (semver o SHA de git) para humanos, y fijar el digest en el despliegue (o hacer que el pipeline lo resuelva) para garantizar que lo desplegado es exactamente lo probado. Ojo con imágenes multiarquitectura: el tag apunta a un índice.",
+          "keyPoints": [
+            "Tag mutable, digest inmutable (hash del contenido)",
+            "Digest = reproducibilidad exacta",
+            "Combinar tag legible con digest fijado en el despliegue",
+            "Imágenes multiarch: índice con un digest por plataforma"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m2.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: el disco del runner de CI está lleno",
+      "level": "J",
+      "minutes": 8,
+      "tags": [
+        "prune",
+        "limpieza"
+      ],
+      "context": "Clásico de la vida real: el runner de CI se queda sin disco a las 3 de la mañana.",
+      "steps": [
+        {
+          "id": "docker.m2.t1.s1",
+          "type": "lab",
+          "title": "Disco lleno",
+          "mode": "troubleshoot",
+          "brief": "El runner de CI se ha quedado sin disco: `no space left on device`. Hay contenedores parados de builds antiguas e imágenes `<none>` colgantes. **Libera espacio sin tocar el contenedor `web`**, que está en producción.",
+          "setup": {
+            "images": [
+              "nginx:1.27",
+              "node:20",
+              "<none>",
+              "<none>",
+              "<none>"
+            ],
+            "containers": [
+              {
+                "name": "web",
+                "image": "nginx:1.27",
+                "status": "running",
+                "ports": [
+                  "80:80"
+                ]
+              },
+              {
+                "name": "build-1841",
+                "image": "node:20",
+                "status": "exited",
+                "exitCode": 0
+              },
+              {
+                "name": "build-1842",
+                "image": "node:20",
+                "status": "exited",
+                "exitCode": 1
+              },
+              {
+                "name": "build-1843",
+                "image": "node:20",
+                "status": "exited",
+                "exitCode": 0
+              },
+              {
+                "name": "test-db",
+                "image": "node:20",
+                "status": "exited",
+                "exitCode": 137
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "No queda ningún contenedor parado",
+              "check": {
+                "count": {
+                  "of": "containers",
+                  "where": {
+                    "status": "exited"
+                  },
+                  "eq": 0
+                }
+              }
+            },
+            {
+              "text": "No quedan imágenes colgantes (`<none>`)",
+              "check": {
+                "count": {
+                  "of": "images",
+                  "where": {
+                    "dangling": true
+                  },
+                  "eq": 0
+                }
+              }
+            },
+            {
+              "text": "`web` sigue corriendo",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "status": "running"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Empieza por ver qué ocupa: `docker system df` y `docker ps -a`.",
+            "Hay comandos `prune` por tipo de objeto: `docker container prune` y `docker image prune`.",
+            "Cuidado con `docker system prune -a`: también borraría imágenes no usadas que quizá quieras."
+          ],
+          "solution": [
+            "docker system df",
+            "docker ps -a",
+            "docker container prune -f",
+            "docker image prune -f",
+            "docker ps"
+          ],
+          "outro": "En CI se suele programar `docker system prune -f --filter until=24h` para que no vuelva a pasar."
+        }
+      ]
+    }
+  ]
+}

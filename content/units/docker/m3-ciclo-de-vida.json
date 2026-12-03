@@ -1,0 +1,867 @@
+{
+  "id": "docker.m3",
+  "unit": "docker",
+  "title": "Ciclo de vida de contenedores",
+  "level": "J → J/M",
+  "summary": "Lanzar, publicar, parar, depurar y entender por qué un contenedor muere.",
+  "lessons": [
+    {
+      "id": "docker.m3.l1",
+      "title": "docker run y sus flags principales",
+      "level": "J",
+      "minutes": 7,
+      "tags": [
+        "run",
+        "flags",
+        "-d",
+        "-it",
+        "--rm",
+        "-e"
+      ],
+      "context": "Cuatro flags cubren el 80 % de tu día a día: -d, --name, -e e -it.",
+      "steps": [
+        {
+          "id": "docker.m3.l1.s1",
+          "type": "fill",
+          "prompt": "Ejecuta nginx en segundo plano:",
+          "template": "docker run ___ nginx",
+          "answers": [
+            "-d",
+            "--detach"
+          ],
+          "explain": "`-d` (detached) lanza el contenedor en segundo plano y te devuelve el prompt con su ID."
+        },
+        {
+          "id": "docker.m3.l1.s2",
+          "type": "fill",
+          "prompt": "Ponle nombre al contenedor:",
+          "template": "docker run -d ___ web nginx",
+          "answers": [
+            "--name"
+          ],
+          "explain": "Sin `--name`, Docker inventa uno (`quirky_turing`). Con nombre puedes referirte a él en `logs`, `exec`, `stop`…"
+        },
+        {
+          "id": "docker.m3.l1.s3",
+          "type": "mcq",
+          "prompt": "¿Qué hace `--rm`?",
+          "options": [
+            "Borra el contenedor automáticamente cuando termina",
+            "Borra la imagen al terminar",
+            "Reinicia el contenedor si falla",
+            "Elimina los volúmenes de la imagen"
+          ],
+          "answer": 0,
+          "explain": "Perfecto para contenedores de usar y tirar: pruebas, comandos puntuales, shells temporales."
+        },
+        {
+          "id": "docker.m3.l1.s4",
+          "type": "mcq",
+          "prompt": "¿Qué significa `-it`?",
+          "options": [
+            "Mantiene abierta la entrada estándar (`-i`) y asigna una terminal (`-t`)",
+            "Modo *interactive testing*",
+            "Ejecuta con privilegios elevados",
+            "Instala dependencias al arrancar"
+          ],
+          "answer": 0,
+          "explain": "Lo necesitas para trabajar dentro de una shell: `docker run -it alpine sh`."
+        },
+        {
+          "id": "docker.m3.l1.s5",
+          "type": "fill",
+          "prompt": "Pásale una variable de entorno:",
+          "template": "docker run -d ___ APP_ENV=prod api:1.0",
+          "answers": [
+            "-e",
+            "--env"
+          ],
+          "explain": "`-e CLAVE=valor` define variables de entorno. Para muchas, `--env-file fichero.env`."
+        },
+        {
+          "id": "docker.m3.l1.s6",
+          "type": "truefalse",
+          "prompt": "Las opciones de Docker (`-d`, `--name`…) pueden ir después del nombre de la imagen.",
+          "answer": false,
+          "explain": "Todo lo que va **después** de la imagen se pasa como comando/argumentos al contenedor. `docker run nginx -d` le pasaría `-d` a nginx."
+        },
+        {
+          "id": "docker.m3.l1.s7",
+          "type": "lab",
+          "title": "Una shell de usar y tirar",
+          "mode": "guided",
+          "brief": "Abre una shell **interactiva** en un contenedor `alpine` que **se borre solo al salir**. Dentro, mira qué sistema es (`cat /etc/os-release`) y sal con `exit`.",
+          "goals": [
+            {
+              "text": "Lanza alpine en modo interactivo con `--rm`",
+              "check": {
+                "ran": "^docker run (?=.*(-it|-ti|-i -t|-t -i)\\b)(?=.*--rm).*alpine"
+              }
+            },
+            {
+              "text": "Mira el sistema operativo desde dentro",
+              "check": {
+                "ran": "^cat /etc/os-release"
+              }
+            },
+            {
+              "text": "Al salir, el contenedor ha desaparecido",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^exit\\b"
+                  },
+                  {
+                    "count": {
+                      "of": "containers",
+                      "where": {
+                        "image": "alpine"
+                      },
+                      "eq": 0
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Necesitas `-it` para la shell y `--rm` para que se borre.",
+            "`docker run -it --rm alpine sh`"
+          ],
+          "solution": [
+            "docker run -it --rm alpine sh",
+            "cat /etc/os-release",
+            "exit",
+            "docker ps -a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m3.l2",
+      "title": "Publicar puertos",
+      "level": "J",
+      "minutes": 7,
+      "tags": [
+        "puertos",
+        "-p",
+        "redes"
+      ],
+      "context": "En la entrevista casi siempre cae: «el contenedor funciona pero no llego desde el navegador».",
+      "steps": [
+        {
+          "id": "docker.m3.l2.s1",
+          "type": "theory",
+          "title": "Host ↔ contenedor",
+          "body": "Cada contenedor tiene su propia red. nginx escucha en el puerto **80 del contenedor**, no en el de tu máquina.\n\n`-p HOST:CONTENEDOR` crea una regla que reenvía el tráfico del puerto del host al del contenedor. Sin `-p`, solo llegas al servicio desde otros contenedores de su red.",
+          "diagram": "port-mapping.svg"
+        },
+        {
+          "id": "docker.m3.l2.s2",
+          "type": "mcq",
+          "prompt": "En `-p 8080:80`, ¿cuál es el puerto del **host**?",
+          "options": [
+            "8080",
+            "80",
+            "Ambos",
+            "Ninguno: es un rango"
+          ],
+          "answer": 0,
+          "explain": "Formato `HOST:CONTENEDOR`. El tráfico a `localhost:8080` llega al 80 del contenedor."
+        },
+        {
+          "id": "docker.m3.l2.s3",
+          "type": "mcq",
+          "prompt": "nginx escucha en el puerto 80 del contenedor. ¿Qué comando lo deja accesible en `localhost:8080`?",
+          "options": [
+            "docker run -d -p 8080:80 nginx",
+            "docker run -d -p 80:8080 nginx",
+            "docker run -d --expose 8080 nginx",
+            "docker run -d --network host:8080 nginx"
+          ],
+          "answer": 0,
+          "explain": "`--expose` solo documenta/abre el puerto en la red de Docker, **no** lo publica en el host."
+        },
+        {
+          "id": "docker.m3.l2.s4",
+          "type": "mcq",
+          "prompt": "¿Qué significa `-p 127.0.0.1:8080:80`?",
+          "options": [
+            "Que el puerto solo es accesible desde la propia máquina",
+            "Que el contenedor solo puede hablar con localhost",
+            "Que se publica en todas las interfaces",
+            "Que el contenedor usa la red del host"
+          ],
+          "answer": 0,
+          "explain": "Por defecto `-p` publica en `0.0.0.0` (todas las interfaces). Fijar `127.0.0.1` evita exponer el servicio a la red."
+        },
+        {
+          "id": "docker.m3.l2.s5",
+          "type": "predict",
+          "prompt": "Ya tienes `web` publicado en el 8080 y ejecutas:",
+          "command": "docker run -d --name web2 -p 8080:80 nginx",
+          "options": [
+            "docker: Error response from daemon: ... Bind for 0.0.0.0:8080 failed: port is already allocated.",
+            "e3b0c44298fc1c149afbf4c8996fb924…",
+            "Warning: port 8080 shared with web",
+            "Docker asigna automáticamente el 8081"
+          ],
+          "answer": 0,
+          "explain": "Dos procesos no pueden escuchar en el mismo puerto del host. Elige otro puerto de host (`-p 8081:80`)."
+        },
+        {
+          "id": "docker.m3.l2.s6",
+          "type": "lab",
+          "title": "Publica nginx",
+          "mode": "guided",
+          "brief": "Levanta nginx (`nginx:1.27`) en segundo plano, llamado `web`, accesible en **`localhost:8080`**, y compruébalo con `curl`.",
+          "goals": [
+            {
+              "text": "`web` corriendo",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "status": "running",
+                  "image": "nginx:1.27"
+                }
+              }
+            },
+            {
+              "text": "Puerto 8080 del host → 80 del contenedor",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "port": "8080:80"
+                }
+              }
+            },
+            {
+              "text": "Compruébalo con `curl`",
+              "check": {
+                "event": "^curl:8080:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Necesitas `-d`, `--name` y `-p`.",
+            "`docker run -d --name web -p 8080:80 nginx:1.27` y luego `curl localhost:8080`."
+          ],
+          "solution": [
+            "docker run -d --name web -p 8080:80 nginx:1.27",
+            "curl localhost:8080"
+          ]
+        },
+        {
+          "id": "docker.m3.l2.s7",
+          "type": "interview",
+          "prompt": "Arrancas un contenedor web pero no puedes acceder desde el navegador. ¿Qué revisas?",
+          "modelAnswer": "Primero que esté corriendo (`docker ps`) y no reiniciándose. Después el mapeo de puertos (`docker ps`/`docker port`): que exista `-p` y en el orden HOST:CONTENEDOR correcto, y que el puerto del contenedor sea en el que escucha la app. Muy común: la app escucha en `127.0.0.1` dentro del contenedor y debe escuchar en `0.0.0.0`. Reviso logs, pruebo desde dentro con `docker exec … curl localhost:PUERTO`, y descarto conflictos de puerto o firewall en el host.",
+          "keyPoints": [
+            "Comprobar que el contenedor está corriendo",
+            "Revisar `-p` y el orden HOST:CONTENEDOR",
+            "La app debe escuchar en 0.0.0.0, no en 127.0.0.1",
+            "Probar desde dentro con exec/curl y mirar logs",
+            "Firewall o puerto ocupado en el host"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m3.l3",
+      "title": "Estados: ps, stop, start y rm",
+      "level": "J",
+      "minutes": 6,
+      "tags": [
+        "estados",
+        "stop",
+        "start",
+        "rm",
+        "kill"
+      ],
+      "steps": [
+        {
+          "id": "docker.m3.l3.s1",
+          "type": "theory",
+          "title": "El ciclo de vida",
+          "body": "`created` → `running` → `exited` → (`start`) → `running` … → `removed`.\n\n- `docker stop` envía **SIGTERM** y, si en 10 s el proceso no ha terminado, **SIGKILL**.\n- `docker kill` envía **SIGKILL** directamente (o la señal que indiques con `-s`).\n- `docker rm` borra un contenedor parado; con `-f`, lo mata y lo borra.\n- También existe `paused` (`docker pause`), que congela los procesos con cgroups.",
+          "diagram": "container-states.svg"
+        },
+        {
+          "id": "docker.m3.l3.s2",
+          "type": "mcq",
+          "prompt": "¿Qué hace exactamente `docker stop`?",
+          "options": [
+            "Envía SIGTERM y, pasados 10 s, SIGKILL",
+            "Envía SIGKILL inmediatamente",
+            "Congela los procesos",
+            "Borra el contenedor"
+          ],
+          "answer": 0,
+          "explain": "Da tiempo a la app para cerrar conexiones y guardar estado. El tiempo se ajusta con `-t`."
+        },
+        {
+          "id": "docker.m3.l3.s3",
+          "type": "truefalse",
+          "prompt": "`docker rm` sobre un contenedor en ejecución, sin `-f`, falla.",
+          "answer": true,
+          "explain": "`cannot remove container \"/web\": container is running: stop the container before removing or force remove`."
+        },
+        {
+          "id": "docker.m3.l3.s4",
+          "type": "order",
+          "prompt": "Ordena el ciclo de vida típico de un contenedor gestionado a mano:",
+          "items": [
+            "docker create",
+            "docker start",
+            "docker stop",
+            "docker rm"
+          ],
+          "explain": "`docker run` junta create y start. Un contenedor parado sigue existiendo (y ocupando disco) hasta `rm`."
+        },
+        {
+          "id": "docker.m3.l3.s5",
+          "type": "lab",
+          "title": "Ciclo completo",
+          "mode": "guided",
+          "brief": "El contenedor `web` está corriendo. **Páralo**, vuelve a **arrancarlo** y finalmente **bórralo**.",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ],
+            "containers": [
+              {
+                "name": "web",
+                "image": "nginx:1.27",
+                "status": "running",
+                "ports": [
+                  "8080:80"
+                ]
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Para `web`",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "status": "exited"
+                }
+              }
+            },
+            {
+              "text": "Arráncalo de nuevo",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^docker (container )?start .*web"
+                  },
+                  {
+                    "container": {
+                      "name": "web",
+                      "status": "running"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Bórralo",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "status": "absent"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`docker stop web`, `docker start web`…",
+            "Para borrar uno corriendo: páralo antes o usa `docker rm -f`."
+          ],
+          "solution": [
+            "docker stop web",
+            "docker ps -a",
+            "docker start web",
+            "docker rm -f web"
+          ]
+        },
+        {
+          "id": "docker.m3.l3.s6",
+          "type": "mcq",
+          "prompt": "Paras y vuelves a arrancar un contenedor con `stop` + `start`. ¿Qué pasa con los ficheros que escribió?",
+          "options": [
+            "Se conservan: solo `rm` elimina la capa escribible",
+            "Se pierden al parar",
+            "Se pierden al arrancar",
+            "Se guardan en la imagen"
+          ],
+          "answer": 0,
+          "explain": "Parar no borra nada. Borrar (`rm`) sí."
+        }
+      ]
+    },
+    {
+      "id": "docker.m3.l4",
+      "title": "Depurar con logs, exec e inspect",
+      "level": "J",
+      "minutes": 7,
+      "tags": [
+        "logs",
+        "exec",
+        "inspect",
+        "debug"
+      ],
+      "context": "Logs, exec e inspect son tu kit de primeros auxilios. Úsalos en ese orden.",
+      "steps": [
+        {
+          "id": "docker.m3.l4.s1",
+          "type": "mcq",
+          "prompt": "Quieres ver las últimas 50 líneas del log de `api` y seguir viendo las nuevas. ¿Qué usas?",
+          "options": [
+            "docker logs --tail 50 -f api",
+            "docker logs api | tail -50",
+            "docker inspect --logs api",
+            "docker exec api tail -f /var/log/app.log"
+          ],
+          "answer": 0,
+          "explain": "`--tail N` limita el histórico y `-f` sigue el flujo, como `tail -f`."
+        },
+        {
+          "id": "docker.m3.l4.s2",
+          "type": "truefalse",
+          "prompt": "`docker logs` muestra lo que la aplicación escribe en stdout y stderr, no lo que escribe en ficheros de log dentro del contenedor.",
+          "answer": true,
+          "explain": "Por eso las imágenes oficiales redirigen sus logs a stdout/stderr (nginx enlaza `access.log` a `/dev/stdout`)."
+        },
+        {
+          "id": "docker.m3.l4.s3",
+          "type": "fill",
+          "prompt": "Abre una shell dentro del contenedor `web`, que está corriendo:",
+          "template": "docker ___ -it web sh",
+          "answers": [
+            "exec"
+          ],
+          "explain": "`exec` ejecuta un comando **dentro** de un contenedor que ya está corriendo. No crea otro contenedor."
+        },
+        {
+          "id": "docker.m3.l4.s4",
+          "type": "fill",
+          "prompt": "Saca solo el código de salida del contenedor `api`:",
+          "template": "docker inspect -f '{{.State.___}}' api",
+          "answers": [
+            "ExitCode"
+          ],
+          "explain": "`inspect` devuelve JSON; con `-f` (plantilla Go) extraes un campo concreto: `.State.Status`, `.State.ExitCode`, `.State.OOMKilled`…"
+        },
+        {
+          "id": "docker.m3.l4.s5",
+          "type": "lab",
+          "title": "Detective de contenedores",
+          "mode": "guided",
+          "brief": "El contenedor `web` está corriendo. Investígalo: lee sus **logs**, entra con **exec** para ver su configuración (`/etc/nginx/conf.d/default.conf`) y revisa su **inspect**.",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ],
+            "containers": [
+              {
+                "name": "web",
+                "image": "nginx:1.27",
+                "status": "running",
+                "ports": [
+                  "8080:80"
+                ]
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Lee los logs de `web`",
+              "check": {
+                "ran": "^docker (container )?logs .*web"
+              }
+            },
+            {
+              "text": "Lee la configuración de nginx desde dentro",
+              "check": {
+                "ran": "cat /etc/nginx/conf\\.d/default\\.conf"
+              }
+            },
+            {
+              "text": "Inspecciona `web`",
+              "check": {
+                "ran": "^docker (container )?inspect .*web"
+              }
+            }
+          ],
+          "hints": [
+            "`docker logs web`",
+            "Puedes hacerlo en un solo comando: `docker exec web cat /etc/nginx/conf.d/default.conf`.",
+            "`docker inspect web`"
+          ],
+          "solution": [
+            "docker logs web",
+            "docker exec web cat /etc/nginx/conf.d/default.conf",
+            "docker inspect web"
+          ]
+        },
+        {
+          "id": "docker.m3.l4.s6",
+          "type": "mcq",
+          "prompt": "Un contenedor arranca y muere al instante. ¿Por qué `docker exec` no te sirve para depurarlo?",
+          "options": [
+            "`exec` solo funciona en contenedores en ejecución",
+            "`exec` necesita permisos de root",
+            "`exec` no funciona con imágenes Alpine",
+            "Sí sirve: `exec` lo arranca primero"
+          ],
+          "answer": 0,
+          "explain": "Si muere al arrancar, lee `docker logs` y lanza una copia con `--entrypoint sh` para investigar a mano.",
+          "level": "J/M"
+        }
+      ]
+    },
+    {
+      "id": "docker.m3.l5",
+      "title": "PID 1, señales y códigos de salida",
+      "level": "J/M",
+      "minutes": 8,
+      "tags": [
+        "pid1",
+        "señales",
+        "exit-codes",
+        "oom"
+      ],
+      "context": "Saber leer un exit code te ahorra horas. Y en la entrevista te hace parecer senior.",
+      "steps": [
+        {
+          "id": "docker.m3.l5.s1",
+          "type": "theory",
+          "title": "El contenedor vive lo que vive su PID 1",
+          "body": "El proceso principal del contenedor es el **PID 1**. Cuando termina, el contenedor pasa a `exited` con su **código de salida**.\n\n| Código | Significado habitual |\n|---|---|\n| 0 | Terminó bien |\n| 1 | Error de la aplicación |\n| 125 | Falló el propio `docker run` |\n| 126 | El comando no es ejecutable |\n| 127 | Comando no encontrado |\n| 137 | 128 + 9 → **SIGKILL** (a menudo **OOM**: sin memoria) |\n| 143 | 128 + 15 → **SIGTERM** |\n\nOjo: el PID 1 no tiene manejadores de señales por defecto. Si tu app no gestiona SIGTERM, `docker stop` esperará 10 s y la matará.",
+          "level": "J/M"
+        },
+        {
+          "id": "docker.m3.l5.s2",
+          "type": "mcq",
+          "prompt": "Un contenedor aparece como `Exited (137)`. ¿Qué es lo más probable?",
+          "options": [
+            "Lo mató SIGKILL: muchas veces por quedarse sin memoria (OOM)",
+            "Terminó correctamente",
+            "No encontró el comando",
+            "Falló el pull de la imagen"
+          ],
+          "answer": 0,
+          "explain": "137 = 128 + 9. Confírmalo con `docker inspect -f '{{.State.OOMKilled}}'`."
+        },
+        {
+          "id": "docker.m3.l5.s3",
+          "type": "mcq",
+          "prompt": "¿Y `Exited (127)`?",
+          "options": [
+            "Comando no encontrado (error en CMD/ENTRYPOINT o falta el binario)",
+            "Falta de memoria",
+            "Terminó por SIGTERM",
+            "Error de permisos de red"
+          ],
+          "answer": 0,
+          "explain": "Típico: `CMD [\"npm\",\"start\"]` en una imagen sin npm, o un typo en el comando."
+        },
+        {
+          "id": "docker.m3.l5.s4",
+          "type": "mcq",
+          "prompt": "`docker stop api` tarda siempre 10 segundos exactos. ¿Por qué?",
+          "options": [
+            "La app (PID 1) no gestiona SIGTERM y Docker acaba enviando SIGKILL",
+            "Es el tiempo normal de apagado de Docker",
+            "El daemon está sobrecargado",
+            "La imagen es muy grande"
+          ],
+          "answer": 0,
+          "explain": "Soluciones: gestionar SIGTERM en la app, usar la forma *exec* en CMD para que la app sea PID 1, o añadir un init (`docker run --init`, tini)."
+        },
+        {
+          "id": "docker.m3.l5.s5",
+          "type": "truefalse",
+          "prompt": "`docker run alpine` sin comando ni `-it` se queda corriendo en segundo plano.",
+          "answer": false,
+          "explain": "El comando por defecto de alpine es `sh`; sin terminal ni stdin, `sh` termina enseguida y el contenedor sale con código 0."
+        },
+        {
+          "id": "docker.m3.l5.s6",
+          "type": "lab",
+          "title": "El worker que muere",
+          "mode": "troubleshoot",
+          "brief": "El contenedor `worker` (imagen `acme/worker:1.0`) se ha parado. Averigua **por qué** con `inspect` y vuelve a lanzarlo, con el **mismo nombre**, de forma que se quede corriendo.",
+          "setup": {
+            "images": [
+              "acme/worker:1.0"
+            ],
+            "containers": [
+              {
+                "name": "worker",
+                "image": "acme/worker:1.0",
+                "status": "exited",
+                "exitCode": 137,
+                "memory": "64m",
+                "oomKilled": true
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Investiga el estado con `inspect`",
+              "check": {
+                "ran": "^docker (container )?inspect .*worker"
+              }
+            },
+            {
+              "text": "`worker` corriendo de nuevo",
+              "check": {
+                "container": {
+                  "name": "worker",
+                  "status": "running",
+                  "image": "acme/worker:1.0"
+                }
+              }
+            },
+            {
+              "text": "Le has dado memoria suficiente",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "worker",
+                      "status": "running"
+                    }
+                  },
+                  {
+                    "ran": "(-m|--memory)[ =]?\\d+"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Mira `docker ps -a`: ¿qué código de salida tiene?",
+            "`docker inspect worker` → busca `OOMKilled` y `Memory` en `HostConfig`.",
+            "Se lanzó con `-m 64m` y necesita unos 200 MB. Bórralo y vuelve a crearlo con `-m 256m`."
+          ],
+          "solution": [
+            "docker ps -a",
+            "docker inspect worker",
+            "docker logs worker",
+            "docker rm worker",
+            "docker run -d --name worker -m 256m acme/worker:1.0"
+          ]
+        },
+        {
+          "id": "docker.m3.l5.s7",
+          "type": "interview",
+          "prompt": "¿Qué significa un exit code 137 y cómo lo investigarías?",
+          "modelAnswer": "137 es 128 + 9: el proceso recibió SIGKILL. Las causas típicas son que el kernel lo mató por superar el límite de memoria (OOM) o un `docker kill`/stop que agotó el tiempo. Lo compruebo con `docker inspect` (`State.OOMKilled`, `HostConfig.Memory`), reviso `docker stats` y los logs, y si es OOM subo el límite o corrijo el consumo de la app (fugas, heap de la JVM/Node sin ajustar al límite del contenedor).",
+          "keyPoints": [
+            "137 = 128 + 9 (SIGKILL)",
+            "Causa típica: OOM por límite de memoria",
+            "Verificar con inspect (OOMKilled) y stats",
+            "Solución: ajustar límite o consumo (heap ajustado al contenedor)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m3.l6",
+      "title": "Políticas de reinicio",
+      "level": "J/M",
+      "minutes": 6,
+      "tags": [
+        "restart",
+        "unless-stopped",
+        "on-failure"
+      ],
+      "steps": [
+        {
+          "id": "docker.m3.l6.s1",
+          "type": "mcq",
+          "prompt": "¿Qué hace `--restart unless-stopped`?",
+          "options": [
+            "Reinicia siempre, también al reiniciar el daemon, salvo que lo hayas parado tú a mano",
+            "Reinicia solo si sale con error",
+            "No reinicia nunca",
+            "Reinicia cada hora"
+          ],
+          "answer": 0,
+          "explain": "`no` (por defecto), `on-failure[:N]` (solo si el código ≠ 0), `always` y `unless-stopped`."
+        },
+        {
+          "id": "docker.m3.l6.s2",
+          "type": "mcq",
+          "prompt": "Paras a mano un contenedor con `--restart always` y luego reinicias el daemon. ¿Qué pasa?",
+          "options": [
+            "Vuelve a arrancar",
+            "Se queda parado",
+            "Se borra",
+            "Docker pregunta qué hacer"
+          ],
+          "answer": 0,
+          "explain": "Esa es justo la diferencia con `unless-stopped`, que respetaría que lo paraste tú."
+        },
+        {
+          "id": "docker.m3.l6.s3",
+          "type": "fill",
+          "prompt": "Que se reinicie siempre, salvo que lo pares tú:",
+          "template": "docker run -d --restart ___ nginx",
+          "answers": [
+            "unless-stopped"
+          ],
+          "explain": "Es la opción más habitual para servicios en un host sin orquestador."
+        },
+        {
+          "id": "docker.m3.l6.s4",
+          "type": "truefalse",
+          "prompt": "`--restart on-failure:3` reintenta como máximo 3 veces cuando el contenedor sale con código distinto de 0.",
+          "answer": true,
+          "explain": "Útil para tareas que pueden fallar de forma transitoria, sin entrar en un bucle infinito."
+        },
+        {
+          "id": "docker.m3.l6.s5",
+          "type": "truefalse",
+          "prompt": "Una política de reinicio arregla un contenedor que falla por una variable de entorno que falta.",
+          "answer": false,
+          "explain": "Solo lo relanza; fallará una y otra vez (bucle de reinicios). Hay que arreglar la causa."
+        },
+        {
+          "id": "docker.m3.l6.s6",
+          "type": "lab",
+          "title": "Hazlo resistente",
+          "mode": "guided",
+          "brief": "El contenedor `web` se creó sin política de reinicio. Cámbiasela a `unless-stopped` **sin recrearlo**.",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ],
+            "containers": [
+              {
+                "name": "web",
+                "image": "nginx:1.27",
+                "status": "running",
+                "ports": [
+                  "8080:80"
+                ]
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "`web` tiene la política `unless-stopped`",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "restart": "unless-stopped",
+                  "status": "running"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Hay un comando para cambiar la configuración de un contenedor existente.",
+            "`docker update --restart unless-stopped web`"
+          ],
+          "solution": [
+            "docker update --restart unless-stopped web",
+            "docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' web"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m3.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: el contenedor se reinicia en bucle",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "restart",
+        "logs",
+        "env"
+      ],
+      "context": "El «CrashLoop» es la pregunta de troubleshooting más repetida en entrevistas.",
+      "steps": [
+        {
+          "id": "docker.m3.t1.s1",
+          "type": "lab",
+          "title": "Bucle de reinicios",
+          "mode": "troubleshoot",
+          "brief": "La API (`api`, imagen `acme/api:2.0`) está en bucle: `Restarting (1)`. Diagnostica la causa y déjala **corriendo** en el puerto 3000. La base de datos de pruebas está en `postgres://db.interno:5432/pedidos`.",
+          "setup": {
+            "images": [
+              "acme/api:2.0"
+            ],
+            "hosts": [
+              "db.interno"
+            ],
+            "containers": [
+              {
+                "name": "api",
+                "image": "acme/api:2.0",
+                "status": "restarting",
+                "exitCode": 1,
+                "ports": [
+                  "3000:3000"
+                ],
+                "restart": "always"
+              }
+            ]
+          },
+          "goals": [
+            {
+              "text": "Encuentra la causa en los logs",
+              "check": {
+                "ran": "^docker (container )?logs .*api"
+              }
+            },
+            {
+              "text": "`api` corriendo con la variable que le faltaba",
+              "check": {
+                "container": {
+                  "name": "api",
+                  "status": "running",
+                  "env": "DATABASE_URL"
+                }
+              }
+            },
+            {
+              "text": "Accesible en el puerto 3000",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "api",
+                      "port": "3000:3000"
+                    }
+                  },
+                  {
+                    "event": "^curl:3000:ok$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`docker ps` te dice que se reinicia. ¿Qué dice `docker logs api`?",
+            "Le falta `DATABASE_URL`. Las variables no se pueden añadir a un contenedor existente: hay que recrearlo.",
+            "`docker rm -f api` y vuelve a lanzarlo con `-e DATABASE_URL=...`, `-p 3000:3000` y, si quieres, `--restart unless-stopped`."
+          ],
+          "solution": [
+            "docker ps",
+            "docker logs api",
+            "docker rm -f api",
+            "docker run -d --name api -p 3000:3000 -e DATABASE_URL=postgres://db.interno:5432/pedidos --restart unless-stopped acme/api:2.0",
+            "curl localhost:3000"
+          ]
+        }
+      ]
+    }
+  ]
+}

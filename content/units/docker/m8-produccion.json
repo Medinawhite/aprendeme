@@ -1,0 +1,829 @@
+{
+  "id": "docker.m8",
+  "unit": "docker",
+  "title": "Imágenes de producción",
+  "level": "M",
+  "summary": "Imágenes pequeñas, seguras y observables: multi-stage, bases mínimas, no root, secretos, escaneo, healthchecks y límites.",
+  "lessons": [
+    {
+      "id": "docker.m8.l1",
+      "title": "Multi-stage builds",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "multi-stage",
+        "tamaño",
+        "go"
+      ],
+      "context": "La técnica que más reduce tamaño y superficie de ataque. Imprescindible a nivel Mid.",
+      "steps": [
+        {
+          "id": "docker.m8.l1.s1",
+          "type": "theory",
+          "title": "Compila en una etapa, ejecuta en otra",
+          "body": "Un Dockerfile puede tener varias etapas (`FROM … AS nombre`). La imagen final es **solo la última etapa**.\n\nPatrón: una etapa `build` con el compilador y las herramientas, y una etapa final mínima a la que copias **solo el artefacto** con `COPY --from=build`. Resultado: imágenes de MB en vez de GB y sin herramientas de compilación que un atacante pueda aprovechar.",
+          "diagram": "multi-stage.svg",
+          "level": "M"
+        },
+        {
+          "id": "docker.m8.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Por qué una imagen multi-stage es más pequeña?",
+          "options": [
+            "La imagen final solo contiene la última etapa; el compilador y las dependencias de build se quedan en la etapa anterior",
+            "Docker comprime más las imágenes multi-stage",
+            "Porque cada etapa se descarga por separado",
+            "Porque elimina las capas vacías"
+          ],
+          "answer": 0,
+          "explain": "Las etapas intermedias se usan durante el build y luego se descartan."
+        },
+        {
+          "id": "docker.m8.l1.s3",
+          "type": "fill",
+          "prompt": "Copia el binario desde la etapa `build`:",
+          "template": "COPY ___=build /out/app /app",
+          "answers": [
+            "--from"
+          ],
+          "explain": "`--from` acepta el nombre de una etapa, su índice o incluso una imagen externa (`--from=nginx:1.27`)."
+        },
+        {
+          "id": "docker.m8.l1.s4",
+          "type": "spot-bug",
+          "prompt": "La build falla con `invalid from flag value builder`. ¿Qué línea es?",
+          "lang": "dockerfile",
+          "code": "FROM golang:1.22 AS build\nWORKDIR /src\nCOPY . .\nRUN go build -o /out/app .\nFROM alpine:3.20\nCOPY --from=builder /out/app /app\nCMD [\"/app\"]",
+          "answerLine": 6,
+          "explain": "La etapa se llama `build`, no `builder`. El nombre debe coincidir con el `AS`."
+        },
+        {
+          "id": "docker.m8.l1.s5",
+          "type": "truefalse",
+          "prompt": "Con `docker build --target build` puedes construir solo hasta una etapa intermedia.",
+          "answer": true,
+          "explain": "Útil para tener una imagen de tests o de desarrollo en el mismo Dockerfile."
+        },
+        {
+          "id": "docker.m8.l1.s6",
+          "type": "lab",
+          "title": "De 800 MB a menos de 30",
+          "mode": "editor",
+          "brief": "La imagen de este servicio Go pesa unos 850 MB porque lleva todo el compilador. Conviértela en **multi-stage** y construye **`saludos:2.0`** por debajo de **30 MB**. Arráncala como `saludos` en el 8080 y compruébala.",
+          "files": {
+            "go.mod": "module github.com/acme/saludos\n\ngo 1.22\n",
+            "main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n)\n\nfunc main() {\n\thttp.HandleFunc(\"/\", func(w http.ResponseWriter, r *http.Request) {\n\t\tfmt.Fprintln(w, `{\"status\":\"ok\"}`)\n\t})\n\thttp.ListenAndServe(\":8080\", nil)\n}\n",
+            "Dockerfile": "FROM golang:1.22\nWORKDIR /src\nCOPY . .\nRUN go build -o /app/saludos .\nEXPOSE 8080\nCMD [\"/app/saludos\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Dos etapas, con una llamada `build`",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^FROM \\S+ AS build\\b[\\s\\S]*^FROM ",
+                  "flags": "mi"
+                }
+              }
+            },
+            {
+              "text": "Copias el binario con `COPY --from`",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^COPY --from=build ",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "`saludos:2.0` pesa menos de 30 MB",
+              "check": {
+                "image": {
+                  "ref": "saludos:2.0",
+                  "maxSizeMB": 30
+                }
+              }
+            },
+            {
+              "text": "Funciona",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "saludos",
+                      "status": "running",
+                      "port": "8080:8080"
+                    }
+                  },
+                  {
+                    "event": "^curl:8080:ok$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Primera etapa: `FROM golang:1.22 AS build` + compilación con `CGO_ENABLED=0`.",
+            "Segunda etapa: `FROM gcr.io/distroless/static-debian12:nonroot` (o `alpine:3.20`) + `COPY --from=build`.",
+            "`docker build -t saludos:2.0 .` y `docker run -d --name saludos -p 8080:8080 saludos:2.0`."
+          ],
+          "solution": [
+            "docker build -t saludos:2.0 .",
+            "docker images",
+            "docker run -d --name saludos -p 8080:8080 saludos:2.0",
+            "curl localhost:8080"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM golang:1.22 AS build\nWORKDIR /src\nCOPY go.mod ./\nRUN go mod download\nCOPY . .\nRUN CGO_ENABLED=0 go build -o /out/saludos .\n\nFROM gcr.io/distroless/static-debian12:nonroot\nCOPY --from=build /out/saludos /saludos\nEXPOSE 8080\nUSER nonroot\nENTRYPOINT [\"/saludos\"]\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m8.l2",
+      "title": "Imágenes base: slim, alpine y distroless",
+      "level": "M",
+      "minutes": 8,
+      "tags": [
+        "alpine",
+        "slim",
+        "distroless",
+        "scratch"
+      ],
+      "steps": [
+        {
+          "id": "docker.m8.l2.s1",
+          "type": "theory",
+          "title": "Elegir la base",
+          "body": "| Base | Tamaño | Ojo con… |\n|---|---|---|\n| `debian`/`ubuntu` (`node:20`, `python:3.12`) | Grande | Muchas herramientas y CVEs |\n| `-slim` | Mediana | Debian recortada; glibc, compatible con casi todo |\n| `-alpine` | Pequeña | **musl** en vez de glibc: algunos binarios y *wheels* de Python fallan o compilan lento |\n| `distroless` | Mínima | **Sin shell ni gestor de paquetes**: más segura, más difícil de depurar |\n| `scratch` | Vacía | Solo para binarios estáticos (Go con `CGO_ENABLED=0`) |"
+        },
+        {
+          "id": "docker.m8.l2.s2",
+          "type": "mcq",
+          "prompt": "Tienes una app Python con dependencias que compilan extensiones en C. ¿Qué base suele dar menos problemas?",
+          "options": [
+            "python:3.12-slim",
+            "python:3.12-alpine",
+            "scratch",
+            "gcr.io/distroless/static"
+          ],
+          "answer": 0,
+          "explain": "En Alpine (musl) muchos *wheels* precompilados no sirven y pip compila desde cero: lento y frágil. `slim` es el equilibrio habitual."
+        },
+        {
+          "id": "docker.m8.l2.s3",
+          "type": "predict",
+          "prompt": "`api` está corriendo con una imagen distroless. ¿Qué ves?",
+          "command": "docker exec -it api sh",
+          "options": [
+            "OCI runtime exec failed: exec: \"sh\": executable file not found in $PATH",
+            "/ #",
+            "sh: permission denied",
+            "Error: container api is not running"
+          ],
+          "answer": 0,
+          "explain": "Distroless no trae shell. Para depurar: la variante `:debug` o un contenedor efímero que comparta el espacio de procesos (`docker debug`, `kubectl debug`)."
+        },
+        {
+          "id": "docker.m8.l2.s4",
+          "type": "truefalse",
+          "prompt": "`scratch` es una imagen completamente vacía.",
+          "answer": true,
+          "explain": "Ni shell, ni libc, ni certificados CA: tienes que copiar todo lo que necesite el binario."
+        },
+        {
+          "id": "docker.m8.l2.s5",
+          "type": "mcq",
+          "prompt": "¿Por qué distroless es más seguro?",
+          "options": [
+            "Menos paquetes = menos vulnerabilidades, y sin shell un atacante tiene muy poco con qué trabajar",
+            "Porque cifra el sistema de ficheros",
+            "Porque ejecuta en una VM",
+            "Porque Google la firma"
+          ],
+          "answer": 0,
+          "explain": "Reduce la superficie de ataque al mínimo imprescindible."
+        },
+        {
+          "id": "docker.m8.l2.s6",
+          "type": "lab",
+          "title": "Compara bases",
+          "mode": "guided",
+          "brief": "Descarga `python:3.12` y `python:3.12-slim` y compara sus tamaños.",
+          "goals": [
+            {
+              "text": "Tienes las dos imágenes",
+              "check": {
+                "all": [
+                  {
+                    "image": {
+                      "ref": "python:3.12"
+                    }
+                  },
+                  {
+                    "image": {
+                      "ref": "python:3.12-slim"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Compara tamaños",
+              "check": {
+                "ran": "^docker (images|image ls)\\b"
+              }
+            }
+          ],
+          "hints": [
+            "`docker pull` de cada una y `docker images`."
+          ],
+          "solution": [
+            "docker pull python:3.12",
+            "docker pull python:3.12-slim",
+            "docker images"
+          ],
+          "outro": "Unos 1 GB frente a 130 MB para el mismo Python."
+        }
+      ]
+    },
+    {
+      "id": "docker.m8.l3",
+      "title": "Usuario no root y mínimo privilegio",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "seguridad",
+        "user",
+        "root"
+      ],
+      "context": "La seguridad de contenedores separa a un Junior de un Mid.",
+      "steps": [
+        {
+          "id": "docker.m8.l3.s1",
+          "type": "theory",
+          "title": "Root dentro, problemas fuera",
+          "body": "Por defecto el proceso del contenedor corre como **root (UID 0)**. Si un atacante escapa del contenedor por una vulnerabilidad, es root en el host (salvo *user namespaces*).\n\nBuenas prácticas: `USER` no root en el Dockerfile (las imágenes de Node ya traen el usuario `node`), `--read-only` cuando se pueda, `--cap-drop ALL` y no usar `--privileged`."
+        },
+        {
+          "id": "docker.m8.l3.s2",
+          "type": "mcq",
+          "prompt": "¿Por qué ejecutar como usuario no root?",
+          "options": [
+            "Limita el daño si alguien compromete el proceso o escapa del contenedor",
+            "Porque root es más lento",
+            "Porque Docker no permite root en producción",
+            "Para poder usar puertos por debajo de 1024"
+          ],
+          "answer": 0,
+          "explain": "Mínimo privilegio. Además, plataformas como OpenShift lo exigen."
+        },
+        {
+          "id": "docker.m8.l3.s3",
+          "type": "fill",
+          "prompt": "Cambia al usuario `node`:",
+          "template": "___ node",
+          "answers": [
+            "USER"
+          ],
+          "explain": "A partir de esa línea, `RUN`, `CMD` y `ENTRYPOINT` se ejecutan como ese usuario."
+        },
+        {
+          "id": "docker.m8.l3.s4",
+          "type": "spot-bug",
+          "prompt": "La build falla con `Permission denied` al instalar paquetes. ¿Qué línea está mal colocada?",
+          "lang": "dockerfile",
+          "code": "FROM node:20-alpine\nUSER node\nRUN apk add --no-cache curl\nWORKDIR /app\nCOPY --chown=node:node . .\nCMD [\"node\", \"server.js\"]",
+          "answerLine": 2,
+          "explain": "Instala lo que necesites como root y cambia de usuario **al final**, justo antes del CMD."
+        },
+        {
+          "id": "docker.m8.l3.s5",
+          "type": "truefalse",
+          "prompt": "Un proceso no root no puede escuchar en el puerto 80 dentro del contenedor (sin capacidades extra).",
+          "answer": true,
+          "explain": "Los puertos < 1024 requieren `CAP_NET_BIND_SERVICE`. Por eso las imágenes *unprivileged* de nginx escuchan en el 8080."
+        },
+        {
+          "id": "docker.m8.l3.s6",
+          "type": "lab",
+          "title": "Baja los privilegios",
+          "mode": "editor",
+          "brief": "Haz que la API corra con el usuario **`node`**. Construye `api:secure`, arráncala como `api` y comprueba desde dentro con `whoami` quién eres.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "El Dockerfile cambia a un usuario no root",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^USER (?!root\\b|0\\b)\\S+",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "`api:secure` corre como `node`",
+              "check": {
+                "image": {
+                  "ref": "api:secure",
+                  "user": "node"
+                }
+              }
+            },
+            {
+              "text": "Dentro, `whoami` dice `node`",
+              "check": {
+                "event": "^whoami:api:node$"
+              }
+            }
+          ],
+          "hints": [
+            "Añade `USER node` justo antes del `CMD`.",
+            "`docker build -t api:secure .`, `docker run -d --name api api:secure`, `docker exec api whoami`."
+          ],
+          "solution": [
+            "docker build -t api:secure .",
+            "docker run -d --name api api:secure",
+            "docker exec api whoami"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nUSER node\nCMD [\"node\", \"server.js\"]\n"
+          }
+        },
+        {
+          "id": "docker.m8.l3.s7",
+          "type": "interview",
+          "prompt": "¿Qué medidas aplicarías para que una imagen y un contenedor sean más seguros?",
+          "modelAnswer": "Base mínima (slim/distroless) y fijada por versión o digest; multi-stage para no llevar herramientas de build; usuario no root; sin secretos en la imagen (BuildKit secrets); escaneo de vulnerabilidades en CI (Trivy) que falle con CRITICAL; en ejecución `--read-only`, `--cap-drop ALL`, nunca `--privileged`, límites de CPU y memoria, y no montar el socket de Docker. Y reconstruir periódicamente para coger parches.",
+          "keyPoints": [
+            "Base mínima y fijada",
+            "Multi-stage",
+            "Usuario no root",
+            "Sin secretos en la imagen",
+            "Escaneo de CVEs en CI",
+            "Runtime: read-only, cap-drop, sin privileged, límites"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m8.l4",
+      "title": "Secretos en el build (BuildKit)",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "secretos",
+        "buildkit",
+        "seguridad"
+      ],
+      "steps": [
+        {
+          "id": "docker.m8.l4.s1",
+          "type": "theory",
+          "title": "Ni ARG, ni ENV, ni COPY",
+          "body": "Lo que pasa por `ARG`, `ENV` o `COPY` queda en las capas o en el historial de la imagen. Borrarlo después **no** lo elimina.\n\nBuildKit monta secretos **solo durante un `RUN`**, sin dejarlos en ninguna capa:\n\n`RUN --mount=type=secret,id=npmrc,target=/app/.npmrc npm ci` y `docker build --secret id=npmrc,src=.npmrc …`.\n\nLos secretos de **runtime** (contraseñas de BD…) se inyectan al ejecutar: variables desde el orquestador, Docker/Kubernetes secrets o un gestor de secretos."
+        },
+        {
+          "id": "docker.m8.l4.s2",
+          "type": "mcq",
+          "prompt": "¿Cuál es la forma correcta de usar un token privado durante el build?",
+          "options": [
+            "`RUN --mount=type=secret` y `docker build --secret`",
+            "`ARG NPM_TOKEN` y `--build-arg`",
+            "`ENV NPM_TOKEN=…`",
+            "Copiar `.npmrc` y borrarlo en el siguiente RUN"
+          ],
+          "answer": 0,
+          "explain": "Es la única de las cuatro que no deja rastro en la imagen."
+        },
+        {
+          "id": "docker.m8.l4.s3",
+          "type": "truefalse",
+          "prompt": "Si copias `.npmrc` con `COPY` y lo borras en un `RUN` posterior, el token desaparece de la imagen.",
+          "answer": false,
+          "explain": "Sigue en la capa del `COPY`. Cualquiera con la imagen puede extraerlo."
+        },
+        {
+          "id": "docker.m8.l4.s4",
+          "type": "spot-bug",
+          "prompt": "¿Qué línea filtra el token en la imagen?",
+          "lang": "dockerfile",
+          "code": "FROM node:20-alpine\nARG NPM_TOKEN\nWORKDIR /app\nCOPY package*.json ./\nRUN echo \"//npm.acme.dev/:_authToken=${NPM_TOKEN}\" > .npmrc && npm ci --omit=dev && rm .npmrc\nCOPY . .\nCMD [\"node\", \"server.js\"]",
+          "answerLine": 2,
+          "explain": "`ARG NPM_TOKEN` (usado en el `RUN`) aparece en `docker history`. Además la línea 5 lo vuelca a la capa de ese `RUN`."
+        },
+        {
+          "id": "docker.m8.l4.s5",
+          "type": "lab",
+          "title": "Saca el token de la imagen",
+          "mode": "editor",
+          "brief": "Este Dockerfile filtra el token de npm. Cámbialo para usar un **secreto de BuildKit** con id `npmrc` y construye `api:3.0` pasando `--secret id=npmrc,src=.npmrc`.",
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20-alpine\nARG NPM_TOKEN\nWORKDIR /app\nCOPY package*.json ./\nRUN echo \"//npm.acme.dev/:_authToken=${NPM_TOKEN}\" > .npmrc && npm ci --omit=dev && rm .npmrc\nCOPY . .\nCMD [\"node\", \"server.js\"]\n",
+            ".npmrc": "//npm.acme.dev/:_authToken=npm_S3cr3tT0k3n\n",
+            ".dockerignore": ".npmrc\nnode_modules\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Ya no hay `ARG NPM_TOKEN`",
+              "check": {
+                "not": {
+                  "file": {
+                    "path": "Dockerfile",
+                    "regex": "ARG\\s+NPM_TOKEN"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`npm ci` usa un secret mount",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "RUN --mount=type=secret,id=npmrc"
+                }
+              }
+            },
+            {
+              "text": "Construido pasando el secreto",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^docker (buildx )?build .*--secret id=npmrc,src=\\.npmrc"
+                  },
+                  {
+                    "image": {
+                      "ref": "api:3.0"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Elimina el `ARG` y el `echo … > .npmrc`.",
+            "`RUN --mount=type=secret,id=npmrc,target=/app/.npmrc npm ci --omit=dev`",
+            "`docker build --secret id=npmrc,src=.npmrc -t api:3.0 .`"
+          ],
+          "solution": [
+            "docker build --secret id=npmrc,src=.npmrc -t api:3.0 .",
+            "docker history api:3.0"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN --mount=type=secret,id=npmrc,target=/app/.npmrc npm ci --omit=dev\nCOPY . .\nCMD [\"node\", \"server.js\"]\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m8.l5",
+      "title": "Escaneo de vulnerabilidades (Trivy)",
+      "level": "M",
+      "minutes": 8,
+      "tags": [
+        "trivy",
+        "cve",
+        "seguridad",
+        "ci"
+      ],
+      "steps": [
+        {
+          "id": "docker.m8.l5.s1",
+          "type": "theory",
+          "title": "Encuentra los CVE antes que otros",
+          "body": "Un escáner (Trivy, Grype, Docker Scout) compara los paquetes de la imagen (SO y dependencias de la app) con bases de datos de vulnerabilidades (CVE).\n\nEn CI se usa como **puerta**: si hay `CRITICAL`/`HIGH`, el pipeline falla.\n\n`trivy image --severity HIGH,CRITICAL --exit-code 1 api:1.0`\n\nMenos paquetes = menos CVEs: bases mínimas y reconstrucción periódica para coger parches."
+        },
+        {
+          "id": "docker.m8.l5.s2",
+          "type": "mcq",
+          "prompt": "¿Qué consigue `--exit-code 1` en Trivy?",
+          "options": [
+            "Que el comando falle si encuentra vulnerabilidades, rompiendo el pipeline",
+            "Que muestre solo un resultado",
+            "Que ignore los CVE sin parche",
+            "Que actualice la base de datos"
+          ],
+          "answer": 0,
+          "explain": "Sin él, Trivy informa pero devuelve 0 y el pipeline sigue."
+        },
+        {
+          "id": "docker.m8.l5.s3",
+          "type": "fill",
+          "prompt": "Haz que el escaneo rompa el pipeline:",
+          "template": "trivy image --severity HIGH,CRITICAL --exit-code ___ api:1.0",
+          "answers": [
+            "1"
+          ],
+          "explain": "Código de salida distinto de 0 = el paso de CI falla."
+        },
+        {
+          "id": "docker.m8.l5.s4",
+          "type": "mcq",
+          "prompt": "Trivy reporta 40 CVE en paquetes del SO de tu imagen basada en `node:20`. ¿Qué es lo más eficaz?",
+          "options": [
+            "Cambiar a una base mínima (alpine/slim/distroless) y reconstruir con la última versión",
+            "Ignorarlos: son del SO, no de tu app",
+            "Hacer `apt-get upgrade` en el contenedor en producción",
+            "Desactivar el escaneo"
+          ],
+          "answer": 0,
+          "explain": "La mayoría desaparecen al quitar paquetes que no usas. Nunca se parchea un contenedor en caliente: se reconstruye la imagen."
+        },
+        {
+          "id": "docker.m8.l5.s5",
+          "type": "lab",
+          "title": "Puerta de seguridad",
+          "mode": "editor",
+          "brief": "Escanea `api:old` (basada en `node:20`) buscando `CRITICAL`. Después cambia la base del Dockerfile a **alpine**, construye **`api:new`** y vuelve a escanear: debe quedar a **0 CRITICAL**.",
+          "setup": {
+            "images": [
+              "api:old"
+            ]
+          },
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Escanea `api:old`",
+              "check": {
+                "ran": "^trivy image .*api:old"
+              }
+            },
+            {
+              "text": "Construye `api:new` con base alpine",
+              "check": {
+                "image": {
+                  "ref": "api:new",
+                  "base": "node:20-alpine"
+                }
+              }
+            },
+            {
+              "text": "`api:new` sin vulnerabilidades CRITICAL",
+              "check": {
+                "event": "^trivy:api:new:critical=0$"
+              }
+            }
+          ],
+          "hints": [
+            "`trivy image --severity CRITICAL api:old`",
+            "`FROM node:20-alpine` y `docker build -t api:new .`",
+            "`trivy image --severity CRITICAL api:new`"
+          ],
+          "solution": [
+            "trivy image --severity CRITICAL api:old",
+            "docker build -t api:new .",
+            "trivy image --severity CRITICAL api:new"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "docker.m8.l6",
+      "title": "HEALTHCHECK y límites de recursos",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "healthcheck",
+        "limites",
+        "memoria",
+        "cpu"
+      ],
+      "steps": [
+        {
+          "id": "docker.m8.l6.s1",
+          "type": "theory",
+          "title": "¿Vivo? ¿Sano? ¿Cuánto come?",
+          "body": "- `HEALTHCHECK` (en el Dockerfile) o `--health-cmd` (en `run`) define cómo saber si la app **funciona**, no solo si el proceso existe. Estados: `starting`, `healthy`, `unhealthy`.\n- Docker solo **marca** el estado; quien actúa (reiniciar, sacar del balanceador) es el orquestador o tu tooling.\n- Sin límites, un contenedor puede comerse toda la máquina. `--memory 256m` (si lo supera: OOM, exit 137) y `--cpus 0.5`.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "HEALTHCHECK --interval=10s --timeout=3s --retries=3 \\\n  CMD wget -qO- http://localhost:3000/ || exit 1"
+          }
+        },
+        {
+          "id": "docker.m8.l6.s2",
+          "type": "mcq",
+          "prompt": "¿Qué hace Docker (sin Swarm ni Kubernetes) cuando un contenedor pasa a `unhealthy`?",
+          "options": [
+            "Solo marca el estado; no lo reinicia",
+            "Lo reinicia automáticamente",
+            "Lo borra",
+            "Lo saca de la red"
+          ],
+          "answer": 0,
+          "explain": "En Kubernetes se usan liveness/readiness probes, que sí actúan."
+        },
+        {
+          "id": "docker.m8.l6.s3",
+          "type": "fill",
+          "prompt": "Limita la CPU a medio núcleo:",
+          "template": "docker run -d --memory 256m ___ 0.5 api:1.0",
+          "answers": [
+            "--cpus"
+          ],
+          "explain": "Medio núcleo como máximo. `docker stats` muestra el consumo en vivo."
+        },
+        {
+          "id": "docker.m8.l6.s4",
+          "type": "truefalse",
+          "prompt": "Un contenedor que supera su `--memory` es terminado por el kernel (OOM) y sale con código 137.",
+          "answer": true,
+          "explain": "Y `docker inspect` mostrará `\"OOMKilled\": true`."
+        },
+        {
+          "id": "docker.m8.l6.s5",
+          "type": "lab",
+          "title": "Sano y con límites",
+          "mode": "guided",
+          "brief": "Lanza `nginx:1.27` como `web` en el 8080 con un **healthcheck** (`curl -f http://localhost/ || exit 1`), **256 MB** de memoria y **medio núcleo** de CPU. Espera a que esté `healthy` y mira su consumo.",
+          "setup": {
+            "images": [
+              "nginx:1.27"
+            ]
+          },
+          "goals": [
+            {
+              "text": "`web` con límites de memoria y CPU",
+              "check": {
+                "all": [
+                  {
+                    "container": {
+                      "name": "web",
+                      "status": "running",
+                      "memory": "256m"
+                    }
+                  },
+                  {
+                    "ran": "--cpus[ =]0?\\.5\\b"
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`web` healthy",
+              "check": {
+                "container": {
+                  "name": "web",
+                  "health": "healthy"
+                }
+              }
+            },
+            {
+              "text": "Mira el consumo en vivo",
+              "check": {
+                "ran": "^docker (container )?stats\\b"
+              }
+            }
+          ],
+          "hints": [
+            "`--health-cmd \"curl -f http://localhost/ || exit 1\"`",
+            "`--memory 256m --cpus 0.5`",
+            "El estado se ve en `docker ps`. Consumo: `docker stats --no-stream`."
+          ],
+          "solution": [
+            "docker run -d --name web -p 8080:80 --health-cmd \"curl -f http://localhost/ || exit 1\" --memory 256m --cpus 0.5 nginx:1.27",
+            "docker ps",
+            "docker stats --no-stream"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker.m8.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: auditoría de seguridad suspendida",
+      "level": "M",
+      "minutes": 15,
+      "tags": [
+        "seguridad",
+        "multi-stage",
+        "user",
+        "trivy"
+      ],
+      "context": "Una auditoría de seguridad bloqueando tu release es un rito de paso. Mejor practicarlo aquí.",
+      "steps": [
+        {
+          "id": "docker.m8.t1.s1",
+          "type": "lab",
+          "title": "Auditoría",
+          "mode": "troubleshoot",
+          "brief": "Seguridad ha bloqueado el despliegue de `api`: la imagen corre como root, pesa más de 1 GB, lleva un token en una capa y Trivy reporta CRITICAL. Deja el Dockerfile en condiciones y construye **`api:secure`** que pase la auditoría.",
+          "setup": {
+            "images": [
+              "api:old"
+            ]
+          },
+          "files": {
+            "package.json": "{\n  \"name\": \"api-pedidos\",\n  \"version\": \"1.0.0\",\n  \"main\": \"server.js\",\n  \"scripts\": { \"start\": \"node server.js\" },\n  \"dependencies\": { \"express\": \"^4.21.0\" }\n}\n",
+            "package-lock.json": "{\n  \"name\": \"api-pedidos\",\n  \"lockfileVersion\": 3,\n  \"packages\": { \"node_modules/express\": { \"version\": \"4.21.1\" } }\n}\n",
+            "server.js": "const express = require('express');\nconst app = express();\nconst port = process.env.PORT || 3000;\n\napp.get('/', (req, res) => res.json({ status: 'ok' }));\n\napp.listen(port, '0.0.0.0', () => console.log(`API escuchando en :${port}`));\n",
+            "Dockerfile": "FROM node:20\nARG NPM_TOKEN\nWORKDIR /app\nCOPY package*.json ./\nRUN echo \"//npm.acme.dev/:_authToken=${NPM_TOKEN}\" > .npmrc && npm ci --omit=dev && rm .npmrc\nCOPY . .\nCMD [\"node\", \"server.js\"]\n",
+            ".npmrc": "//npm.acme.dev/:_authToken=npm_S3cr3tT0k3n\n",
+            ".dockerignore": ".npmrc\nnode_modules\n"
+          },
+          "editable": [
+            "Dockerfile"
+          ],
+          "openFile": "Dockerfile",
+          "goals": [
+            {
+              "text": "Sin token en ARG/ENV",
+              "check": {
+                "not": {
+                  "file": {
+                    "path": "Dockerfile",
+                    "regex": "^(ARG|ENV)\\s+NPM_TOKEN",
+                    "flags": "m"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Base mínima",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^FROM node:\\d+(\\.\\d+)*-(alpine|slim)\\b",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "Usuario no root",
+              "check": {
+                "file": {
+                  "path": "Dockerfile",
+                  "regex": "^USER (?!root\\b|0\\b)\\S+",
+                  "flags": "m"
+                }
+              }
+            },
+            {
+              "text": "`api:secure`: no root, < 300 MB y sin CRITICAL",
+              "check": {
+                "all": [
+                  {
+                    "image": {
+                      "ref": "api:secure",
+                      "user": "node",
+                      "maxSizeMB": 300
+                    }
+                  },
+                  {
+                    "event": "^trivy:api:secure:critical=0$"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Empieza con `trivy image api:old` y `docker history api:old`.",
+            "Base `node:20-alpine`, secret mount para el token y `USER node` antes del CMD.",
+            "`docker build --secret id=npmrc,src=.npmrc -t api:secure .` y `trivy image --severity CRITICAL api:secure`."
+          ],
+          "solution": [
+            "trivy image api:old",
+            "docker build --secret id=npmrc,src=.npmrc -t api:secure .",
+            "trivy image --severity CRITICAL api:secure"
+          ],
+          "solutionFiles": {
+            "Dockerfile": "FROM node:20-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN --mount=type=secret,id=npmrc,target=/app/.npmrc npm ci --omit=dev\nCOPY . .\nUSER node\nCMD [\"node\", \"server.js\"]\n"
+          }
+        }
+      ]
+    }
+  ]
+}

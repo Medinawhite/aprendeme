@@ -1,0 +1,142 @@
+{
+  "unit": "docker",
+  "achievements": [
+    {
+      "id": "docker.first-container",
+      "title": "Primer contenedor",
+      "description": "Ejecuta tu primer contenedor.",
+      "icon": "cube",
+      "rule": {
+        "type": "lesson-completed",
+        "lesson": "docker.m1.l4"
+      }
+    },
+    {
+      "id": "docker.port-hunter",
+      "title": "Cazador de puertos",
+      "description": "Completa sin pistas los labs de puertos.",
+      "icon": "magnifier",
+      "rule": {
+        "type": "labs-without-hints",
+        "lessons": [
+          "docker.m3.l2",
+          "docker.m6.l3"
+        ]
+      }
+    },
+    {
+      "id": "docker.troubleshooter",
+      "title": "Troubleshooter",
+      "description": "Resuelve 3 labs de troubleshooting de Docker.",
+      "icon": "wrench",
+      "rule": {
+        "type": "troubleshooting-count",
+        "unit": "docker",
+        "count": 3
+      }
+    },
+    {
+      "id": "docker.on-call",
+      "title": "De guardia",
+      "description": "Resuelve los 8 labs de troubleshooting de Docker.",
+      "icon": "siren",
+      "rule": {
+        "type": "troubleshooting-count",
+        "unit": "docker",
+        "count": 8
+      }
+    },
+    {
+      "id": "docker.dockerfile-artisan",
+      "title": "Artesano del Dockerfile",
+      "description": "Completa el módulo Dockerfile.",
+      "icon": "file-code",
+      "rule": {
+        "type": "module-completed",
+        "module": "docker.m4"
+      }
+    },
+    {
+      "id": "docker.data-keeper",
+      "title": "Guardián de los datos",
+      "description": "Completa el módulo de datos y volúmenes.",
+      "icon": "database",
+      "rule": {
+        "type": "module-completed",
+        "module": "docker.m5"
+      }
+    },
+    {
+      "id": "docker.networker",
+      "title": "Bien conectado",
+      "description": "Completa el módulo de redes.",
+      "icon": "network",
+      "rule": {
+        "type": "module-completed",
+        "module": "docker.m6"
+      }
+    },
+    {
+      "id": "docker.conductor",
+      "title": "Director de orquesta",
+      "description": "Completa el módulo de Docker Compose.",
+      "icon": "layers",
+      "rule": {
+        "type": "module-completed",
+        "module": "docker.m7"
+      }
+    },
+    {
+      "id": "docker.hardened",
+      "title": "Imagen blindada",
+      "description": "Completa el módulo de imágenes de producción.",
+      "icon": "shield",
+      "rule": {
+        "type": "module-completed",
+        "module": "docker.m8"
+      }
+    },
+    {
+      "id": "docker.shipper",
+      "title": "Listo para el pipeline",
+      "description": "Completa el módulo de Docker en CI/CD.",
+      "icon": "rocket",
+      "rule": {
+        "type": "module-completed",
+        "module": "docker.m9"
+      }
+    },
+    {
+      "id": "docker.junior-ready",
+      "title": "Junior preparado",
+      "description": "Saca un 70 % o más en la entrevista Junior de Docker.",
+      "icon": "badge",
+      "rule": {
+        "type": "interview-score",
+        "interview": "docker.interview.junior",
+        "min": 70
+      }
+    },
+    {
+      "id": "docker.mid-ready",
+      "title": "Mid preparado",
+      "description": "Saca un 70 % o más en la entrevista Mid de Docker.",
+      "icon": "badge-star",
+      "rule": {
+        "type": "interview-score",
+        "interview": "docker.interview.mid",
+        "min": 70
+      }
+    },
+    {
+      "id": "docker.captain",
+      "title": "Capitán de contenedores",
+      "description": "Completa toda la unidad de Docker.",
+      "icon": "anchor",
+      "rule": {
+        "type": "unit-completed",
+        "unit": "docker"
+      }
+    }
+  ]
+}
