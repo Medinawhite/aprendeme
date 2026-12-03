@@ -7,6 +7,14 @@ import { validateContent } from './validate';
 const raw = loadRawContent();
 const clone = (r: RawContent): RawContent => structuredClone(r);
 const errors = (r: RawContent) => validateContent(r).filter((i) => i.severity === 'error');
+/** Paso de una lección por su id (las posiciones cambian al añadir teoría). */
+const stepById = (r: RawContent, id: string): Record<string, unknown> => {
+  const modules = Object.entries(r.json).filter(([k]) => /^units\/docker\/m\d+-/.test(k));
+  const steps = modules.flatMap(([, m]) => (m as { lessons: { steps: Record<string, unknown>[] }[] }).lessons.flatMap((l) => l.steps));
+  const step = steps.find((s) => s.id === id);
+  if (!step) throw new Error(`no existe el paso ${id}`);
+  return step;
+};
 
 describe('contenido real', () => {
   it('valida sin errores ni avisos', () => {
@@ -38,7 +46,7 @@ describe('errores claros en contenido roto', () => {
 
   it('answer fuera de rango, anclado al id del paso', () => {
     const r = clone(raw);
-    (r.json[m3] as Mod).lessons[0]!.steps[2]!.answer = 9;
+    stepById(r, 'docker.m3.l1.s3').answer = 9;
     expect(errors(r)).toEqual([
       expect.objectContaining({ file: `content/${m3}`, where: 'docker.m3.l1.s3', message: expect.stringContaining('fuera de rango') }),
     ]);
@@ -46,7 +54,7 @@ describe('errores claros en contenido roto', () => {
 
   it('clave mal escrita (objetos estrictos)', () => {
     const r = clone(raw);
-    const step = (r.json[m3] as Mod).lessons[0]!.steps[2]!;
+    const step = stepById(r, 'docker.m3.l1.s3');
     step.explian = step.explain;
     delete step.explain;
     const msgs = errors(r).map((e) => `${e.where}: ${e.message}`);
@@ -55,9 +63,8 @@ describe('errores claros en contenido roto', () => {
 
   it('diagrama inexistente, check desconocido y relatedLessons rota', () => {
     const r = clone(raw);
-    const mod = r.json[m3] as Mod;
-    mod.lessons[1]!.steps[0]!.diagram = 'no-existe.svg';
-    const lab = mod.lessons[1]!.steps[5] as { goals: { check: unknown }[] };
+    stepById(r, 'docker.m3.l2.s1').diagram = 'no-existe.svg';
+    const lab = stepById(r, 'docker.m3.l2.s6') as { goals: { check: unknown }[] };
     lab.goals[0]!.check = { contenedor: { name: 'web' } };
     const iv = r.json['units/docker/interview-junior.json'] as { steps: { relatedLessons: string[] }[] };
     iv.steps[0]!.relatedLessons = ['docker.m99.l1'];
@@ -77,7 +84,7 @@ describe('errores claros en contenido roto', () => {
 
   it('regex inválida en un check', () => {
     const r = clone(raw);
-    const lab = (r.json[m3] as Mod).lessons[0]!.steps[6] as { goals: { check: unknown }[] };
+    const lab = stepById(r, 'docker.m3.l1.s7') as { goals: { check: unknown }[] };
     lab.goals[0]!.check = { ran: '([' };
     expect(errors(r).map((e) => e.message).join()).toContain('regex inválida');
   });
@@ -86,7 +93,7 @@ describe('errores claros en contenido roto', () => {
 describe('sin errores en cascada', () => {
   it('un error de forma en un módulo no rompe las referencias de entrevistas y logros', () => {
     const r = clone(raw);
-    const step = (r.json['units/docker/m3-ciclo-de-vida.json'] as { lessons: { steps: Record<string, unknown>[] }[] }).lessons[0]!.steps[2]!;
+    const step = stepById(r, 'docker.m3.l1.s3');
     step.explian = step.explain;
     delete step.explain;
     expect(errors(r).every((e) => e.file === 'content/units/docker/m3-ciclo-de-vida.json')).toBe(true);
@@ -96,10 +103,9 @@ describe('sin errores en cascada', () => {
 describe('todos los errores de una vez', () => {
   it('un error de forma no oculta los errores de los demás pasos ni genera avisos falsos', () => {
     const r = clone(raw);
-    const mod = r.json['units/docker/m3-ciclo-de-vida.json'] as { lessons: { steps: Record<string, unknown>[] }[] };
-    mod.lessons[0]!.steps[0]!.explian = 'x';
-    mod.lessons[0]!.steps[2]!.answer = 9;
-    mod.lessons[1]!.steps[0]!.diagram = 'puertos.svg';
+    stepById(r, 'docker.m3.l1.s1').explian = 'x';
+    stepById(r, 'docker.m3.l1.s3').answer = 9;
+    stepById(r, 'docker.m3.l2.s1').diagram = 'puertos.svg';
     const issues = validateContent(r);
     expect(issues.map((i) => `${i.severity} ${i.where}: ${i.message}`)).toEqual([
       'error docker.m3.l1.s1: Llave desconocida: "explian"',
@@ -114,9 +120,9 @@ describe('preguntas abiertas solo en entrevistas', () => {
   it('un paso interview dentro de una lección es un error claro', () => {
     const r = clone(raw);
     const mod = r.json['units/docker/m3-ciclo-de-vida.json'] as { lessons: { steps: Record<string, unknown>[] }[] };
-    mod.lessons[1]!.steps.push({ id: 'docker.m3.l2.s7', type: 'interview', prompt: 'p', modelAnswer: 'm', keyPoints: ['a', 'b'] });
+    mod.lessons[1]!.steps.push({ id: 'docker.m3.l2.s99', type: 'interview', prompt: 'p', modelAnswer: 'm', keyPoints: ['a', 'b'] });
     const msgs = errors(r).map((e) => `${e.where}: ${e.message}`);
-    expect(msgs).toContain('docker.m3.l2.s7: las lecciones no admiten pasos `interview`: las preguntas abiertas van en las entrevistas Junior/Mid');
+    expect(msgs).toContain('docker.m3.l2.s99: las lecciones no admiten pasos `interview`: las preguntas abiertas van en las entrevistas Junior/Mid');
   });
 
   it('las entrevistas Junior y Mid siguen teniendo sus preguntas abiertas', () => {

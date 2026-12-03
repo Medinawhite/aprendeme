@@ -22,7 +22,11 @@
           "id": "docker.m9.l1.s1",
           "type": "theory",
           "title": "Cada imagen, trazable a su commit",
-          "body": "En CI cada build genera una imagen. Para saber **qué código** hay dentro y poder volver atrás:\n\n- Tag con el **SHA corto del commit**: `ghcr.io/acme/api:sha-3f9c2e1`. Único e inmutable.\n- En las releases, además, **semver**: `1.4.2`, y opcionalmente `1.4` y `1` como alias móviles.\n- Nunca reutilices un tag para un contenido distinto, y configura el registro para impedirlo si puedes."
+          "body": "En CI cada build genera una imagen. Para saber **qué código** hay dentro y poder volver atrás:\n\n- Tag con el **SHA corto del commit**: `ghcr.io/acme/api:sha-3f9c2e1`. Único e inmutable.\n- En las releases, además, **semver**: `1.4.2`, y opcionalmente `1.4` y `1` como alias móviles.\n- Nunca reutilices un tag para un contenido distinto, y configura el registro para impedirlo si puedes.\n\n`git rev-parse --short HEAD` devuelve el SHA corto del commit actual, y `$(…)` mete la salida de un comando dentro de otro:",
+          "code": {
+            "lang": "bash",
+            "text": "docker tag web:local registry.example.com/equipo/web:sha-$(git rev-parse --short HEAD)\ndocker tag web:local registry.example.com/equipo/web:2.3.0"
+          }
         },
         {
           "id": "docker.m9.l1.s2",
@@ -140,8 +144,12 @@
           "id": "docker.m9.l2.s1",
           "type": "theory",
           "title": "Del portátil al registro",
-          "body": "Flujo típico: **build** → **tag** con el nombre del registro → **login** con un token → **push**. Después el clúster hace **pull**.\n\nNunca pases el token con `-p` (queda en el historial de la shell y en `ps`): usa `--password-stdin`. En GitHub Actions, el `GITHUB_TOKEN` del workflow sirve para GHCR si el job tiene `packages: write`.",
-          "diagram": "push-flow.svg"
+          "body": "Flujo típico: **build** → **tag** con el nombre del registro → **login** con un token → **push**. Después el clúster hace **pull**.\n\nNunca pases el token con `-p` (queda en el historial de la shell y en `ps`): usa `--password-stdin`. En GitHub Actions, el `GITHUB_TOKEN` del workflow sirve para GHCR si el job tiene `packages: write`.\n\nSin sesión iniciada, `docker push` falla con `unauthorized`. Y el nombre de la imagen tiene que incluir el registro: es lo que le dice a `push` adónde subirla.",
+          "diagram": "push-flow.svg",
+          "code": {
+            "lang": "bash",
+            "text": "echo $TOKEN | docker login registry.example.com -u yo --password-stdin\ndocker push registry.example.com/equipo/web:2.3.0"
+          }
         },
         {
           "id": "docker.m9.l2.s2",
@@ -294,6 +302,16 @@
           "prompt": "`--load` puede cargar una imagen multiplataforma completa en el almacén clásico de Docker.",
           "answer": false,
           "explain": "El almacén clásico guarda una sola plataforma por tag. Por eso se usa `--push` (o el *containerd image store*)."
+        },
+        {
+          "id": "docker.m9.l3.s7",
+          "type": "theory",
+          "title": "Builders y comprobaciones",
+          "body": "- El builder por defecto de Docker no siempre sabe construir varias plataformas. `docker buildx create --name multi --use` crea un builder nuevo que sí sabe, y `--use` lo deja activo.\n- `docker buildx imagetools inspect <imagen>` muestra el **índice publicado** en el registro: qué plataformas tiene y el digest de cada una.\n- Para una imagen **local**, `docker image inspect -f '{{.Architecture}}' <imagen>` dice para qué CPU se construyó (`amd64`, `arm64`…).",
+          "code": {
+            "lang": "bash",
+            "text": "docker buildx create --name varias --use\ndocker buildx imagetools inspect registry.example.com/equipo/web:2.3.0\ndocker image inspect -f '{{.Architecture}}' web:local"
+          }
         },
         {
           "id": "docker.m9.l3.s5",
