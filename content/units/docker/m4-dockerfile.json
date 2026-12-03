@@ -40,6 +40,16 @@
           "explain": "`RUN npm ci` instala en la imagen. `CMD [\"node\",\"server.js\"]` es lo que se ejecuta cada vez que creas un contenedor."
         },
         {
+          "id": "docker.m4.l1.s7",
+          "type": "theory",
+          "title": "Dos trampas: ADD y cd",
+          "body": "- `ADD` hace lo mismo que `COPY` y algo más: si copias un `.tar` local lo **descomprime**, y admite **URLs**. Esa «magia» sorprende, así que usa `COPY` salvo que necesites justo eso.\n- Cada `RUN` se ejecuta en una **shell nueva**: un `RUN cd /app` no afecta a la siguiente instrucción. Para cambiar de directorio usa `WORKDIR`, que sí se mantiene.\n- La primera instrucción es siempre `FROM` (solo un `ARG` puede ir antes; lo verás en la lección 5).",
+          "code": {
+            "lang": "dockerfile",
+            "text": "WORKDIR /srv          # bien: las siguientes instrucciones trabajan en /srv\nRUN cd /tmp           # no sirve: solo dura este RUN\nCOPY app.tar.gz .     # copia el fichero tal cual"
+          }
+        },
+        {
           "id": "docker.m4.l1.s3",
           "type": "mcq",
           "prompt": "¿Cuándo usarías `ADD` en vez de `COPY`?",
@@ -70,6 +80,16 @@
             "FROM"
           ],
           "explain": "Todo Dockerfile empieza por `FROM` (solo `ARG` puede ir antes)."
+        },
+        {
+          "id": "docker.m4.l1.s8",
+          "type": "theory",
+          "title": "Construir y arrancar",
+          "body": "Con el Dockerfile en la carpeta del proyecto:\n\n- `docker build -t nombre:tag .` construye la imagen. `-t` le pone nombre y el `.` final es la carpeta que se le pasa al build (la siguiente lección lo explica).\n- Después la arrancas como cualquier otra: `docker run -d --name … -p … nombre:tag`.\n\nFíjate en el orden del ejemplo: primero `package*.json` y `npm ci`, y **después** el resto del código. El porqué (la caché) llega en la lección 3; de momento, copia ese orden.",
+          "code": {
+            "lang": "bash",
+            "text": "docker build -t web:0.1 .\ndocker run -d --name web -p 8000:3000 web:0.1"
+          }
         },
         {
           "id": "docker.m4.l1.s6",
@@ -306,7 +326,7 @@
           "id": "docker.m4.l3.s1",
           "type": "theory",
           "title": "Lo que cambia poco, arriba",
-          "body": "Docker reutiliza (**CACHED**) una capa si la instrucción y sus entradas no han cambiado. En cuanto una capa cambia, **todas las siguientes se reconstruyen**.\n\nPor eso se copian primero los ficheros de dependencias, se instalan, y **después** el código, que cambia en cada commit.",
+          "body": "Docker reutiliza (**CACHED**) una capa si la instrucción y sus entradas no han cambiado. En cuanto una capa cambia, **todas las siguientes se reconstruyen**.\n\nPor eso se copian primero los ficheros de dependencias, se instalan, y **después** el código, que cambia en cada commit.\n\nLa caché no sabe si hay paquetes nuevos en internet: un `RUN apk add …` que no ha cambiado sale de la caché. Para reconstruirlo todo desde cero: `docker build --no-cache`.",
           "diagram": "layer-cache.svg"
         },
         {
@@ -561,7 +581,7 @@
           "id": "docker.m4.l5.s1",
           "type": "theory",
           "title": "Tiempo de build frente a tiempo de ejecución",
-          "body": "- `ARG` existe **solo durante el build**. Se pasa con `--build-arg`. Un `ARG` antes de `FROM` solo sirve para el `FROM`.\n- `ENV` queda **guardada en la imagen** y está disponible en el contenedor (se puede sobrescribir con `-e`).\n\nNinguno de los dos sirve para secretos: los valores quedan visibles en `docker history` o en `docker inspect`.",
+          "body": "- `ARG` existe **solo durante el build**. Se pasa con `--build-arg`. Un `ARG` antes de `FROM` solo sirve para el `FROM`: para usarlo después, vuelve a declararlo (`ARG NODE_VERSION`, sin valor).\n- `ENV` queda **guardada en la imagen** y está disponible en el contenedor (se puede sobrescribir con `-e`).\n\nNinguno de los dos sirve para secretos: los valores quedan visibles en `docker history` o en `docker inspect`.",
           "code": {
             "lang": "dockerfile",
             "text": "ARG NODE_VERSION=20\nFROM node:${NODE_VERSION}-alpine\nENV PORT=3000\n"
