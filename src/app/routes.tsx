@@ -5,11 +5,11 @@ import { UnitMapPage } from './routes/unit/UnitMapPage';
 import { InterviewsPage } from './routes/InterviewsPage';
 import { LessonPage } from './routes/lesson/LessonPage';
 import { AchievementsPage } from './routes/achievements/AchievementsPage';
+import { SandboxPage } from './routes/sandbox/SandboxPage';
 import {
   InterviewPlaceholder,
   NotFoundPage,
   ReportPlaceholder,
-  SandboxPlaceholder,
   SettingsPage,
 } from './routes/placeholders';
 
@@ -22,7 +22,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       { path: 'u/:unit', element: <UnitMapPage /> },
-      { path: 'u/:unit/sandbox', element: <SandboxPlaceholder /> },
+      { path: 'u/:unit/sandbox', element: <SandboxPage /> },
       { path: 'u/:unit/interview/:level', element: <InterviewPlaceholder /> },
       { path: 'u/:unit/interview/:level/report/:attempt', element: <ReportPlaceholder /> },
       { path: 'entrevistas', element: <InterviewsPage /> },

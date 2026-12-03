@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router';
-import { useUnit, type EchoState, type InterviewKey } from '@core/content';
+import { useUnit, type EchoState, type InterviewKey, type UnitContent } from '@core/content';
 import { Echo } from '@core/mascot';
 import { ButtonLink, Card, LevelTag } from '@core/ui';
 import { plural } from '../format';
@@ -56,18 +56,11 @@ export function NotFoundPage() {
   );
 }
 
-export function SandboxPlaceholder() {
-  const { unit: unitId } = useParams();
-  const unit = useUnit(unitId);
-  if (!unit) return <NotFoundPage />;
+/** Unidad sin simulador o sin `track.sandbox`. */
+export function SandboxUnavailable({ unit }: { unit: UnitContent }) {
   return (
-    <Shell
-      echo="hint"
-      eyebrow={unit.entry.title}
-      title="Sandbox"
-      back={{ to: paths.unit(unit.entry.id), label: `Volver al mapa de ${unit.entry.title}` }}
-    >
-      <p className={styles.note}>La consola libre llegará pronto. De momento, practica en los labs de cada lección: usan la misma consola.</p>
+    <Shell echo="hint" eyebrow={unit.entry.title} title="Sandbox" back={{ to: paths.unit(unit.entry.id), label: `Volver al mapa de ${unit.entry.title}` }}>
+      <p className={styles.note}>Esta unidad no tiene consola libre.</p>
     </Shell>
   );
 }
