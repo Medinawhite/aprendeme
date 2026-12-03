@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { useNavigate } from 'react-router';
 import { RotateCcw, X } from 'lucide-react';
 import type { Lesson, LessonStep, MascotConfig } from '../content/types';
+import type { LabResult } from '../lab';
+import type { UnitSimulator } from '../sim/types';
 import { Echo, SpeechBubble } from '../mascot';
 import { Button, ButtonLink, LevelTag, Markdown } from '../ui';
 import {
@@ -36,6 +38,9 @@ export interface LessonPlayerProps {
   onFinish(summary: LessonSummary): void;
   /** «Reiniciar» / «Repetir lección»: descarta el intento guardado. */
   onRestart(): void;
+  /** Simulador de consola de la unidad (labs). */
+  simulator?: UnitSimulator;
+  onLabResult(stepId: string, result: LabResult): void;
 }
 
 type Phase = 'context' | 'steps' | 'summary';
@@ -45,7 +50,7 @@ const stepLabel = (s: LessonStep | undefined) =>
 
 /** Reproductor de lecciones (academia-spec §6 y §11.3). */
 export function LessonPlayer(props: LessonPlayerProps) {
-  const { lesson, unitTitle, unitColor, diagrams, mascot, initialAttempt, exitTo, next, onSave, onFinish, onRestart } = props;
+  const { lesson, unitTitle, unitColor, diagrams, mascot, initialAttempt, exitTo, next, onSave, onFinish, onRestart, simulator, onLabResult } = props;
   const navigate = useNavigate();
   const [attempt, setAttempt] = useState<LessonAttempt>(() => initialAttempt ?? startAttempt(lesson));
   const [phase, setPhase] = useState<Phase>(() => (lesson.context && !initialAttempt ? 'context' : 'steps'));
@@ -179,7 +184,7 @@ export function LessonPlayer(props: LessonPlayerProps) {
             <p className={styles.meta}>
               <LevelTag level={lesson.level} />
               <span>{lesson.minutes} min</span>
-              <span>{lesson.steps.length} pasos</span>
+              <span>{lesson.steps.length === 1 ? '1 paso' : `${lesson.steps.length} pasos`}</span>
             </p>
             <div className={styles.actions}>
               <Button autoFocus onClick={() => setPhase('steps')}>
@@ -204,6 +209,8 @@ export function LessonPlayer(props: LessonPlayerProps) {
           onContinue={onContinue}
           onExitRequest={requestExit}
           onDirtyChange={setDirty}
+          {...(simulator ? { simulator } : {})}
+          onLabResult={onLabResult}
         />
       )}
 
@@ -217,7 +224,9 @@ export function LessonPlayer(props: LessonPlayerProps) {
         </h2>
         <p className={styles.dialogText}>
           {confirm === 'exit'
-            ? 'Tienes una respuesta sin comprobar. Lo demás está guardado y podrás seguir donde lo dejaste.'
+            ? step?.type === 'lab'
+              ? 'Perderás lo que hayas hecho en la consola de este lab. Lo demás está guardado y podrás seguir donde lo dejaste.'
+              : 'Tienes una respuesta sin comprobar. Lo demás está guardado y podrás seguir donde lo dejaste.'
             : 'Empezarás desde el primer paso y se perderán las respuestas de este intento. Si ya la habías completado, se conservan tus puntuaciones.'}
         </p>
         <form method="dialog" className={styles.actions}>
@@ -295,8 +304,8 @@ function Summary({
 
         {summary.skippedLabs.length > 0 && (
           <p className={styles.meta}>
-            {summary.skippedLabs.length === 1 ? 'El lab ha quedado pendiente' : `${summary.skippedLabs.length} labs han quedado pendientes`}: podrás
-            hacerlo cuando la consola simulada esté lista.
+            {summary.skippedLabs.length === 1 ? 'Has saltado el lab' : `Has saltado ${summary.skippedLabs.length} labs`}: repite la lección cuando
+            quieras hacerlo.
           </p>
         )}
 

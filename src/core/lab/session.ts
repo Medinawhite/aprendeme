@@ -46,7 +46,7 @@ export function evaluateGoals<S>(session: LabSession<S>): number[] {
   return fresh;
 }
 
-export function isLabComplete(session: LabSession): boolean {
+export function isLabComplete<S>(session: LabSession<S>): boolean {
   return session.done.every(Boolean);
 }
 

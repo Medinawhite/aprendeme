@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LessonKind, LessonStep, MascotConfig } from '../content/types';
+import type { LabResult } from '../lab';
+import type { UnitSimulator } from '../sim/types';
 import { Echo, usePhrases } from '../mascot';
 import {
   FillStepView,
@@ -31,7 +33,14 @@ interface StepStageProps {
   onExitRequest(dirty: boolean): void;
   /** Se informa al reproductor para que el botón de cerrar sepa si hay algo a medias. */
   onDirtyChange(dirty: boolean): void;
+  /** Simulador de la unidad; sin él los labs se muestran como vista previa. */
+  simulator?: UnitSimulator;
+  /** Lab completado: pistas y solución usadas (logros). */
+  onLabResult(stepId: string, result: LabResult): void;
 }
+
+// El lab (CodeMirror y la terminal) se descarga solo cuando hace falta.
+const LabView = lazy(() => import('../lab/LabView').then((m) => ({ default: m.LabView })));
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && Boolean(t.closest('input, textarea, select, [contenteditable="true"], [data-keys="off"]'));
@@ -41,7 +50,7 @@ const isTyping = (t: EventTarget | null) =>
  * así el borrador, el orden barajado y el feedback empiezan limpios.
  */
 export function StepStage(props: StepStageProps) {
-  const { step, item, lessonKind, diagrams, mascot, exitTo, eyebrow, onOutcome, onContinue, onExitRequest, onDirtyChange } = props;
+  const { step, item, lessonKind, diagrams, mascot, exitTo, eyebrow, onOutcome, onContinue, onExitRequest, onDirtyChange, simulator, onLabResult } = props;
   const labelId = `step-${step.id.replace(/\W/g, '-')}`;
   const say = usePhrases(mascot);
 
@@ -80,7 +89,8 @@ export function StepStage(props: StepStageProps) {
   const primary = () => {
     if (answerable) return revealed ? onContinue() : check();
     if (step.type === 'theory') return finishNonAnswerable('done');
-    if (step.type === 'lab' && skippableLab) return finishNonAnswerable('skipped');
+    // Con consola, el lab gestiona sus propios botones (Enter es para la terminal).
+    if (step.type === 'lab' && skippableLab && !simulator) return finishNonAnswerable('skipped');
   };
 
   const applyDigit = (n: number) => {
@@ -118,6 +128,8 @@ export function StepStage(props: StepStageProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]')) return;
+      // La terminal y el editor del lab se quedan todas sus teclas (Esc incluido).
+      if (e.target instanceof HTMLElement && e.target.closest('[data-keys="off"]')) return;
       const k = keys.current;
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -148,6 +160,27 @@ export function StepStage(props: StepStageProps) {
   }, []);
 
   const answerProps = { draft, onChange: setDraft, revealed, order, labelId };
+
+  if (step.type === 'lab' && simulator) {
+    return (
+      <Suspense fallback={<p className={styles.main}>Preparando la consola…</p>}>
+        <LabView
+          step={step}
+          simulator={simulator}
+          mascot={mascot}
+          labelId={labelId}
+          eyebrow={eyebrow}
+          skippable={skippableLab}
+          onDirtyChange={onDirtyChange}
+          onSkip={() => finishNonAnswerable('skipped')}
+          onComplete={(result) => {
+            onLabResult(step.id, result);
+            finishNonAnswerable('done');
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <>

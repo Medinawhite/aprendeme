@@ -1,7 +1,7 @@
 /**
  * Coloreado mínimo para los bloques de código de la teoría y las preguntas (academia-spec §12.1).
  * No es un parser: basta con distinguir instrucciones, cadenas, comentarios y flags. El editor
- * de los labs (Fase 3) usará CodeMirror.
+ * de los labs usa CodeMirror (`core/lab/Editor.tsx`).
  */
 export type TokenKind = 'plain' | 'keyword' | 'string' | 'comment' | 'flag';
 export interface Token {

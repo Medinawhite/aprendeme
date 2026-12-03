@@ -5,7 +5,7 @@ import styles from './steps.module.css';
 
 const MODES = { guided: 'Lab guiado', editor: 'Lab con editor', troubleshoot: 'Troubleshooting' } as const;
 
-/** Vista previa de un lab mientras no existe la consola simulada: enunciado y objetivos. */
+/** Vista previa de un lab de una unidad sin simulador registrado: enunciado y objetivos. */
 export function LabPreviewView({ step, labelId, skippable }: { step: LabStep; labelId: string; skippable: boolean }) {
   return (
     <div className={styles.step}>
@@ -30,8 +30,8 @@ export function LabPreviewView({ step, labelId, skippable }: { step: LabStep; la
         <Echo state="hint" size={64} decorative />
         <p>
           {skippable
-            ? 'La consola simulada todavía no está lista. Lee el enunciado y sigue: el lab quedará pendiente.'
-            : 'La consola simulada todavía no está lista. Este troubleshooting se podrá completar cuando llegue.'}
+            ? 'Esta unidad no tiene consola simulada. Lee el enunciado y sigue: el lab quedará pendiente.'
+            : 'Esta unidad no tiene consola simulada, así que este troubleshooting no se puede completar.'}
         </p>
       </div>
     </div>

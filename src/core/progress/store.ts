@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { LessonAttempt, LessonSummary } from '../lesson/engine';
-import { emptySave, SAVE_KEY, type LessonRecord, type SaveV1 } from './types';
+import { emptySave, SAVE_KEY, type LabRecord, type LessonRecord, type SaveV1 } from './types';
 
 interface ProgressActions {
   setLastVisited(unit: string, lessonId?: string): void;
@@ -9,6 +9,8 @@ interface ProgressActions {
   saveAttempt(lessonId: string, attempt: LessonAttempt): void;
   /** Cierra el intento: puntuaciones, pasos a repasar y fecha. */
   finishLesson(lessonId: string, summary: LessonSummary): void;
+  /** Lab completado. Se guarda el mejor resultado: menos pistas y, si alguna vez se hizo sin mirar la solución, sin solución. */
+  recordLab(lessonId: string, stepId: string, result: LabRecord): void;
   /** Descarta el intento en curso (p. ej. «Repetir lección»). */
   discardAttempt(lessonId: string): void;
   /** Borra todo el progreso (Ajustes, con confirmación en la UI). */
@@ -49,6 +51,16 @@ export const useProgress = create<ProgressState>()(
             completedAt: new Date().toISOString(),
             toReview: summary.toReview,
           };
+          return { lessons: { ...s.lessons, [lessonId]: rec } };
+        }),
+      recordLab: (lessonId, stepId, result) =>
+        set((s) => {
+          const prev = s.lessons[lessonId];
+          const old = prev?.labs?.[stepId];
+          const best: LabRecord = old
+            ? { usedHints: Math.min(old.usedHints, result.usedHints), usedSolution: old.usedSolution && result.usedSolution }
+            : result;
+          const rec: LessonRecord = { ...prev, status: prev?.status ?? 'in-progress', labs: { ...prev?.labs, [stepId]: best } };
           return { lessons: { ...s.lessons, [lessonId]: rec } };
         }),
       discardAttempt: (lessonId) =>

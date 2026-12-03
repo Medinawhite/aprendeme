@@ -70,7 +70,7 @@ export function SandboxPlaceholder() {
       title="Sandbox"
       back={{ to: paths.unit(unit.entry.id), label: `Volver al mapa de ${unit.entry.title}` }}
     >
-      <p className={styles.note}>La consola libre llegará junto con los labs.</p>
+      <p className={styles.note}>La consola libre llegará pronto. De momento, practica en los labs de cada lección: usan la misma consola.</p>
     </Shell>
   );
 }

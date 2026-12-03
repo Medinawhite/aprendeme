@@ -22,6 +22,8 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'content', test: /[\\/]content[\\/].*\.json$/ },
+            // CodeMirror solo lo usa el editor de los labs, que se carga bajo demanda.
+            { name: 'codemirror', test: /[\\/]node_modules[\\/](@codemirror|@lezer|crelt|style-mod|w3c-keyname)[\\/]/, priority: 1 },
             { name: 'vendor', test: /[\\/]node_modules[\\/]/ },
           ],
         },

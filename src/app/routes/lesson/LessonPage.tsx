@@ -3,6 +3,7 @@ import { useParams } from 'react-router';
 import { useCatalog, useUnit, type LessonRef, type UnitContent } from '@core/content';
 import { LessonPlayer, restoreAttempt } from '@core/lesson';
 import { lessonStatus, useProgress } from '@core/progress';
+import { useUnitPlugin } from '@core/units';
 import { paths } from '../../paths';
 import { NotFoundPage } from '../placeholders';
 
@@ -29,6 +30,8 @@ function LessonRoute({ unit, lessonRef }: { unit: UnitContent; lessonRef: Lesson
   const finishLesson = useProgress((s) => s.finishLesson);
   const discardAttempt = useProgress((s) => s.discardAttempt);
   const setLastVisited = useProgress((s) => s.setLastVisited);
+  const recordLab = useProgress((s) => s.recordLab);
+  const simulator = useUnitPlugin(unit.entry.simulator)?.simulator;
 
   // El intento guardado se lee una sola vez, al abrir la lección.
   const [initialAttempt] = useState(() => restoreAttempt(lesson, useProgress.getState().lessons[lesson.id]?.attempt));
@@ -60,6 +63,8 @@ function LessonRoute({ unit, lessonRef }: { unit: UnitContent; lessonRef: Lesson
       onSave={(a) => saveAttempt(lesson.id, a)}
       onFinish={(s) => finishLesson(lesson.id, s)}
       onRestart={() => discardAttempt(lesson.id)}
+      {...(simulator ? { simulator } : {})}
+      onLabResult={(stepId, r) => recordLab(lesson.id, stepId, r)}
     />
   );
 }
