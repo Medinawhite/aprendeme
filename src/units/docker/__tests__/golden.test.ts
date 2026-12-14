@@ -15,13 +15,13 @@ const labs: { where: string; step: LabStep; troubleshoot: boolean }[] = [];
 for (const m of docker.modules) {
   for (const l of m.lessons) for (const s of l.steps) if (s.type === 'lab') labs.push({ where: l.id, step: s, troubleshoot: s.mode === 'troubleshoot' });
 }
-for (const iv of [docker.interviews.junior, docker.interviews.mid]) {
+for (const iv of Object.values(docker.interviews)) {
   for (const s of iv.steps) if (s.type === 'lab') labs.push({ where: iv.id, step: s as LabStep, troubleshoot: s.mode === 'troubleshoot' });
 }
 
 describe('golden: cada solución completa su lab', () => {
-  it('recorre los 46 labs de las lecciones y los 4 de las entrevistas', () => {
-    expect(labs).toHaveLength(50);
+  it('recorre los 46 labs de las lecciones', () => {
+    expect(labs).toHaveLength(46);
   });
 
   it.each(labs.map((l) => [`${l.where} · ${l.step.id}`, l] as const))('%s', (_name, { step, troubleshoot }) => {

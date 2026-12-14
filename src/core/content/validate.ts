@@ -300,8 +300,8 @@ export function validateContent(raw: RawContent): ContentIssue[] {
       }
     }
 
-    for (const key of ['junior', 'mid'] as const) {
-      const file = `${dir}/${track.interviews[key]}`;
+    for (const key of track.interviews ? (['junior', 'mid'] as const) : []) {
+      const file = `${dir}/${track.interviews![key]}`;
       referenced.add(file);
       const iv = parse<Interview>(c, raw, file, InterviewSchema);
       if (!iv) continue;

@@ -23,11 +23,10 @@ describe('contenido real', () => {
 
   it('el catálogo de Docker tiene las cifras de docker-spec §1', () => {
     const docker = buildCatalog(raw).unit('docker')!;
-    expect(docker.stats).toMatchObject({ modules: 9, lessons: 40, troubleshooting: 8, labs: 46, interviews: 2, levels: ['J', 'J/M', 'M'] });
+    expect(docker.stats).toMatchObject({ modules: 9, lessons: 40, troubleshooting: 8, labs: 46, interviews: 0, levels: ['J', 'J/M', 'M'] });
     expect(Object.keys(docker.diagrams)).toHaveLength(14);
-    expect(docker.interviews.junior.steps).toHaveLength(11);
-    expect(docker.interviews.mid.steps).toHaveLength(12);
-    expect(docker.achievements).toHaveLength(13);
+    expect(docker.interviews).toEqual({});
+    expect(docker.achievements).toHaveLength(11);
     expect(docker.sim['images.json']).toBeDefined();
   });
 
@@ -62,17 +61,14 @@ describe('errores claros en contenido roto', () => {
     expect(msgs.some((m) => m === 'docker.m3.l1.s3: Llave desconocida: "explian"')).toBe(true);
   });
 
-  it('diagrama inexistente, check desconocido y relatedLessons rota', () => {
+  it('diagrama inexistente y check desconocido', () => {
     const r = clone(raw);
     stepById(r, 'docker.m3.l2.s1').diagram = 'no-existe.svg';
     const lab = stepById(r, 'docker.m3.l2.s6') as { goals: { check: unknown }[] };
     lab.goals[0]!.check = { contenedor: { name: 'web' } };
-    const iv = r.json['units/docker/interview-junior.json'] as { steps: { relatedLessons: string[] }[] };
-    iv.steps[0]!.relatedLessons = ['docker.m99.l1'];
     const msgs = errors(r).map((e) => e.message).join('\n');
     expect(msgs).toContain('no existe el diagrama');
     expect(msgs).toContain('check desconocido `contenedor`');
-    expect(msgs).toContain('docker.m99.l1');
   });
 
   it('id de lección con formato inválido y duplicado', () => {
@@ -92,7 +88,7 @@ describe('errores claros en contenido roto', () => {
 });
 
 describe('sin errores en cascada', () => {
-  it('un error de forma en un módulo no rompe las referencias de entrevistas y logros', () => {
+  it('un error de forma en un módulo no rompe las referencias de los logros', () => {
     const r = clone(raw);
     const step = stepById(r, 'docker.m3.l1.s3');
     step.explian = step.explain;
@@ -126,10 +122,9 @@ describe('preguntas abiertas solo en entrevistas', () => {
     expect(msgs).toContain('docker.m3.l2.s99: las lecciones no admiten pasos `interview`: las preguntas abiertas van en las entrevistas Junior/Mid');
   });
 
-  it('las entrevistas Junior y Mid siguen teniendo sus preguntas abiertas', () => {
-    const docker = buildCatalog(raw).unit('docker')!;
-    expect(docker.lessons.flatMap((x) => x.lesson.steps).some((s) => (s.type as string) === 'interview')).toBe(false);
-    expect(docker.interviews.junior.steps.filter((s) => s.type === 'interview')).toHaveLength(4);
-    expect(docker.interviews.mid.steps.filter((s) => s.type === 'interview')).toHaveLength(5);
+  it('están suspendidas: ninguna unidad las declara y ningún logro depende de ellas', () => {
+    const catalog = buildCatalog(raw, { includeDrafts: true });
+    expect(catalog.units.every((u) => u.stats.interviews === 0)).toBe(true);
+    expect(catalog.achievements.filter((a) => a.rule.type.startsWith('interview'))).toEqual([]);
   });
 });

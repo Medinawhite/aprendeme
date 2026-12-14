@@ -8,8 +8,7 @@ import { advance, recordOutcome, restoreAttempt, segments, startAttempt, summari
 const catalog = buildCatalog(loadRawContent());
 const allSteps: Step[] = catalog.units.flatMap((u) => [
   ...u.lessons.flatMap((r) => r.lesson.steps),
-  ...u.interviews.junior.steps,
-  ...u.interviews.mid.steps,
+  ...Object.values(u.interviews).flatMap((iv) => iv.steps),
 ]);
 
 const lesson: Lesson = {

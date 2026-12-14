@@ -42,6 +42,7 @@ export function HomePage() {
   const resuming = current && save.lessons[current.lesson.id]?.status === 'in-progress';
   const recs = recommendations(catalog, save);
   const recent = recentAchievements(catalog, save);
+  const withInterviews = catalog.units.filter((u) => u.stats.interviews > 0);
 
   return (
     <div className={styles.page}>
@@ -72,9 +73,11 @@ export function HomePage() {
                     {resuming ? 'Continuar lección' : 'Empezar lección'}
                   </ButtonLink>
                 )}
-                <ButtonLink to={paths.interview(focusUnit.entry.id, 'junior')} variant="secondary">
-                  Simular entrevista
-                </ButtonLink>
+                {focusUnit.interviews.junior && (
+                  <ButtonLink to={paths.interview(focusUnit.entry.id, 'junior')} variant="secondary">
+                    Simular entrevista
+                  </ButtonLink>
+                )}
               </div>
             )}
           </div>
@@ -117,16 +120,18 @@ export function HomePage() {
             <p className={styles.empty}>Lo has completado todo. Echo está impresionado (aunque no lo diga).</p>
           )}
         </Card>
-        <Card className={styles.half} aria-labelledby="home-interviews">
-          <CardHeader id="home-interviews" title="Entrevistas" link={{ to: paths.interviews(), label: 'Ver todas' }} />
-          <RowList>
-            {catalog.units.map((u) => (
-              <li key={u.entry.id}>
-                <InterviewRows unit={u} save={save} prefix={catalog.units.length > 1 ? `${u.entry.title} · ` : 'Entrevista '} />
-              </li>
-            ))}
-          </RowList>
-        </Card>
+        {withInterviews.length > 0 && (
+          <Card className={styles.half} aria-labelledby="home-interviews">
+            <CardHeader id="home-interviews" title="Entrevistas" link={{ to: paths.interviews(), label: 'Ver todas' }} />
+            <RowList>
+              {withInterviews.map((u) => (
+                <li key={u.entry.id}>
+                  <InterviewRows unit={u} save={save} prefix={withInterviews.length > 1 ? `${u.entry.title} · ` : 'Entrevista '} />
+                </li>
+              ))}
+            </RowList>
+          </Card>
+        )}
       </div>
     </div>
   );

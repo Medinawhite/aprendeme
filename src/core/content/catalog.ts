@@ -39,7 +39,7 @@ export interface UnitContent {
   /** Todas las lecciones (incluido troubleshooting) en orden de recorrido. */
   lessons: LessonRef[];
   lessonById: ReadonlyMap<string, LessonRef>;
-  interviews: Record<InterviewKey, Interview>;
+  interviews: Partial<Record<InterviewKey, Interview>>;
   achievements: Achievement[];
   /** Nombre del diagrama (`port-mapping.svg`) → URL. */
   diagrams: Record<string, string>;
@@ -85,10 +85,12 @@ function buildUnit(raw: RawContent, entry: UnitEntry): UnitContent {
     module.lessons.map((lesson) => ({ lesson, module, moduleIndex })),
   );
 
-  const interviews: Record<InterviewKey, Interview> = {
-    junior: need<Interview>(raw, `${dir}/${track.interviews.junior}`),
-    mid: need<Interview>(raw, `${dir}/${track.interviews.mid}`),
-  };
+  const interviews: UnitContent['interviews'] = track.interviews
+    ? {
+        junior: need<Interview>(raw, `${dir}/${track.interviews.junior}`),
+        mid: need<Interview>(raw, `${dir}/${track.interviews.mid}`),
+      }
+    : {};
 
   const achFile = raw.json[`${dir}/achievements.json`] as UnitAchievementsFile | undefined;
 

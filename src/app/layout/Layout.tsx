@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Settings } from 'lucide-react';
+import { useCatalog } from '@core/content';
 import styles from './Layout.module.css';
 
 const navClass = ({ isActive }: { isActive: boolean }) => [styles.navLink, isActive && styles.active].filter(Boolean).join(' ');
@@ -11,6 +12,7 @@ export function Layout() {
   const main = useRef<HTMLElement>(null);
   const learnActive = pathname === '/' || pathname.startsWith('/u/');
   const first = useRef(true);
+  const hasInterviews = useCatalog().units.some((u) => u.stats.interviews > 0);
 
   // Al navegar: arriba del todo y foco en el contenido (lectores de pantalla). No en la carga inicial.
   useEffect(() => {
@@ -41,11 +43,13 @@ export function Layout() {
                 Aprender
               </NavLink>
             </li>
-            <li>
-              <NavLink to="/entrevistas" className={navClass}>
-                Entrevistas
-              </NavLink>
-            </li>
+            {hasInterviews && (
+              <li>
+                <NavLink to="/entrevistas" className={navClass}>
+                  Entrevistas
+                </NavLink>
+              </li>
+            )}
             <li>
               <NavLink to="/logros" className={navClass}>
                 Logros

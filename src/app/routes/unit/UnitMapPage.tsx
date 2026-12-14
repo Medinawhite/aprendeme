@@ -250,12 +250,14 @@ function UnitMap({ unit }: { unit: UnitContent }) {
           <p>{tip}</p>
         </Card>
 
-        <Card aria-labelledby="unit-interviews">
-          <h2 id="unit-interviews" className={styles.cardTitle}>
-            Entrevistas {entry.title}
-          </h2>
-          <InterviewRows unit={unit} save={save} prefix="" />
-        </Card>
+        {unit.stats.interviews > 0 && (
+          <Card aria-labelledby="unit-interviews">
+            <h2 id="unit-interviews" className={styles.cardTitle}>
+              Entrevistas {entry.title}
+            </h2>
+            <InterviewRows unit={unit} save={save} prefix="" />
+          </Card>
+        )}
 
         {track.sandbox && (
           <Card aria-labelledby="unit-sandbox">

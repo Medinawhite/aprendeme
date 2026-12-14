@@ -29,9 +29,5 @@
       "id": "kubernetes.m5",
       "file": "m5-datos-workloads.json"
     }
-  ],
-  "interviews": {
-    "junior": "interview-junior.json",
-    "mid": "interview-mid.json"
-  }
+  ]
 }

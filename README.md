@@ -1,6 +1,6 @@
 # Aprendeme
 
-Academia web personal para aprender tecnologías de 0 a Mid y preparar entrevistas: preguntas cortas, consolas simuladas, la teoría justa y una mascota con mala uva (Echo).
+Academia web personal para aprender tecnologías de 0 a Mid: preguntas cortas, consolas simuladas, la teoría justa y una mascota con mala uva (Echo).
 
 ## Qué hay en esta carpeta
 
@@ -18,7 +18,6 @@ aprendeme/
 │   └── units/docker/
 │       ├── track.json               módulos, niveles, sandbox
 │       ├── m1-fundamentos.json … m9-cicd.json
-│       ├── interview-junior.json  interview-mid.json
 │       ├── achievements.json
 │       ├── diagrams/                14 diagramas SVG
 │       └── sim/                     catálogo de imágenes y checks del simulador
@@ -35,9 +34,9 @@ aprendeme/
 
 ## Unidad Docker
 
-9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 277 pasos · 2 entrevistas (Junior y Mid) · 13 logros · 14 diagramas.
+9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 277 pasos · 11 logros · 14 diagramas.
 
-Las lecciones no llevan preguntas abiertas de entrevista: esa práctica está en las entrevistas Junior y Mid.
+Las entrevistas Junior y Mid están suspendidas; lo que había se guarda en `archivo/entrevistas/`, que la app no carga.
 
 ## Cómo empezar con Claude Code
 

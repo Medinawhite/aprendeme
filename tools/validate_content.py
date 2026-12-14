@@ -209,7 +209,8 @@ def main():
                     total["labs"] += s.get("type") == "lab"
                     validate_step(s, lid, udir, unit_checks, step_ids)
         check_taught(ordered, command_regex(sim.get("cli")))
-        for key in ("junior", "mid"):
+        # Las entrevistas son opcionales: solo se comprueban si la unidad las declara.
+        for key in ("junior", "mid") if track.get("interviews") else ():
             f = track.get("interviews", {}).get(key)
             if not f: err(uid, f"falta la entrevista {key}"); continue
             iv = load(os.path.join(udir, f))

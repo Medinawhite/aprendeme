@@ -46,10 +46,6 @@
       "file": "m9-cicd.json"
     }
   ],
-  "interviews": {
-    "junior": "interview-junior.json",
-    "mid": "interview-mid.json"
-  },
   "sandbox": {
     "setup": {
       "images": [

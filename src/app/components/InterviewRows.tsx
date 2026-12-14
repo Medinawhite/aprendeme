@@ -12,6 +12,7 @@ export function InterviewRows({ unit, save, prefix = 'Entrevista ' }: { unit: Un
     <RowList label={`Entrevistas de ${unit.entry.title}`}>
       {KEYS.map((key) => {
         const iv = unit.interviews[key];
+        if (!iv) return null;
         const last = lastAttempt(save, iv);
         const passed = last && last.score >= iv.passMark;
         return (

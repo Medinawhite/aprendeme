@@ -12,7 +12,7 @@ export function unitSummary(stats: UnitStats, opts: { interviews?: boolean } = {
     plural(stats.lessons, 'lección', 'lecciones'),
     `${stats.troubleshooting} troubleshooting`,
   ];
-  if (opts.interviews !== false) parts.push(plural(stats.interviews, 'entrevista', 'entrevistas'));
+  if (opts.interviews !== false && stats.interviews) parts.push(plural(stats.interviews, 'entrevista', 'entrevistas'));
   return parts.join(' · ');
 }
 

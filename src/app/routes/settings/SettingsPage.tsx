@@ -89,7 +89,7 @@ export function SettingsPage() {
           <div className={styles.row}>
             <div>
               <h3 className={styles.rowTitle}>Exportar</h3>
-              <p className={styles.rowText}>Descarga un fichero JSON con tus lecciones, labs, entrevistas y logros.</p>
+              <p className={styles.rowText}>Descarga un fichero JSON con tus lecciones, labs y logros.</p>
             </div>
             <Button variant="secondary" onClick={exportProgress}>
               <Download size={16} aria-hidden="true" /> Exportar progreso
@@ -108,7 +108,7 @@ export function SettingsPage() {
           <div className={styles.row}>
             <div>
               <h3 className={styles.rowTitle}>Borrar todo</h3>
-              <p className={styles.rowText}>Vuelve a empezar de cero: lecciones, labs, entrevistas y logros.</p>
+              <p className={styles.rowText}>Vuelve a empezar de cero: lecciones, labs y logros.</p>
             </div>
             <Button variant="secondary" className={styles.danger} onClick={() => resetDialog.current?.showModal()}>
               <Trash2 size={16} aria-hidden="true" /> Borrar progreso
@@ -149,7 +149,7 @@ export function SettingsPage() {
           ¿Borrar todo el progreso?
         </h2>
         <p className={styles.dialogText}>
-          Se borran tus lecciones, labs, intentos de entrevista y logros (ahora: {summary(catalog, save)}). <strong>No se puede deshacer</strong>, salvo que tengas una copia exportada.
+          Se borran tus lecciones, labs y logros (ahora: {summary(catalog, save)}). <strong>No se puede deshacer</strong>, salvo que tengas una copia exportada.
         </p>
         <form method="dialog" className={styles.dialogActions}>
           <Button type="submit" variant="secondary" autoFocus>

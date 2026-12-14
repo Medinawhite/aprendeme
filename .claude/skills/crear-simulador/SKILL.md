@@ -9,7 +9,7 @@ El simulador hace que los labs funcionen en el navegador sin ejecutar nada real.
 
 ## 1. Diseña a partir de los labs, no al revés
 
-1. Recorre **todos** los pasos `lab` de la unidad (lecciones y entrevistas) y apunta: comandos y flags usados en `solution` e `hints`, ficheros, `setup`, checks y eventos de los `goals`, y los mensajes de error que el contenido cita literalmente.
+1. Recorre **todos** los pasos `lab` de la unidad y apunta: comandos y flags usados en `solution` e `hints`, ficheros, `setup`, checks y eventos de los `goals`, y los mensajes de error que el contenido cita literalmente.
 2. Esa lista es el **mínimo** que debe soportar el simulador. Añade lo que un usuario probaría de forma natural alrededor (`--help`, listar, inspeccionar, borrar) para que no parezca un decorado.
 3. Lo que no se enseña puede simplificarse, pero **nunca debe dar una salida falsa** sobre un concepto que sí se enseña.
 

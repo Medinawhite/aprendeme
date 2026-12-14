@@ -120,8 +120,6 @@ Formato: objetivo del lab → comandos clave de la solución. Los manifiestos qu
 | m12.l3 | *(sin lab: concepto)* | `oc adm upgrade` y `oc get mcp` solo se leen en preguntas `predict` |
 | m12.l4 | Lanza un pipeline y mira cómo despliega | `oc get pipelines`, `oc create -f pipelinerun.yaml`, `oc get taskruns` |
 | m12.t1 | Una Subscription sin CSV | `oc describe subscription`, `oc get installplan`, canal inexistente o aprobación manual |
-| interview-junior | (1) Deployment con `ImagePullBackOff` · (2) Service con `targetPort` equivocado | M2–M3 |
-| interview-mid | (1) App OOM y sin readiness · (2) Pod rechazado por SCC en OpenShift | M4, M11 |
 
 Reglas para escribirlos: nombres concretos en el `brief`, objetivos sobre **estado** antes que sobre comandos, y ejemplos de teoría con nombres distintos a los del lab.
 
@@ -134,7 +132,6 @@ content/units/kubernetes/
   m4-diagnostico.json         m5-datos-workloads.json     m6-entrada.json
   m7-seguridad.json           m8-escalado.json            m9-entrega.json
   m10-openshift.json          m11-imagenes-scc.json       m12-openshift-produccion.json
-  interview-junior.json       interview-mid.json
   achievements.json
   diagrams/*.svg
   sim/images.json             comportamiento de cada imagen
@@ -358,7 +355,7 @@ El mismo fichero declara en `"cli"` los comandos de la unidad y sus grupos: `{"k
 
 ### 4.11 Tests obligatorios
 
-1. **Golden test:** las 65 soluciones completan su lab, y ningún troubleshooting empieza con objetivos cumplidos.
+1. **Golden test:** las 61 soluciones completan su lab, y ningún troubleshooting empieza con objetivos cumplidos.
 2. **Unitarios:** rollout con Pods que no llegan a *Ready*, scheduler (cada motivo de rechazo), RBAC, NetworkPolicy, selectores y endpoints, HPA, plantillas de Helm, parches de Kustomize, SCC y Pod Security.
 3. **Convergencia:** aplicar dos veces el mismo manifiesto da `unchanged` y no crea Pods nuevos.
 4. **Mensajes literales** de §4.8 y cualquier otro que cite el contenido.
@@ -418,14 +415,11 @@ En `achievements.json`, solo con reglas de academia-spec §9.2:
 | `kubernetes.operator` | Operador de guardia | `module-completed` m12 |
 | `kubernetes.troubleshooter` | Doctor Kube | `troubleshooting-count` 3 |
 | `kubernetes.on-call` | Busca del clúster | `troubleshooting-count` 11 |
-| `kubernetes.junior-ready` / `kubernetes.mid-ready` | Junior / Mid preparado | `interview-score` ≥ 70 |
 | `kubernetes.helmsman` | Timonel | `unit-completed` |
 
 ## 7. Entrevistas
 
-- **Junior** (11 pasos): 5 abiertas, 4 rápidas y 2 labs. **Mid** (12 pasos): 5 abiertas, 5 rápidas y 2 labs. `passMark: 70`.
-- Cada una mezcla Kubernetes y OpenShift. Cada paso lleva `relatedLessons`.
-- El validador las exige, así que se escriben con la unidad, aunque no se puedan hacer hasta que exista el modo entrevista (academia-spec §8, Fase 4).
+Suspendidas (academia-spec §8). No se escriben ni se cargan.
 
 ## 8. Cambios genéricos que necesita la academia
 

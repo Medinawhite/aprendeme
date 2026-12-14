@@ -1,6 +1,6 @@
 ---
 name: escribir-contenido
-description: Guía de estilo y formato para escribir lecciones, preguntas, laboratorios y entrevistas de Aprendeme en JSON. Úsala al crear o editar cualquier fichero de content/units/ (módulos, entrevistas, logros), o cuando el usuario pida nuevas preguntas o labs.
+description: Guía de estilo y formato para escribir lecciones, preguntas y laboratorios de Aprendeme en JSON. Úsala al crear o editar cualquier fichero de content/units/ (módulos, logros), o cuando el usuario pida nuevas preguntas o labs.
 ---
 
 # Escribir contenido de Aprendeme
@@ -10,16 +10,16 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 ## Voz
 
 - **Español de España**, tuteo, frases cortas. Términos técnicos en inglés cuando así se usan en el trabajo (*build*, *pipeline*, *tag*, *healthcheck*), en cursiva solo la primera vez si no son evidentes.
-- Habla un **Senior DevOps que enseña**: directo, práctico, con criterio («en producción…», «en la entrevista…»). Nada de relleno ni de «¡Genial pregunta!».
+- Habla un **Senior DevOps que enseña**: directo, práctico, con criterio («en producción…», «en el trabajo…»). Nada de relleno ni de «¡Genial pregunta!».
 - La personalidad sarcástica es de **Echo** (frases en `academy.json`), no del contenido. Las explicaciones son claras y amables; nunca ridiculizan el error.
 - Texto propio siempre. No copies documentación ni cursos.
 
 ## Lección
 
 - **Un concepto por lección**, 5–10 minutos, 5–8 pasos.
-- `context`: una frase de por qué importa (trabajo real o entrevista).
+- `context`: una frase de por qué importa (trabajo real).
 - Estructura típica: teoría → preguntas sobre esa teoría → (otra teoría → sus preguntas…) → 1 lab. Cada tarjeta va **justo antes** de los pasos que la usan.
-- **Sin preguntas abiertas de entrevista** (`interview`) en las lecciones: solo van en `interview-junior.json` e `interview-mid.json`. El validador lo rechaza.
+- **Sin preguntas abiertas**: el validador las rechaza.
 - **Explica antes de preguntar.** Ninguna pregunta ni lab da por sabido algo (concepto, comando, flag, instrucción, mensaje de error) que no se haya explicado antes en una tarjeta de teoría de la misma lección o en una lección anterior. El validador avisa de los comandos, flags e instrucciones sin explicar; los conceptos revísalos tú.
 - Tarjetas **cortas**: 60–120 palabras, listas breves y un bloque `code` con un ejemplo si ayuda. Diagrama si la estructura se entiende mejor viéndola. Mejor dos tarjetas pequeñas, cada una antes de sus preguntas, que una grande al principio.
 - Los ejemplos de la teoría usan **otros nombres** que el lab (`mi-web` en vez de `web1`), para que el lab no sea copiar y pegar.
@@ -38,7 +38,6 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 | `order` | flujos y secuencias | 3–6 elementos, en orden correcto en el JSON. |
 | `spot-bug` | leer código/config con ojo crítico | Fragmento realista de 4–8 líneas con **un** error; `answerLine` 1-based. |
 | `predict` | entender salidas y errores | Salidas/errores **literales** de la herramienta real. |
-| `interview` | preguntas abiertas, **solo en las entrevistas** (nunca en lecciones) | `modelAnswer` de 60–120 palabras como lo diría un buen candidato; 4–6 `keyPoints` verificables. |
 
 **`explain` refuerza:** 1–2 frases que dicen **por qué** es así y añaden un dato útil (el error exacto, el flag relacionado, la trampa típica). Puede ampliar, pero nunca es la primera vez que aparece algo que la pregunta necesitaba. Se muestra se acierte o se falle, así que no empieces con «¡Correcto!».
 
@@ -55,16 +54,9 @@ Formato exacto: `specs/academia-spec.md` §5. Referencia viva: `content/units/do
 - Troubleshooting: el `setup` reproduce el problema real; ningún objetivo puede estar cumplido al empezar; el primer objetivo suele ser diagnosticar (leer logs, inspeccionar).
 - Todo lo que un lab use (comandos, flags, imágenes, ficheros, mensajes) debe estar en la sección del simulador de la spec de la unidad. Si añades algo nuevo, actualiza la spec.
 
-## Entrevistas
-
-- Dos por unidad: `interview-junior.json` y `interview-mid.json`, `passMark: 70`.
-- 10–12 pasos: ~45 % abiertas, ~35 % rápidas, 2 labs de troubleshooting distintos de los de las lecciones.
-- `relatedLessons` en **cada** paso (lecciones existentes): alimenta el informe de temas flojos.
-- `intro` con la voz de Echo de entrevistador, una o dos frases.
-
 ## IDs
 
-`<unidad>.m<n>`, `<unidad>.m<n>.l<n>`, `<unidad>.m<n>.t<n>`, pasos `<lección>.s<n>` (correlativos), entrevistas `<unidad>.interview.<junior|mid>`. **Nunca cambies un ID publicado**: el progreso del usuario depende de ellos. Para quitar una lección, márcala y pregunta.
+`<unidad>.m<n>`, `<unidad>.m<n>.l<n>`, `<unidad>.m<n>.t<n>`, pasos `<lección>.s<n>` (correlativos). **Nunca cambies un ID publicado**: el progreso del usuario depende de ellos. Para quitar una lección, márcala y pregunta.
 
 ## Checklist antes de dar un módulo por terminado
 

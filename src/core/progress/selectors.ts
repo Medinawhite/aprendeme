@@ -122,7 +122,7 @@ export function recommendations(catalog: Catalog, save: SaveV1, max = 3): Recomm
   for (const u of catalog.units) {
     for (const key of ['junior', 'mid'] as const) {
       const iv = u.interviews[key];
-      if (lastAttempt(save, iv)) continue;
+      if (!iv || lastAttempt(save, iv)) continue;
       const modules = new Set(iv.steps.flatMap((s) => s.relatedLessons.map((l) => u.lessonById.get(l)?.module)));
       const ready = modules.size > 0 && [...modules].every((m) => m && moduleStatus(save, m) === 'completed');
       if (ready) push({ kind: 'interview', unit: u, key, interview: iv });

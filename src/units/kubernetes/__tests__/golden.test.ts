@@ -15,7 +15,7 @@ const labs: { where: string; step: LabStep; troubleshoot: boolean }[] = [];
 for (const m of unit.modules) {
   for (const l of m.lessons) for (const s of l.steps) if (s.type === 'lab') labs.push({ where: l.id, step: s, troubleshoot: s.mode === 'troubleshoot' });
 }
-for (const iv of [unit.interviews.junior, unit.interviews.mid]) {
+for (const iv of Object.values(unit.interviews)) {
   for (const s of iv.steps) if (s.type === 'lab') labs.push({ where: iv.id, step: s as LabStep, troubleshoot: s.mode === 'troubleshoot' });
 }
 

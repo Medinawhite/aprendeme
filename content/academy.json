@@ -76,16 +76,6 @@
       "rule": {
         "type": "comeback"
       }
-    },
-    {
-      "id": "academy.improvement",
-      "title": "Mejora continua",
-      "description": "Sube 10 puntos o más en una entrevista respecto a tu intento anterior.",
-      "icon": "trend-up",
-      "rule": {
-        "type": "interview-improvement",
-        "delta": 10
-      }
     }
   ]
 }

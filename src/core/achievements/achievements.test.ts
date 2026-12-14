@@ -46,18 +46,17 @@ describe('motor de logros (academia-spec §9.2)', () => {
     expect(pending(withLessons(m4))).toContain('docker.dockerfile-artisan');
   });
 
-  it('unit-completed: completar toda la unidad desbloquea todo salvo las entrevistas y lo que pide labs limpios', () => {
+  it('unit-completed: completar toda la unidad desbloquea todo salvo lo que pide labs limpios', () => {
     const all = docker.lessons.map((x) => x.lesson.id);
     const ids = pending(withLessons(all));
     expect(ids).toContain('docker.captain');
     expect(ids).toContain('docker.on-call');
-    expect(ids).not.toContain('docker.junior-ready');
   });
 
   it('reglas de entrevista y comeback', () => {
     const attempts = (...scores: number[]) => scores.map((score) => ({ at: '2026-12-01T00:00:00Z', score, breakdown: {}, weak: [] }));
     const iv = (scores: number[]): SaveV1 => ({ ...emptySave(), interviews: { 'docker.interview.junior': { attempts: attempts(...scores) } } });
-    expect(pending(iv([60, 75]))).toEqual(expect.arrayContaining(['docker.junior-ready', 'academy.improvement']));
+    expect(isAchieved(catalog, iv([60, 75]), rule({ type: 'interview-score', interview: 'docker.interview.junior', min: 70 }))).toBe(true);
     expect(isAchieved(catalog, iv([50, 62]), rule({ type: 'interview-improvement', delta: 10 }))).toBe(true);
     expect(isAchieved(catalog, iv([50, 55]), rule({ type: 'interview-improvement', delta: 10 }))).toBe(false);
     const comeback: SaveV1 = { ...emptySave(), lessons: { 'docker.m1.l1': { ...done, comeback: true } } };

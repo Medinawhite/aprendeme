@@ -93,7 +93,7 @@ export const TrackSchema = z.strictObject({
   levels: z.strictObject({ J: text, 'J/M': text, M: text }),
   mapHeader: text.optional(),
   modules: z.array(z.strictObject({ id, file: text })).min(1),
-  interviews: z.strictObject({ junior: text, mid: text }),
+  interviews: z.strictObject({ junior: text, mid: text }).optional(),
   sandbox: z.strictObject({ setup: z.unknown(), files: strMap.optional() }).optional(),
 });
 

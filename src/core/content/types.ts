@@ -186,7 +186,8 @@ export interface Track {
   /** Cabecera del mapa de la unidad (academia-spec §11.2), p. ej. `$ docker history aprendeme/docker:mid`. */
   mapHeader?: string;
   modules: { id: string; file: string }[];
-  interviews: { junior: string; mid: string };
+  /** Opcional: sin entrevistas, la app no enseña nada de ellas. */
+  interviews?: { junior: string; mid: string } | undefined;
   sandbox?: { setup: unknown; files?: Record<string, string> };
 }
 

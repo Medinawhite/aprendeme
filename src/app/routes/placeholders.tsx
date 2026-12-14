@@ -72,6 +72,7 @@ export function InterviewPlaceholder() {
   const unit = useUnit(unitId);
   if (!unit || !level || !INTERVIEW_KEYS.includes(level)) return <NotFoundPage />;
   const iv = unit.interviews[level as InterviewKey];
+  if (!iv) return <NotFoundPage />;
   return (
     <Shell
       echo="interviewer"
@@ -93,6 +94,8 @@ export function InterviewPlaceholder() {
 }
 
 export function ReportPlaceholder() {
+  const { unit: unitId } = useParams();
+  if (!useUnit(unitId)?.stats.interviews) return <NotFoundPage />;
   return (
     <Shell echo="interviewer" title="Informe de entrevista" back={{ to: paths.interviews(), label: 'Volver a entrevistas' }}>
       <p className={styles.note}>Los informes aparecerán cuando completes una entrevista.</p>

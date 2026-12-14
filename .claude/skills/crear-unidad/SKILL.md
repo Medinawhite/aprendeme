@@ -1,6 +1,6 @@
 ---
 name: crear-unidad
-description: Crea una unidad nueva de la academia Aprendeme (una tecnología como Git, Kubernetes, Terraform o Python) de principio a fin. Temario de 0 a Mid, especificación, contenido JSON, entrevistas, logros, diagramas y simulador. Úsala cuando el usuario pida añadir, crear o preparar una tecnología o unidad nueva.
+description: Crea una unidad nueva de la academia Aprendeme (una tecnología como Git, Kubernetes, Terraform o Python) de principio a fin. Temario de 0 a Mid, especificación, contenido JSON, logros, diagramas y simulador. Úsala cuando el usuario pida añadir, crear o preparar una tecnología o unidad nueva.
 ---
 
 # Crear una unidad de Aprendeme
@@ -15,13 +15,13 @@ Una **unidad** es una tecnología independiente dentro de la academia. Esta skil
 
 ## Paso 1 · Alcance por nivel (pausa)
 
-Define qué sabe hacer alguien al terminar cada nivel en **esta** tecnología, orientado a entrevistas reales:
+Define qué sabe hacer alguien al terminar cada nivel en **esta** tecnología, orientado al trabajo real:
 
 - `J` (Junior): uso diario con soltura y conceptos que siempre preguntan.
 - `J/M` (Junior/Mid): por qué fallan las cosas, buenas prácticas, depuración.
 - `M` (Mid): producción, seguridad, rendimiento, integración con CI/CD y plataformas.
 
-Busca en la web qué se pregunta hoy en entrevistas de esa tecnología si tienes acceso; si no, usa tu conocimiento y dilo. Presenta el alcance al usuario en una tabla y **espera su visto bueno**.
+Busca en la web qué se pide hoy en ofertas de trabajo de esa tecnología si tienes acceso; si no, usa tu conocimiento y dilo. Presenta el alcance al usuario en una tabla y **espera su visto bueno**.
 
 ## Paso 2 · Índice del temario (pausa)
 
@@ -38,7 +38,7 @@ Presenta el índice con niveles y **espera validación**. Ajusta lo que pida el 
 Crea `specs/unidades/<id>-spec.md` con la misma estructura que `docker-spec.md`:
 1. Alcance y objetivos por nivel. 2. Temario con IDs. 3. Ficheros de la unidad.
 4. **Simulador** (si lo hay): estado, `setup`, catálogos de datos, comandos soportados con sus flags y mensajes de error literales, eventos y checks propios. Usa la skill `crear-simulador` para esta sección.
-5. Diagramas (tabla fichero → lección → qué muestra). 6. Logros. 7. Entrevistas.
+5. Diagramas (tabla fichero → lección → qué muestra). 6. Logros.
 
 **Regla de oro:** el simulador debe soportar exactamente lo que piden los labs. Escribe la sección del simulador **después** de diseñar los labs, o revísala al terminar el contenido.
 
@@ -50,9 +50,8 @@ Usa la skill `escribir-contenido`. Para cada módulo:
 3. Enseña al usuario un resumen corto (lecciones, nº de pasos, labs) y sigue. Si el usuario lo pidió, pausa por módulo.
 
 Después:
-- `track.json` (niveles, `mapHeader` con un guiño a la tecnología, módulos, entrevistas, `sandbox`).
-- `interview-junior.json` (≈10–12 pasos) e `interview-mid.json` (≈12): mezcla de preguntas abiertas (~45 %), rápidas (~35 %) y 2 labs de troubleshooting; `relatedLessons` en cada paso; `passMark: 70`. Las preguntas abiertas (`interview`) solo van aquí, nunca en las lecciones.
-- `achievements.json`: primer hito, uno por módulo relevante, troubleshooting (3 y todos), entrevistas Junior y Mid, unidad completa. Solo tipos de regla de academia-spec §9.2.
+- `track.json` (niveles, `mapHeader` con un guiño a la tecnología, módulos, `sandbox`).
+- `achievements.json`: primer hito, uno por módulo relevante, troubleshooting (3 y todos), unidad completa. Solo tipos de regla de academia-spec §9.2.
 - `sim/checks.json` con los nombres de los checks propios (para el validador), y los catálogos de datos que necesite el simulador en `sim/`.
 
 ## Paso 5 · Diagramas
@@ -68,7 +67,7 @@ Usa la skill `crear-simulador` para implementar `src/units/<id>/` y registrarlo 
 1. Añade la unidad a `content/units.json` con `status: "draft"`, su color (distinto de los existentes y legible sobre `#12141A`) e icono.
 2. `python3 tools/validate_content.py` sin errores; tests del simulador en verde; la app arranca y la unidad se recorre entera.
 3. Cambia a `status: "available"`.
-4. Resume al usuario: módulos, lecciones, labs, entrevistas, logros, y cualquier simplificación del simulador que deba conocer.
+4. Resume al usuario: módulos, lecciones, labs, logros, y cualquier simplificación del simulador que deba conocer.
 
 ## Lo que no se hace
 

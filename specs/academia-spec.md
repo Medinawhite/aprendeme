@@ -363,6 +363,8 @@ Cada unidad con simulador ofrece una consola libre (`track.sandbox`), sin objeti
 
 ## 8. Modo entrevista
 
+> **Suspendido hasta nuevo aviso** (14 dic 2026). `interviews` es opcional en `track.json` y hoy ninguna unidad lo declara, así que la app no carga ni enseña entrevistas. Lo escrito está en `archivo/entrevistas/`, con los pasos para reactivarlo.
+
 ### 8.1 Concepto
 
 - **Separado de las lecciones.** Dos por unidad: **Junior** y **Mid**. Sin temporizador.
@@ -587,7 +589,7 @@ Iconos de trazo (24 px, stroke 2) dibujados en SVG o de Lucide. Nada de emoji.
 
 **Fase 3 · Labs:** terminal, editor, motor de checks genéricos, plugin Docker (ver `docker-spec.md`), test automático “cada solución completa su lab”.
 
-**Fase 4 · Entrevistas:** modo entrevista, evaluador `self`, informe e historial.
+**Fase 4 · Entrevistas (suspendida):** modo entrevista, evaluador `self`, informe e historial.
 
 **Fase 5 · Logros, sandbox, ajustes** (export/import) y pulido responsive.
 
