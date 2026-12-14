@@ -1,6 +1,8 @@
 /** Controladores (kubernetes-spec §4.5): acercan lo que hay a lo declarado. Se ejecutan tras cada comando y con cada segundo del reloj. */
 import { nextInt } from '@core/sim';
 import { applications } from './gitops';
+import { builds, imageTriggers } from './openshift';
+import { databases, olm, pipelines } from './operators';
 import { spawnPod, stepPod } from './kubelet';
 import { podFinished, podReady } from './net';
 import { autoscalers, placementReason, placementScore } from './scaling';
@@ -56,6 +58,8 @@ function deployments(s: K8sState): boolean {
   let changed = false;
   for (const d of list(s, 'Deployment')) {
     const desired = (d.spec.replicas ??= 1) as number;
+    // Espera a que un ImageStream le dé la imagen.
+    if ((d.spec.template.spec.containers as Json[]).some((c) => !String(c.image).trim())) continue;
     const sets = replicaSetsOf(s, d);
     let cur = currentRs(s, d);
     const lastRev = Math.max(0, ...sets.map(revisionOf));
@@ -193,7 +197,7 @@ function schedule(s: K8sState, pod: Obj): boolean {
   pod.spec.nodeName = best.name;
   const rt = s.rt[pod.metadata.uid]!;
   rt.scheduledAt = s.clock;
-  rt.ip = `10.244.${s.nodes.indexOf(best)}.${5 + (s.ipCount++ % 240)}`;
+  rt.ip = `${s.cluster.net.pod}.${s.nodes.indexOf(best)}.${5 + (s.ipCount++ % 240)}`;
   record(s, pod, 'Normal', 'Scheduled', `Successfully assigned ${pod.metadata.namespace}/${pod.metadata.name} to ${best.name}`, 'default-scheduler');
   return true;
 }
@@ -207,7 +211,7 @@ function scheduler(s: K8sState): boolean {
 /** Pone a un Service lo que asigna el clúster: IP interna y NodePort. */
 export function defaultService(s: K8sState, svc: Obj): void {
   svc.spec.type ??= 'ClusterIP';
-  if (!svc.spec.clusterIP && svc.spec.type !== 'ExternalName') svc.spec.clusterIP = `10.96.${nextInt(s.rng, 1, 250)}.${nextInt(s.rng, 2, 250)}`;
+  if (!svc.spec.clusterIP && svc.spec.type !== 'ExternalName') svc.spec.clusterIP = `${s.cluster.net.service}.${nextInt(s.rng, 1, 250)}.${nextInt(s.rng, 2, 250)}`;
   for (const p of (svc.spec.ports ?? []) as Json[]) {
     p.protocol ??= 'TCP';
     p.targetPort ??= p.port;
@@ -222,7 +226,7 @@ export function settle(s: K8sState): void {
   for (let i = 0; i < 50; i++) {
     const a = deployments(s);
     const b = replicaSets(s);
-    const rest = [statefulSets, daemonSets, jobs, claims, scheduler].map((step) => step(s));
+    const rest = [builds, imageTriggers, databases, statefulSets, daemonSets, jobs, claims, scheduler].map((step) => step(s));
     if (!a && !b && !rest.some(Boolean)) return;
   }
   throw new Error('simulador: los controladores no convergen');
@@ -235,6 +239,8 @@ export function advance(s: K8sState, seconds: number): void {
     cronJobs(s);
     autoscalers(s);
     applications(s);
+    olm(s);
+    pipelines(s);
     settle(s);
   }
 }

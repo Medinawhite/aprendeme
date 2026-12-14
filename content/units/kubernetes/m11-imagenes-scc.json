@@ -1,0 +1,815 @@
+{
+  "id": "kubernetes.m11",
+  "unit": "kubernetes",
+  "title": "Imágenes y SCC",
+  "level": "J/M",
+  "summary": "Por qué una imagen falla solo en OpenShift y cómo adaptarla, cifrar las Routes, promocionar versiones y construir desde el código.",
+  "lessons": [
+    {
+      "id": "kubernetes.m11.l1",
+      "title": "SCC y UID arbitrario",
+      "level": "J/M",
+      "minutes": 11,
+      "tags": [
+        "scc",
+        "uid",
+        "restricted-v2"
+      ],
+      "context": "«En mi Kubernetes funcionaba.» Nueve de cada diez veces, la explicación está en esta lección.",
+      "steps": [
+        {
+          "id": "kubernetes.m11.l1.s1",
+          "type": "theory",
+          "title": "Un usuario que no has elegido",
+          "body": "En OpenShift, un contenedor normal **no** corre con el usuario que dice su imagen. Cada Project tiene reservado un rango de UID, y el clúster asigna uno de ese rango: algo como `1000650000`. Es el **UID arbitrario**.\n\n¿Para qué? Si alguien escapa de un contenedor, se encuentra en el nodo siendo un usuario sin ningún permiso, y distinto al de los demás proyectos.\n\nLa otra mitad del truco: ese usuario siempre pertenece al **grupo 0**. Por eso, lo que la imagen deje abierto al grupo 0 lo podrá usar.",
+          "diagram": "scc-uid.svg"
+        },
+        {
+          "id": "kubernetes.m11.l1.s2",
+          "type": "mcq",
+          "prompt": "Una imagen declara `USER 1001`. La despliegas en OpenShift sin configurar nada más. ¿Con qué UID corre?",
+          "options": [
+            "Con el 1001",
+            "Con uno del rango del Project",
+            "Con el 0",
+            "Con el 65534, el usuario `nobody`"
+          ],
+          "answer": 1,
+          "explain": "El `USER` de la imagen se ignora con la configuración por defecto. Lo que se mantiene es el grupo 0."
+        },
+        {
+          "id": "kubernetes.m11.l1.s3",
+          "type": "truefalse",
+          "prompt": "Aunque el UID sea arbitrario, el proceso pertenece al grupo 0.",
+          "answer": true,
+          "explain": "El grupo 0 no da privilegios de root: solo es el grupo propietario habitual de los ficheros. Es el punto de apoyo para adaptar imágenes."
+        },
+        {
+          "id": "kubernetes.m11.l1.s4",
+          "type": "theory",
+          "title": "Quién lo decide: las SCC",
+          "body": "Una **Security Context Constraint** (SCC) es la lista de lo que un Pod puede pedir: usuario, privilegios, tipos de volumen… OpenShift revisa cada Pod, busca una SCC que le valga y apunta cuál ha usado en la anotación `openshift.io/scc`.\n\n- **`restricted-v2`**: la de por defecto para todos. Sin root y con el UID del rango.\n- `nonroot-v2`: deja elegir usuario, mientras no sea root.\n- `anyuid`: cualquier usuario, **incluido root**.\n- `privileged`: sin límites. Solo para piezas del propio clúster.\n\nHace un trabajo parecido al de Pod Security, con una diferencia: la SCC además **completa** el Pod con lo que falta.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get pod blog-7c5d -o jsonpath='{.metadata.annotations.openshift\\.io/scc}'\noc exec blog-7c5d -- id"
+          }
+        },
+        {
+          "id": "kubernetes.m11.l1.s5",
+          "type": "mcq",
+          "prompt": "¿Dónde ves qué SCC se ha aplicado a un Pod?",
+          "options": [
+            "En la anotación `openshift.io/scc` del Pod",
+            "En los logs del contenedor",
+            "En el nombre del Pod",
+            "En `oc get nodes`"
+          ],
+          "answer": 0,
+          "explain": "`oc describe pod` la muestra entre las anotaciones. Si no es la que esperabas, ya tienes por dónde empezar."
+        },
+        {
+          "id": "kubernetes.m11.l1.s6",
+          "type": "fill",
+          "prompt": "Comprueba con qué usuario corre un Pod:",
+          "template": "oc exec web-7c5d -- ___",
+          "answers": [
+            "id"
+          ],
+          "explain": "Verás algo como `uid=1000650000(1000650000) gid=0(root)`. El `root` de ahí es el nombre del grupo 0."
+        },
+        {
+          "id": "kubernetes.m11.l1.s7",
+          "type": "theory",
+          "title": "La salida fácil que no debes tomar",
+          "body": "Buscando el error en internet, encontrarás enseguida esta receta:\n\n`oc adm policy add-scc-to-user anyuid -z default`\n\nFunciona, y por eso es peligrosa. Permite correr como root a **todos** los Pods de ese proyecto que usen la cuenta `default`.\n\nEl orden correcto:\n\n1. Buscar una variante de la imagen preparada: *unprivileged*, *rootless* o una de Red Hat (UBI).\n2. **Adaptar** la imagen, si es tuya. Es la lección siguiente.\n3. Como último recurso, una SCC más amplia para una ServiceAccount **propia** de esa app, y dejarlo por escrito."
+        },
+        {
+          "id": "kubernetes.m11.l1.s8",
+          "type": "mcq",
+          "prompt": "Una imagen de un proveedor solo funciona como root y no hay alternativa. ¿Cuál es la opción menos mala?",
+          "options": [
+            "Dar `anyuid` a la cuenta `default` del proyecto",
+            "Dar `privileged` a todo el clúster",
+            "Desactivar las SCC",
+            "Dar `anyuid` a una ServiceAccount creada solo para esa app"
+          ],
+          "answer": 3,
+          "explain": "Se acota el riesgo a esa app y queda claro quién tiene el permiso, y por qué."
+        },
+        {
+          "id": "kubernetes.m11.l1.s9",
+          "type": "lab",
+          "title": "¿Quién soy aquí dentro?",
+          "mode": "guided",
+          "brief": "La app **`web`** corre en el proyecto **`tienda`**. Averigua **qué SCC** se le ha aplicado, con **qué usuario** corre de verdad y cuál es el **rango de UID** reservado para el proyecto.",
+          "goals": [
+            {
+              "text": "Encuentra la SCC del Pod",
+              "check": {
+                "ran": "^(oc|kubectl) (describe (pods?|po)\\b|get (pods?|po)\\b.*(-o|--output))"
+              }
+            },
+            {
+              "text": "Comprueba el usuario desde dentro",
+              "check": {
+                "ran": "^(oc|kubectl) (exec|rsh) .*\\bid$"
+              }
+            },
+            {
+              "text": "Consulta el rango de UID del proyecto",
+              "check": {
+                "ran": "^(oc|kubectl) (describe|get) (projects?|namespaces?|ns)\\b.*(tienda|yaml|json)"
+              }
+            }
+          ],
+          "hints": [
+            "`oc describe pod -l deployment=web` enseña las anotaciones.",
+            "`oc exec deploy/web -- id`",
+            "`oc describe project tienda` incluye `openshift.io/sa.scc.uid-range`. Compáralo con el UID de antes."
+          ],
+          "solution": [
+            "oc get pods",
+            "oc get pods -l deployment=web -o jsonpath='{.items[0].metadata.annotations.openshift\\.io/scc}'",
+            "oc exec deploy/web -- id",
+            "oc describe project tienda"
+          ],
+          "outro": "El UID es el primero del rango. En otro proyecto, la misma imagen correría con otro distinto.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "commands": [
+              "oc new-app --image=nginxinc/nginx-unprivileged:1.27 --name=web"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m11.l2",
+      "title": "Adaptar una imagen",
+      "level": "J/M",
+      "minutes": 11,
+      "tags": [
+        "dockerfile",
+        "grupo 0",
+        "permisos"
+      ],
+      "context": "Dos líneas en el Dockerfile y tu imagen funciona en OpenShift y en cualquier otro sitio. No hay excusa para pedir `anyuid`.",
+      "steps": [
+        {
+          "id": "kubernetes.m11.l2.s1",
+          "type": "theory",
+          "title": "El problema, en una frase",
+          "body": "Tu Dockerfile crea una carpeta, la pone a nombre del usuario `1001` y la app escribe en ella. En OpenShift el proceso no es el `1001`, sino el `1000650000`. Resultado: **`Permission denied`**.\n\nNo sabes qué UID tocará, pero sí sabes el grupo: **0**. La solución es dar al grupo los mismos permisos que al dueño:\n\n`RUN chgrp -R 0 /app/datos && chmod -R g=u /app/datos`\n\n- `chgrp -R 0`: la carpeta pasa a ser del grupo 0.\n- `chmod -R g=u`: el grupo puede lo mismo que el usuario.\n\nAplícalo solo a lo que la app necesita **escribir**, no a todo el disco. Si `WORKDIR`, `COPY` o `CMD` te suenan a nuevo, están explicados en la unidad de Docker."
+        },
+        {
+          "id": "kubernetes.m11.l2.s2",
+          "type": "mcq",
+          "prompt": "¿Por qué no basta con `chown 1001 /app/datos`?",
+          "options": [
+            "Porque `chown` no funciona en un Dockerfile",
+            "Porque en OpenShift el proceso no corre como 1001",
+            "Porque la carpeta se borra al arrancar",
+            "Porque hace falta un PVC"
+          ],
+          "answer": 1,
+          "explain": "El dueño da igual si el proceso es otro. Lo que sí comparten es el grupo 0."
+        },
+        {
+          "id": "kubernetes.m11.l2.s3",
+          "type": "fill",
+          "prompt": "Da al grupo los mismos permisos que al dueño:",
+          "template": "RUN chgrp -R 0 /app/datos && chmod -R ___ /app/datos",
+          "answers": [
+            "g=u"
+          ],
+          "explain": "`g=u` copia los permisos que ya tenga el usuario. Es más limpio que un `777`, que abriría la carpeta a todo el mundo."
+        },
+        {
+          "id": "kubernetes.m11.l2.s4",
+          "type": "theory",
+          "title": "El resto de la lista",
+          "body": "Para que una imagen vaya bien en OpenShift, y de paso sea más segura en todas partes:\n\n- `USER` con un **número**, no con un nombre. Así Kubernetes puede comprobar que no es root.\n- Puerto **por encima del 1024**: 8080 en vez de 80.\n- Logs a la **salida estándar**, no a ficheros.\n- Datos en un **volumen**, no en el disco del contenedor.\n- No dar por hecho que el usuario tiene nombre o carpeta propia.\n\nLas imágenes base **UBI** de Red Hat ya vienen pensadas así y se pueden usar gratis.",
+          "code": {
+            "lang": "dockerfile",
+            "text": "FROM registry.access.redhat.com/ubi9/python-312\nUSER 0\nCOPY . /opt/blog\nRUN chgrp -R 0 /opt/blog/cache && chmod -R g=u /opt/blog/cache\nUSER 1001\nEXPOSE 8080"
+          }
+        },
+        {
+          "id": "kubernetes.m11.l2.s5",
+          "type": "spot-bug",
+          "prompt": "Esta imagen falla en OpenShift con `Permission denied` al escribir en `/srv/cache`. ¿Qué línea hay que cambiar?",
+          "lang": "yaml",
+          "code": "FROM registry.access.redhat.com/ubi9/nodejs-20\nUSER 0\nRUN mkdir /srv/cache\nRUN chown 1001:1001 /srv/cache\nUSER 1001\nCMD [\"node\", \"app.js\"]",
+          "answerLine": 4,
+          "explain": "Da la carpeta a un usuario y a un grupo que el proceso no tendrá. Lo que hace falta es `chgrp -R 0` y `chmod -R g=u`."
+        },
+        {
+          "id": "kubernetes.m11.l2.s6",
+          "type": "theory",
+          "title": "Construir dentro del clúster",
+          "body": "OpenShift puede construir la imagen por ti, sin Docker en tu máquina. Con un **build binario** le envías la carpeta:\n\n- `oc new-build --binary --name=blog`: prepara la receta, que se llama **BuildConfig**.\n- `oc start-build blog --from-dir=. --follow`: sube la carpeta, construye y enseña los logs.\n\nLa imagen queda en el registro interno, con el nombre `blog:latest`. Si hay un despliegue pendiente de ese nombre, **se actualiza solo** al terminar.",
+          "code": {
+            "lang": "bash",
+            "text": "oc new-build --binary --name=blog\noc start-build blog --from-dir=. --follow"
+          }
+        },
+        {
+          "id": "kubernetes.m11.l2.s7",
+          "type": "truefalse",
+          "prompt": "Para construir una imagen con `oc start-build --from-dir` necesitas Docker instalado.",
+          "answer": false,
+          "explain": "Se construye en un Pod del clúster. Tu máquina solo envía los ficheros."
+        },
+        {
+          "id": "kubernetes.m11.l2.s8",
+          "type": "lab",
+          "title": "Arregla el contador de visitas",
+          "mode": "editor",
+          "brief": "La app **`visitas`** se construye desde la carpeta `app` y está en `CrashLoopBackOff`. **Mira** por qué, corrige `app/Dockerfile` **sin** pedir permisos especiales y lanza el build otra vez. El despliegue cogerá la imagen nueva solo.",
+          "goals": [
+            {
+              "text": "Encuentra el motivo en los logs",
+              "check": {
+                "ran": "^(oc|kubectl) logs (?!.*(bc|build)).*visitas|^(oc|kubectl) logs -l"
+              }
+            },
+            {
+              "text": "El Dockerfile da permisos al grupo 0",
+              "check": {
+                "file": {
+                  "path": "app/Dockerfile",
+                  "regex": "chgrp[^\\n]*\\b0\\b|:0\\b|chown[^\\n]*:0"
+                }
+              }
+            },
+            {
+              "text": "`visitas` funciona con la SCC por defecto",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "visitas",
+                      "ready": 1
+                    }
+                  },
+                  {
+                    "pod": {
+                      "selector": "deployment=visitas",
+                      "ready": true,
+                      "scc": "restricted-v2"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`oc logs deploy/visitas` dice en qué ruta no puede escribir.",
+            "Después del `mkdir`: `RUN chgrp -R 0 /app/datos && chmod -R g=u /app/datos`.",
+            "`oc start-build visitas --from-dir=app --follow` y `oc get pods`."
+          ],
+          "solution": [
+            "oc get pods",
+            "oc logs deploy/visitas",
+            "oc start-build visitas --from-dir=app --follow",
+            "oc rollout status deployment/visitas",
+            "oc get pods"
+          ],
+          "outro": "Una línea en el Dockerfile. Y esa imagen sigue funcionando igual en cualquier Kubernetes.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "commands": [
+              "oc new-build --binary --name=visitas",
+              "oc start-build visitas --from-dir=app --follow",
+              "oc new-app visitas --name=visitas"
+            ]
+          },
+          "files": {
+            "app/Dockerfile": "FROM registry.access.redhat.com/ubi9/nodejs-20\nUSER 0\nWORKDIR /app\nCOPY . .\nRUN mkdir -p /app/datos\n# aquí: que el grupo 0 pueda escribir en /app/datos\nUSER 1001\nEXPOSE 8080\nCMD [\"node\", \"server.js\"]\n",
+            "app/server.js": "const fs = require('fs');\nconst http = require('http');\n\n// Cuenta las visitas en un fichero\nfs.writeFileSync('/app/datos/visitas.txt', '0');\n\nhttp.createServer((req, res) => {\n  fs.appendFileSync('/app/datos/visitas.txt', '1');\n  res.end('Hola desde la app');\n}).listen(8080);\n\nconsole.log('Visitas escuchando en el 8080');\n"
+          },
+          "editable": [
+            "app/Dockerfile"
+          ],
+          "openFile": "app/Dockerfile",
+          "solutionFiles": {
+            "app/Dockerfile": "FROM registry.access.redhat.com/ubi9/nodejs-20\nUSER 0\nWORKDIR /app\nCOPY . .\nRUN mkdir -p /app/datos\nRUN chgrp -R 0 /app/datos && chmod -R g=u /app/datos\nUSER 1001\nEXPOSE 8080\nCMD [\"node\", \"server.js\"]\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m11.l3",
+      "title": "TLS en Routes",
+      "level": "J/M",
+      "minutes": 9,
+      "tags": [
+        "tls",
+        "edge",
+        "passthrough",
+        "reencrypt"
+      ],
+      "context": "Tres nombres para una sola pregunta: ¿dónde se quita el cifrado?",
+      "steps": [
+        {
+          "id": "kubernetes.m11.l3.s1",
+          "type": "theory",
+          "title": "Tres formas de cifrar",
+          "body": "Una Route con HTTPS tiene que decidir **dónde se descifra**:\n\n- **edge**: en el router. De ahí al Pod va sin cifrar. La más sencilla, y la habitual.\n- **passthrough**: en el Pod. El router pasa el tráfico sin abrirlo, así que la app necesita su propio certificado.\n- **reencrypt**: las dos. El router lo abre y lo vuelve a cifrar con otro certificado hasta el Pod.\n\nCon *passthrough*, el router no ve la petición: no puede enrutar por ruta ni añadir cabeceras.",
+          "diagram": "route-tls.svg"
+        },
+        {
+          "id": "kubernetes.m11.l3.s2",
+          "type": "mcq",
+          "prompt": "Una norma exige que el tráfico vaya cifrado también **dentro** del clúster, y necesitas enrutar por ruta. ¿Qué eliges?",
+          "options": [
+            "`edge`",
+            "`passthrough`",
+            "`reencrypt`",
+            "Una Route sin TLS"
+          ],
+          "answer": 2,
+          "explain": "El router tiene que abrirlo para ver la ruta, y después volver a cifrarlo. `passthrough` cifra, pero es ciego a las rutas."
+        },
+        {
+          "id": "kubernetes.m11.l3.s3",
+          "type": "truefalse",
+          "prompt": "Con una Route `edge`, la aplicación tiene que tener el certificado.",
+          "answer": false,
+          "explain": "El certificado está en el router. La app sigue hablando HTTP normal y ni se entera."
+        },
+        {
+          "id": "kubernetes.m11.l3.s4",
+          "type": "theory",
+          "title": "Crear una Route segura",
+          "body": "`oc expose` solo crea Routes HTTP. Para cifrar se usa `oc create route`:\n\n`oc create route edge blog --service=blog`\n\nSi no das un certificado, se usa el **comodín del clúster**, que vale para todo `*.apps.example.com`. Para un dominio propio, añade `--hostname`, `--cert` y `--key`.\n\n¿Y quien entre por HTTP? Lo decide `--insecure-policy`:\n\n- `None`: no se atiende. Es lo que pasa si no dices nada.\n- `Redirect`: se le envía a HTTPS. **Casi siempre quieres esta.**\n- `Allow`: se sirve también sin cifrar.\n\nPara probarlo, `curl -I` enseña solo las cabeceras de la respuesta. Con un certificado de pruebas, súmale `-k`: `curl -kI`.",
+          "code": {
+            "lang": "bash",
+            "text": "oc create route edge blog --service=blog \\\n  --insecure-policy=Redirect\ncurl -I http://blog-marketing.apps.example.com"
+          }
+        },
+        {
+          "id": "kubernetes.m11.l3.s5",
+          "type": "fill",
+          "prompt": "Haz que el tráfico HTTP se redirija a HTTPS:",
+          "template": "oc create route edge web --service=web --insecure-policy=___",
+          "answers": [
+            "Redirect"
+          ],
+          "explain": "El router responde un `302` con la dirección `https://`. Con mayúscula inicial: es un valor, no una opción."
+        },
+        {
+          "id": "kubernetes.m11.l3.s6",
+          "type": "mcq",
+          "prompt": "Creas una Route `edge` sin `--insecure-policy`. Alguien entra por `http://`. ¿Qué ve?",
+          "options": [
+            "La página «Application is not available»",
+            "La app, sin cifrar",
+            "Una redirección a HTTPS",
+            "Un aviso de certificado"
+          ],
+          "answer": 0,
+          "explain": "Por defecto, HTTP no se atiende. Parece una caída y es solo una opción que falta."
+        },
+        {
+          "id": "kubernetes.m11.l3.s7",
+          "type": "lab",
+          "title": "Candado y redirección",
+          "mode": "guided",
+          "brief": "**`web`** tiene su Service en el proyecto **`tienda`**, pero ninguna Route. Crea una Route **`web`** de tipo **edge** que **redirija** el HTTP a HTTPS. Comprueba las dos cosas con `curl`: que HTTPS responde y que HTTP redirige.",
+          "goals": [
+            {
+              "text": "La Route `web` es `edge` y redirige",
+              "check": {
+                "resource": {
+                  "kind": "Route",
+                  "name": "web",
+                  "match": {
+                    "spec.tls.termination": "edge",
+                    "spec.tls.insecureEdgeTerminationPolicy": "Redirect"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Responde por HTTPS",
+              "check": {
+                "event": "^curl:host>web-tienda\\.apps\\.lab\\.example\\.com:443\\S*:200$"
+              }
+            },
+            {
+              "text": "El HTTP redirige",
+              "check": {
+                "event": "^curl:host>web-tienda\\.apps\\.lab\\.example\\.com:302$"
+              }
+            }
+          ],
+          "hints": [
+            "`oc create route edge <nombre> --service=<service> --insecure-policy=…`",
+            "`oc get route web` te da la dirección. El certificado del lab no es de confianza: `curl -k`.",
+            "`curl -kI https://web-tienda.apps.lab.example.com` y `curl -I http://web-tienda.apps.lab.example.com`."
+          ],
+          "solution": [
+            "oc create route edge web --service=web --insecure-policy=Redirect",
+            "oc get route web",
+            "curl -kI https://web-tienda.apps.lab.example.com",
+            "curl -I http://web-tienda.apps.lab.example.com"
+          ],
+          "outro": "La cabecera `Location` de la segunda respuesta es todo lo que necesita el navegador.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "commands": [
+              "oc new-app --image=nginxinc/nginx-unprivileged:1.27 --name=web"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m11.l4",
+      "title": "ImageStreams",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "imagestream",
+        "oc tag",
+        "triggers"
+      ],
+      "context": "¿Qué imagen exacta está en producción? Si tu respuesta es «la latest», esta lección te interesa.",
+      "steps": [
+        {
+          "id": "kubernetes.m11.l4.s1",
+          "type": "theory",
+          "title": "Un nombre fijo para algo que cambia",
+          "body": "Un **ImageStream** es una lista de nombres dentro del clúster. Cada tag, como `api:prod`, apunta a una imagen **exacta**, identificada por su *digest*: la huella de su contenido.\n\nNo guarda la imagen: guarda **a cuál apunta** y a cuáles apuntó antes. Lo que aporta:\n\n- Aunque alguien cambie el tag en el registro de fuera, lo tuyo no se mueve hasta que tú lo digas.\n- Queda el **historial** de cada tag.\n- Puede **avisar**: cuando el tag cambia, los despliegues se actualizan."
+        },
+        {
+          "id": "kubernetes.m11.l4.s2",
+          "type": "mcq",
+          "prompt": "Tu Deployment usa `api:prod` a través de un ImageStream. El proveedor sobrescribe el tag en su registro. ¿Qué pasa con tu app?",
+          "options": [
+            "Se actualiza en el momento",
+            "Falla con `ImagePullBackOff`",
+            "Nada, hasta que importes o reetiquetes",
+            "Se borra el ImageStream"
+          ],
+          "answer": 2,
+          "explain": "El ImageStream apunta a un digest concreto. Que el nombre de fuera cambie no te afecta."
+        },
+        {
+          "id": "kubernetes.m11.l4.s3",
+          "type": "theory",
+          "title": "Importar y etiquetar",
+          "body": "- `oc import-image blog:2.1 --from=registro.example.com/blog:2.1 --confirm`: trae la referencia de una imagen externa. `--confirm` hace falta la primera vez, para crear el ImageStream.\n- `oc tag blog:2.1 blog:prod`: hace que `prod` apunte a lo mismo que `2.1`.\n- `oc describe imagestream blog`: enseña los tags, su origen y el historial.\n\nEse `oc tag` es una forma muy limpia de **promocionar**: la misma imagen que se probó pasa a producción, sin reconstruirla. Y volver atrás es otro `oc tag`, a la versión anterior.",
+          "code": {
+            "lang": "bash",
+            "text": "oc import-image blog:2.1 --from=registro.example.com/blog:2.1 --confirm\noc tag blog:2.1 blog:prod\noc describe imagestream blog"
+          }
+        },
+        {
+          "id": "kubernetes.m11.l4.s4",
+          "type": "fill",
+          "prompt": "Promociona la versión 2.1 a producción:",
+          "template": "oc ___ blog:2.1 blog:prod",
+          "answers": [
+            "tag"
+          ],
+          "explain": "Primero el origen y después el destino. No se copia nada: solo cambia a dónde apunta `prod`."
+        },
+        {
+          "id": "kubernetes.m11.l4.s5",
+          "type": "truefalse",
+          "prompt": "`oc tag blog:2.1 blog:prod` construye una imagen nueva.",
+          "answer": false,
+          "explain": "Los dos nombres pasan a apuntar al mismo digest. Así tienes la certeza de que se despliega exactamente lo que se probó."
+        },
+        {
+          "id": "kubernetes.m11.l4.s6",
+          "type": "theory",
+          "title": "Que el despliegue se entere",
+          "body": "Un Deployment no sabe nada de ImageStreams por sí solo. Se lo dices con un **trigger**:\n\n`oc set triggers deployment/blog --from-image=blog:prod -c blog`\n\n`-c` es el contenedor que cambia. A partir de ahí, cada vez que `blog:prod` apunte a otra imagen, OpenShift cambia el Deployment y empieza un rollout. Las apps creadas con `oc new-app` ya lo traen puesto.\n\nSi despliegas con **GitOps**, ten cuidado: el trigger cambia el Deployment por su cuenta y tu agente verá una diferencia con Git. Elige uno de los dos."
+        },
+        {
+          "id": "kubernetes.m11.l4.s7",
+          "type": "mcq",
+          "prompt": "Con el trigger puesto sobre `blog:prod`, ejecutas `oc tag blog:2.2 blog:prod`. ¿Qué ocurre?",
+          "options": [
+            "Nada hasta hacer `oc apply`",
+            "Se borran los Pods de golpe",
+            "Se construye la imagen 2.2",
+            "Empieza un rollout hacia la 2.2"
+          ],
+          "answer": 3,
+          "explain": "Como cualquier otra actualización: Pods nuevos poco a poco, y `rollout undo` si sale mal."
+        },
+        {
+          "id": "kubernetes.m11.l4.s8",
+          "type": "lab",
+          "title": "Promociona una versión",
+          "mode": "guided",
+          "brief": "**`api`** corre con una imagen escrita a mano. Importa **`ghcr.io/acme/api:1.0`** como `api:1.0`, etiquétala como **`api:prod`** y pon un **trigger** al Deployment sobre `api:prod`. Después importa la **`1.1`**, haz que `api:prod` apunte a ella y comprueba que el despliegue se actualiza **solo**.",
+          "goals": [
+            {
+              "text": "`api:prod` existe y el Deployment la sigue",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "ImageStreamTag",
+                      "name": "api:prod"
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "api",
+                      "match": {
+                        "metadata.annotations[image.openshift.io/triggers]": {
+                          "regex": "api:prod"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`api:1.1` está importada",
+              "check": {
+                "resource": {
+                  "kind": "ImageStreamTag",
+                  "name": "api:1.1"
+                }
+              }
+            },
+            {
+              "text": "`api` corre con la 1.1 sin haber tocado el Deployment",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "api",
+                      "ready": 1,
+                      "image": "ghcr.io/acme/api:1.1"
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "api",
+                      "match": {
+                        "metadata.annotations[image.openshift.io/triggers]": {
+                          "regex": "api:prod"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`oc import-image api:1.0 --from=ghcr.io/acme/api:1.0 --confirm` y `oc tag api:1.0 api:prod`.",
+            "`oc set triggers deployment/api --from-image=api:prod -c api`",
+            "Repite la importación con `1.1` y después `oc tag api:1.1 api:prod`. `oc rollout status deployment/api` te deja ver el cambio."
+          ],
+          "solution": [
+            "oc import-image api:1.0 --from=ghcr.io/acme/api:1.0 --confirm",
+            "oc tag api:1.0 api:prod",
+            "oc set triggers deployment/api --from-image=api:prod -c api",
+            "oc rollout status deployment/api",
+            "oc import-image api:1.1 --from=ghcr.io/acme/api:1.1 --confirm",
+            "oc tag api:1.1 api:prod",
+            "oc rollout status deployment/api",
+            "oc describe imagestream api"
+          ],
+          "outro": "Un cambio de etiqueta, un despliegue. Y `oc describe imagestream api` recuerda a qué apuntaba antes.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  selector:\n    app: api\n  ports:\n    - port: 3000\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m11.l5",
+      "title": "BuildConfig y S2I",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "s2i",
+        "buildconfig",
+        "builder"
+      ],
+      "context": "Del repositorio a una app funcionando, sin escribir un Dockerfile. Suena a magia, y conviene saber dónde está el truco.",
+      "steps": [
+        {
+          "id": "kubernetes.m11.l5.s1",
+          "type": "theory",
+          "title": "Source-to-Image",
+          "body": "**S2I** junta dos cosas: tu **código** y una **imagen constructora**. La constructora ya sabe compilar y arrancar un lenguaje: instala dependencias, prepara el resultado y deja una imagen lista.\n\nLa orden lleva las dos, separadas por una virgulilla:\n\n`oc new-app <constructora>~<repositorio> --name=blog`\n\nCon eso se crean el BuildConfig, el ImageStream, el Deployment y el Service. El primer build empieza al momento, y los Pods aparecen cuando termina.",
+          "diagram": "s2i-build.svg"
+        },
+        {
+          "id": "kubernetes.m11.l5.s2",
+          "type": "mcq",
+          "prompt": "¿Qué necesita tener el repositorio para construirlo con S2I?",
+          "options": [
+            "Un Dockerfile",
+            "Un chart de Helm",
+            "Código organizado como espera la constructora, p. ej. con su `package.json`",
+            "Un Deployment de OpenShift"
+          ],
+          "answer": 2,
+          "explain": "La constructora busca lo habitual en su lenguaje. Para Node.js, un `package.json`; para Python, un `requirements.txt`."
+        },
+        {
+          "id": "kubernetes.m11.l5.s3",
+          "type": "theory",
+          "title": "El BuildConfig",
+          "body": "La receta queda guardada en un **BuildConfig** (`bc`): de dónde sale el código, cómo se construye y a qué ImageStream va.\n\nCada ejecución es un **Build**, numerado: `blog-1`, `blog-2`… y corre en un Pod.\n\n- `oc logs -f buildconfig/blog`: sigue el último build.\n- `oc start-build blog`: lanza otro, por ejemplo tras un cambio en el código.\n- `oc get builds`: el historial, con su estado.\n\nSe puede disparar solo con un *webhook* desde tu repositorio.",
+          "code": {
+            "lang": "bash",
+            "text": "oc new-app registry.access.redhat.com/ubi9/python-312~https://git.example.com/blog \\\n  --name=blog\noc logs -f buildconfig/blog"
+          }
+        },
+        {
+          "id": "kubernetes.m11.l5.s4",
+          "type": "fill",
+          "prompt": "Sigue los logs del build de `api`:",
+          "template": "oc logs -f ___/api",
+          "answers": [
+            "buildconfig",
+            "bc"
+          ],
+          "explain": "Si un build falla, el motivo está ahí, casi siempre en las últimas líneas."
+        },
+        {
+          "id": "kubernetes.m11.l5.s5",
+          "type": "predict",
+          "prompt": "Has lanzado `oc new-app` con S2I hace diez segundos. ¿Qué ves?",
+          "command": "oc get pods",
+          "options": [
+            "NAME          READY   STATUS    RESTARTS   AGE\napi-1-build   1/1     Running   0          10s",
+            "NAME                   READY   STATUS             RESTARTS   AGE\napi-6f9c7d5b4c-k2x7p   0/1     CrashLoopBackOff   1          10s",
+            "NAME                   READY   STATUS    RESTARTS   AGE\napi-6f9c7d5b4c-k2x7p   1/1     Running   0          10s",
+            "No resources found in tienda namespace."
+          ],
+          "answer": 0,
+          "explain": "Primero corre el Pod que construye. La app no puede arrancar hasta que su imagen exista."
+        },
+        {
+          "id": "kubernetes.m11.l5.s6",
+          "type": "theory",
+          "title": "¿Es la mejor opción?",
+          "body": "S2I es cómodo para empezar y para equipos que no quieren mantener Dockerfiles. También tiene sus límites: dependes de que exista una constructora para tu lenguaje, y los BuildConfig **solo existen en OpenShift**.\n\nHoy es frecuente construir en el CI con un **Dockerfile** y usar OpenShift solo para ejecutar. Para construir dentro del clúster, Red Hat orienta los proyectos nuevos a **Builds for OpenShift** (Shipwright) y a **Pipelines**.\n\nSaber leer un BuildConfig sigue siendo útil: están por todas partes."
+        },
+        {
+          "id": "kubernetes.m11.l5.s7",
+          "type": "truefalse",
+          "prompt": "Un BuildConfig se puede aplicar tal cual en cualquier clúster de Kubernetes.",
+          "answer": false,
+          "explain": "Es un recurso propio de OpenShift, del grupo `build.openshift.io`. En Kubernetes verías `no matches for kind \"BuildConfig\"`."
+        },
+        {
+          "id": "kubernetes.m11.l5.s8",
+          "type": "lab",
+          "title": "Del código a la URL",
+          "mode": "guided",
+          "brief": "El repositorio **`https://github.com/acme/api-node`** tiene una app de Node.js. Despliégala como **`api`** con S2I, usando la constructora **`registry.access.redhat.com/ubi9/nodejs-20`**. Sigue el build hasta que termine, publícala con una Route y comprueba que responde en **`/salud`**.",
+          "goals": [
+            {
+              "text": "El build de `api` termina bien",
+              "check": {
+                "resource": {
+                  "kind": "Build",
+                  "match": {
+                    "status.phase": "Complete"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`api` está lista",
+              "check": {
+                "workload": {
+                  "name": "api",
+                  "ready": 1
+                }
+              }
+            },
+            {
+              "text": "Responde en `/salud` desde fuera",
+              "check": {
+                "event": "^curl:host>api-tienda\\.apps\\.lab\\.example\\.com/salud:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`oc new-app <constructora>~<repositorio> --name=api`, sin espacios alrededor de la virgulilla.",
+            "`oc logs -f buildconfig/api` espera a que el build acabe.",
+            "`oc expose service/api` y `curl http://api-tienda.apps.lab.example.com/salud`."
+          ],
+          "solution": [
+            "oc new-app registry.access.redhat.com/ubi9/nodejs-20~https://github.com/acme/api-node --name=api",
+            "oc get pods",
+            "oc logs -f buildconfig/api",
+            "oc rollout status deployment/api",
+            "oc expose service/api",
+            "curl http://api-tienda.apps.lab.example.com/salud"
+          ],
+          "outro": "Código, imagen, despliegue y dirección, sin un solo Dockerfile. Cuando cambie el código, `oc start-build api`.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m11.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: falla solo en OpenShift",
+      "level": "J/M",
+      "minutes": 11,
+      "tags": [
+        "scc",
+        "permission denied",
+        "unprivileged"
+      ],
+      "context": "El mismo YAML lleva meses en otro clúster sin un fallo. Aquí no arranca, y alguien ya está escribiendo `anyuid`.",
+      "steps": [
+        {
+          "id": "kubernetes.m11.t1.s1",
+          "type": "lab",
+          "title": "Permission denied",
+          "mode": "troubleshoot",
+          "brief": "**`web`** usa `nginx:1.27` y en OpenShift no llega a arrancar. Encuentra el motivo y resuélvelo **sin** cambiar de SCC: la imagen **`nginxinc/nginx-unprivileged:1.27`** es el mismo nginx preparado para correr sin root, y escucha en el **8080**. Deja la Route **`web`** respondiendo.",
+          "goals": [
+            {
+              "text": "Lee el error de la app",
+              "check": {
+                "ran": "^(oc|kubectl) logs "
+              }
+            },
+            {
+              "text": "`web` corre con la SCC `restricted-v2`",
+              "check": {
+                "pod": {
+                  "selector": "app=web",
+                  "ready": true,
+                  "scc": "restricted-v2"
+                }
+              }
+            },
+            {
+              "text": "La Route responde",
+              "check": {
+                "event": "^curl:host>web-tienda\\.apps\\.lab\\.example\\.com\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`oc logs deploy/web`: ¿qué intenta crear, y por qué no puede?",
+            "Con la imagen nueva cambia el puerto. ¿Qué más apunta al 80?",
+            "En `deployment.yaml`, la imagen y `containerPort: 8080`. En `service.yaml`, `targetPort: 8080`. Aplica los dos y prueba `curl http://web-tienda.apps.lab.example.com`."
+          ],
+          "solution": [
+            "oc get pods",
+            "oc logs deploy/web",
+            "oc apply -f deployment.yaml -f service.yaml",
+            "oc rollout status deployment/web",
+            "curl http://web-tienda.apps.lab.example.com"
+          ],
+          "outro": "Ni un permiso de más. Con `anyuid` también habría arrancado, y te habrías quedado con un nginx corriendo como root.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n          ports:\n            - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: 80\n---\napiVersion: route.openshift.io/v1\nkind: Route\nmetadata:\n  name: web\nspec:\n  to:\n    kind: Service\n    name: web\n  port:\n    targetPort: http\n"
+            ]
+          },
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n          ports:\n            - containerPort: 80\n",
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: 80\n"
+          },
+          "editable": [
+            "deployment.yaml",
+            "service.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginxinc/nginx-unprivileged:1.27\n          ports:\n            - containerPort: 8080\n",
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: 8080\n"
+          }
+        }
+      ]
+    }
+  ]
+}

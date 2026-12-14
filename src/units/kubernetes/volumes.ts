@@ -58,7 +58,7 @@ export function containerFiles(s: K8sState, pod: Obj, c: ContainerRt): Record<st
   const img = findImage(specOf(pod, c).image);
   const own: Record<string, string> = {
     '/etc/hostname': `${pod.metadata.name}\n`,
-    '/etc/resolv.conf': `search ${pod.metadata.namespace}.svc.cluster.local svc.cluster.local cluster.local\nnameserver 10.96.0.10\noptions ndots:5\n`,
+    '/etc/resolv.conf': `search ${pod.metadata.namespace}.svc.cluster.local svc.cluster.local cluster.local\nnameserver ${s.cluster.net.service}.0.10\noptions ndots:5\n`,
     '/etc/os-release': `PRETTY_NAME="${img?.os === 'alpine' ? 'Alpine Linux v3.20' : img?.os === 'busybox' ? 'BusyBox 1.36' : 'Debian GNU/Linux 12 (bookworm)'}"\n`,
     '/etc/hosts': `127.0.0.1\tlocalhost\n${s.rt[pod.metadata.uid]?.ip ?? ''}\t${pod.metadata.name}\n`,
     ...img?.files, ...c.fs,

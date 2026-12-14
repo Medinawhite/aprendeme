@@ -1,6 +1,8 @@
 /** Catálogos del simulador (kubernetes-spec §4.4), leídos de `content/units/kubernetes/sim/`. */
+import { hashString } from '@core/sim';
 import rawCluster from '../../../content/units/kubernetes/sim/cluster.json';
 import rawImages from '../../../content/units/kubernetes/sim/images.json';
+import rawOpenshift from '../../../content/units/kubernetes/sim/openshift.json';
 import rawResources from '../../../content/units/kubernetes/sim/resources.json';
 
 export interface ImageDef {
@@ -53,6 +55,9 @@ export interface ClusterDef {
   osImage: string;
   kernel: string;
   ageDays: number;
+  openshiftVersion?: string;
+  /** Principio de las IP de Services y Pods. */
+  net: { service: string; pod: string };
   context: { name: string; cluster: string; user: string };
   server: string;
   nodes: NodeDef[];
@@ -79,6 +84,8 @@ export interface KindDef {
   namespaced: boolean;
   /** Solo existe en ese tipo de clúster. */
   only?: string;
+  /** Lo añade un Operator: no existe hasta que está su CRD. */
+  crd?: boolean;
 }
 
 const images = new Map((rawImages.images as ImageDef[]).map((i) => [i.ref, i]));
@@ -89,8 +96,29 @@ export function normalizeImage(ref: string): string {
   return /[:@][^/]*$/.test(r) ? r : `${r}:latest`;
 }
 
+/** Imágenes fijadas por su contenido: las que llevan digest y las que construye un build. La clave es el propio contenido, así que es seguro compartirlas. */
+const pinned = new Map<string, ImageDef>();
+const digests = new WeakMap<ImageDef, string>();
+export function digestOf(def: ImageDef): string {
+  let d = digests.get(def);
+  if (!d) {
+    const text = JSON.stringify({ ...def, ref: '' });
+    d = Array.from({ length: 8 }, (_, i) => (hashString(`${i}:${text}`) >>> 0).toString(16).padStart(8, '0')).join('');
+    digests.set(def, d);
+  }
+  return d;
+}
+/** Guarda una imagen por su digest y devuelve la referencia exacta. */
+export function registerImage(repo: string, def: ImageDef): string {
+  const ref = `${repo}@sha256:${digestOf(def)}`;
+  if (!pinned.has(ref)) pinned.set(ref, def);
+  return ref;
+}
+
 /** Imagen del catálogo. Un parche concreto (`httpd:2.4.62`) se sirve con su versión menor. */
 export function findImage(ref: string): ImageDef | undefined {
+  const fixed = pinned.get(ref);
+  if (fixed) return fixed;
   const r = normalizeImage(ref);
   const exact = images.get(r);
   if (exact) return exact;
@@ -102,6 +130,28 @@ export function findImage(ref: string): ImageDef | undefined {
   }
   return undefined;
 }
+
+export interface PackageDef {
+  name: string;
+  displayName: string;
+  catalog: string;
+  catalogName: string;
+  defaultChannel: string;
+  channels: Record<string, { version: string; csv: string }>;
+  modes: string[];
+  deployments: string[];
+  crds: Record<string, string>;
+}
+export interface RepoDef {
+  builder: string;
+  commit: string;
+  wrongBuilder: string;
+  log: string[];
+  http: Record<string, string>;
+  logs: string[];
+}
+/** Usuarios, repositorios de código y Operators del clúster OpenShift. */
+export const openshift = rawOpenshift as unknown as { users: Record<string, string>; repos: Record<string, RepoDef>; packages: PackageDef[]; operatorImage: string; databaseImage: string };
 
 export const imageRefs = [...images.keys()];
 export const clusters = rawCluster as unknown as Record<string, ClusterDef>;

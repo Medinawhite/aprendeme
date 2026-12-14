@@ -1,0 +1,682 @@
+{
+  "id": "kubernetes.m12",
+  "unit": "kubernetes",
+  "title": "OpenShift en producción",
+  "level": "M",
+  "summary": "Operators, actualizaciones del clúster y CI/CD dentro de OpenShift: lo que hay detrás de una plataforma que se mantiene sola.",
+  "lessons": [
+    {
+      "id": "kubernetes.m12.l1",
+      "title": "Operators y CRD",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "operator",
+        "crd",
+        "custom resource"
+      ],
+      "context": "«El Operator se encarga» es una respuesta que hay que saber explicar. Sobre todo cuando deja de encargarse.",
+      "steps": [
+        {
+          "id": "kubernetes.m12.l1.s1",
+          "type": "theory",
+          "title": "Un tipo nuevo de recurso",
+          "body": "Kubernetes trae Pods, Services, Deployments… y deja **añadir** tipos propios con un **CRD** (*CustomResourceDefinition*). Al instalar uno, el API server aprende una palabra nueva y la trata como las demás: `oc get`, `oc describe`, permisos, YAML en Git.\n\n- El **CRD** define el tipo: «existe algo llamado `BaseDatos`, con estos campos».\n- Un **CR** (*custom resource*) es un objeto de ese tipo: «quiero una, con 3 copias».\n\nUn CRD solo enseña a **guardar** esos objetos. Por sí mismo, no hace nada con ellos."
+        },
+        {
+          "id": "kubernetes.m12.l1.s2",
+          "type": "mcq",
+          "prompt": "Instalas un CRD `BaseDatos`, creas un objeto de ese tipo y no pasa nada. ¿Qué falta?",
+          "options": [
+            "Reiniciar el API server",
+            "Un programa que reaccione a esos objetos",
+            "Convertirlo en Deployment",
+            "Un Service con el mismo nombre"
+          ],
+          "answer": 1,
+          "explain": "El objeto está guardado, esperando a alguien que sepa qué hacer con él. Ese alguien es el Operator."
+        },
+        {
+          "id": "kubernetes.m12.l1.s3",
+          "type": "theory",
+          "title": "El Operator",
+          "body": "Un **Operator** es un controlador, como los que ya conoces, dedicado a **una** aplicación. Vigila sus recursos propios y hace lo que haría una persona experta:\n\n- Crea los Pods, discos, Services y contraseñas.\n- Configura la réplica y las copias de seguridad.\n- Actualiza de versión en el orden correcto.\n- Repara lo que se rompe.\n\nCorre como un Pod más. Si se cae, lo que ya había creado **sigue funcionando**, pero nadie atenderá los cambios hasta que vuelva.",
+          "diagram": "operator-loop.svg"
+        },
+        {
+          "id": "kubernetes.m12.l1.s4",
+          "type": "truefalse",
+          "prompt": "Si el Pod de un Operator de bases de datos se cae, las bases de datos que gestiona dejan de funcionar.",
+          "answer": false,
+          "explain": "Siguen en marcha. Lo que se para es la gestión: escalar, reparar o actualizar."
+        },
+        {
+          "id": "kubernetes.m12.l1.s5",
+          "type": "theory",
+          "title": "Trabajar con sus recursos",
+          "body": "Cuando un clúster usa Operators, este es el orden para orientarte:\n\n1. `oc get crd`: qué tipos se han añadido.\n2. `oc explain basedatos.spec`: qué campos admite.\n3. `oc get <tipo>` y `oc describe`: en qué estado está. El Operator lo cuenta en `status` y en los eventos.\n\nLa regla de oro: cambia **el recurso propio**, no lo que ha creado. Si escalas a mano el StatefulSet con `oc scale`, el Operator lo verá distinto de lo que pide el CR y lo **deshará**.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get crd\noc explain basedatos.spec\noc describe basedatos blog"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l1.s6",
+          "type": "mcq",
+          "prompt": "Un Operator gestiona tu base de datos y necesitas una copia más. ¿Qué editas?",
+          "options": [
+            "El StatefulSet, con `oc scale`",
+            "Los Pods, uno a uno",
+            "El CRD",
+            "El recurso propio de la base de datos"
+          ],
+          "answer": 3,
+          "explain": "Es lo único que el Operator considera la verdad. Lo demás son consecuencias."
+        },
+        {
+          "id": "kubernetes.m12.l1.s7",
+          "type": "fill",
+          "prompt": "Lista los tipos de recursos que se han añadido al clúster:",
+          "template": "oc get ___",
+          "answers": [
+            "crd",
+            "crds",
+            "customresourcedefinitions",
+            "customresourcedefinition"
+          ],
+          "explain": "En un clúster OpenShift recién instalado ya hay más de cien: la propia plataforma funciona con Operators."
+        },
+        {
+          "id": "kubernetes.m12.l1.s8",
+          "type": "lab",
+          "title": "Una base de datos a la carta",
+          "mode": "editor",
+          "brief": "En este clúster hay un Operator que gestiona bases de datos. Comprueba qué **campos** admite el recurso **`database`**, completa `pedidos.yaml` para pedir **2** copias con **5Gi** de disco y aplícalo. Mira todo lo que ha creado el Operator por ti.",
+          "goals": [
+            {
+              "text": "Consulta los campos del recurso",
+              "check": {
+                "ran": "^(oc|kubectl) explain (databases?|db)\\b"
+              }
+            },
+            {
+              "text": "`pedidos` pide 2 copias y 5Gi",
+              "check": {
+                "resource": {
+                  "kind": "Database",
+                  "name": "pedidos",
+                  "match": {
+                    "spec.replicas": 2,
+                    "spec.storage": "5Gi"
+                  }
+                }
+              }
+            },
+            {
+              "text": "El Operator la tiene lista",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "Database",
+                      "name": "pedidos",
+                      "match": {
+                        "status.phase": "Ready"
+                      }
+                    }
+                  },
+                  {
+                    "workload": {
+                      "kind": "StatefulSet",
+                      "name": "pedidos",
+                      "ready": 2
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`oc explain database.spec` te da los nombres y los tipos.",
+            "`replicas: 2` y `storage: 5Gi`.",
+            "`oc apply -f pedidos.yaml`, y después `oc get database` y `oc get statefulset,service,secret,pvc`."
+          ],
+          "solution": [
+            "oc explain database.spec",
+            "oc apply -f pedidos.yaml",
+            "oc get pods -w",
+            "oc get database",
+            "oc get statefulset,service,secret,pvc",
+            "oc describe database pedidos"
+          ],
+          "outro": "Seis líneas tuyas y media docena de recursos suyos. Prueba a escalar el StatefulSet con `oc scale` y mira cuánto dura.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "user": "kubeadmin",
+            "manifests": [
+              "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: datos-operator\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: database-operator\n  namespace: datos-operator\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: database-operator\n  template:\n    metadata:\n      labels:\n        app: database-operator\n    spec:\n      containers:\n        - name: database-operator\n          image: registry.example.com/operadores/operador:1.0\n---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: databases.datos.example.com\nspec:\n  group: datos.example.com\n  scope: Namespaced\n  names:\n    kind: Database\n    plural: databases\n"
+            ]
+          },
+          "files": {
+            "pedidos.yaml": "apiVersion: datos.example.com/v1\nkind: Database\nmetadata:\n  name: pedidos\nspec:\n  version: \"16\"\n  replicas:\n  storage:\n"
+          },
+          "editable": [
+            "pedidos.yaml"
+          ],
+          "openFile": "pedidos.yaml",
+          "solutionFiles": {
+            "pedidos.yaml": "apiVersion: datos.example.com/v1\nkind: Database\nmetadata:\n  name: pedidos\nspec:\n  version: \"16\"\n  replicas: 2\n  storage: 5Gi\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m12.l2",
+      "title": "Instalar con OLM",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "olm",
+        "subscription",
+        "csv"
+      ],
+      "context": "Instalar un Operator son dos clics en la consola. Hacerlo con YAML es lo que te deja repetirlo en el siguiente clúster.",
+      "steps": [
+        {
+          "id": "kubernetes.m12.l2.s1",
+          "type": "theory",
+          "title": "El gestor de Operators",
+          "body": "OpenShift incluye **OLM** (*Operator Lifecycle Manager*), que instala Operators desde catálogos y los mantiene al día. Para ver qué hay disponible:\n\n`oc get packagemanifests`\n\nY para saber los canales de uno, `oc describe packagemanifest <nombre>`. Un **canal** es una línea de actualizaciones, como `stable` o `latest`: eliges lo conservador que quieres ser.\n\nInstalar un Operator afecta a todo el clúster, así que hace falta ser **administrador**.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get packagemanifests\noc describe packagemanifest mi-operador"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l2.s2",
+          "type": "mcq",
+          "prompt": "¿Qué decides al elegir el **canal** de un Operator?",
+          "options": [
+            "Qué línea de versiones vas a recibir",
+            "En qué nodo se instala",
+            "Cuántas copias tendrá",
+            "Qué usuarios pueden usarlo"
+          ],
+          "answer": 0,
+          "explain": "Un canal `stable` cambia poco. Uno `latest` te trae antes las novedades, y también los sustos."
+        },
+        {
+          "id": "kubernetes.m12.l2.s3",
+          "type": "theory",
+          "title": "Tres objetos",
+          "body": "Con YAML se instala así:\n\n1. Un **Namespace** para el Operator.\n2. Un **OperatorGroup**: qué namespaces puede vigilar. Sin él, OLM **no instala nada** y tampoco dice por qué.\n3. Una **Subscription**: qué paquete, de qué catálogo y por qué canal.\n\nPara los Operators que vigilan todo el clúster existe el namespace `openshift-operators`, que ya trae su OperatorGroup. En ese caso basta la Subscription.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: operators.coreos.com/v1alpha1\nkind: Subscription\nmetadata:\n  name: mi-operador\n  namespace: mi-operador\nspec:\n  name: mi-operador\n  channel: stable\n  source: community-operators\n  sourceNamespace: openshift-marketplace"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l2.s4",
+          "type": "fill",
+          "prompt": "¿Qué objeto le dice a OLM qué namespaces puede vigilar el Operator?",
+          "template": "kind: ___",
+          "answers": [
+            "OperatorGroup"
+          ],
+          "explain": "Es el que se olvida. Y solo puede haber **uno** por namespace: con dos, tampoco instala."
+        },
+        {
+          "id": "kubernetes.m12.l2.s5",
+          "type": "theory",
+          "title": "La cadena de instalación",
+          "body": "A partir de la Subscription, OLM va creando lo demás:\n\n**Subscription → InstallPlan → CSV → Operator funcionando**\n\n- **InstallPlan**: lo que va a instalar. Con `installPlanApproval: Manual`, espera a que alguien lo apruebe.\n- **CSV** (*ClusterServiceVersion*): la versión instalada. Cuando su `PHASE` es **`Succeeded`**, ha terminado.\n\nLa aprobación manual es habitual en producción: ninguna actualización entra sin que alguien diga sí. Se aprueba con `oc patch`, cambiando `approved` a `true`.\n\nDesde OpenShift 4.18 hay una nueva generación, **OLM v1**, con un único objeto llamado `ClusterExtension`. Conviven, y la mayoría de instalaciones siguen usando Subscriptions.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get subscription,installplan,csv -n mi-operador\noc patch installplan install-x7k2p -n mi-operador \\\n  --type merge -p '{\"spec\":{\"approved\":true}}'"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l2.s6",
+          "type": "order",
+          "prompt": "Ordena lo que ocurre al instalar un Operator con OLM:",
+          "items": [
+            "Creas el OperatorGroup y la Subscription",
+            "OLM genera un InstallPlan",
+            "Se aprueba el InstallPlan, a mano o automáticamente",
+            "Aparece el CSV y el Operator arranca",
+            "El CSV pasa a `Succeeded`"
+          ],
+          "explain": "Cuando algo se atasca, busca el **último** eslabón que existe. El problema está en el siguiente."
+        },
+        {
+          "id": "kubernetes.m12.l2.s7",
+          "type": "mcq",
+          "prompt": "`oc get csv` muestra tu Operator en `Installing` desde hace diez minutos. ¿Qué miras?",
+          "options": [
+            "El catálogo de Operators",
+            "La Subscription: el canal no existe",
+            "Los Pods del Operator, que no llegan a estar listos",
+            "La versión del clúster"
+          ],
+          "answer": 2,
+          "explain": "Si hay CSV, el canal y el plan ya funcionaron. `Installing` es que sus Pods todavía no están listos."
+        },
+        {
+          "id": "kubernetes.m12.l2.s8",
+          "type": "lab",
+          "title": "Certificados que se renuevan solos",
+          "mode": "editor",
+          "brief": "Instala el Operator de **cert-manager**. Busca su paquete en el catálogo, averigua su **canal por defecto** y completa la Subscription de `operador.yaml`. Aplica el fichero y espera a que la instalación termine.",
+          "goals": [
+            {
+              "text": "Busca el paquete en el catálogo",
+              "check": {
+                "ran": "^(oc|kubectl) (get|describe) packagemanifests?\\b"
+              }
+            },
+            {
+              "text": "La Subscription es correcta",
+              "check": {
+                "resource": {
+                  "kind": "Subscription",
+                  "name": "openshift-cert-manager-operator",
+                  "namespace": "cert-manager-operator",
+                  "match": {
+                    "spec.name": "openshift-cert-manager-operator",
+                    "spec.source": "redhat-operators",
+                    "status.state": "AtLatestKnown"
+                  }
+                }
+              }
+            },
+            {
+              "text": "El CSV está en `Succeeded`",
+              "check": {
+                "resource": {
+                  "kind": "ClusterServiceVersion",
+                  "namespace": "cert-manager-operator",
+                  "match": {
+                    "status.phase": "Succeeded"
+                  }
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`oc get packagemanifests | grep cert-manager`",
+            "`oc describe packagemanifest openshift-cert-manager-operator` muestra el canal por defecto y el catálogo, en `Catalog Source`.",
+            "`name: openshift-cert-manager-operator`, `channel: stable-v1` y `source: redhat-operators`. Después, `oc get csv -n cert-manager-operator`."
+          ],
+          "solution": [
+            "oc get packagemanifests",
+            "oc describe packagemanifest openshift-cert-manager-operator",
+            "oc apply -f operador.yaml",
+            "oc get subscription,installplan -n cert-manager-operator",
+            "oc get csv -n cert-manager-operator -w",
+            "oc get crd"
+          ],
+          "outro": "Mira `oc get crd`: el clúster ya entiende lo que es un `Certificate`. Y este YAML sirve igual en el próximo.",
+          "setup": {
+            "cluster": "openshift",
+            "user": "kubeadmin"
+          },
+          "files": {
+            "operador.yaml": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: cert-manager-operator\n---\napiVersion: operators.coreos.com/v1\nkind: OperatorGroup\nmetadata:\n  name: cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  targetNamespaces:\n    - cert-manager-operator\n---\napiVersion: operators.coreos.com/v1alpha1\nkind: Subscription\nmetadata:\n  name: openshift-cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  name:\n  channel:\n  source:\n  sourceNamespace: openshift-marketplace\n  installPlanApproval: Automatic\n"
+          },
+          "editable": [
+            "operador.yaml"
+          ],
+          "openFile": "operador.yaml",
+          "solutionFiles": {
+            "operador.yaml": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: cert-manager-operator\n---\napiVersion: operators.coreos.com/v1\nkind: OperatorGroup\nmetadata:\n  name: cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  targetNamespaces:\n    - cert-manager-operator\n---\napiVersion: operators.coreos.com/v1alpha1\nkind: Subscription\nmetadata:\n  name: openshift-cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  name: openshift-cert-manager-operator\n  channel: stable-v1\n  source: redhat-operators\n  sourceNamespace: openshift-marketplace\n  installPlanApproval: Automatic\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m12.l3",
+      "title": "Actualizaciones y MachineConfig",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "oc adm upgrade",
+        "mcp",
+        "canales"
+      ],
+      "context": "Actualizar un clúster entero con un comando da respeto. Con razón, pero mucho menos si sabes qué hace por debajo.",
+      "steps": [
+        {
+          "id": "kubernetes.m12.l3.s1",
+          "type": "theory",
+          "title": "Todo el clúster, de una vez",
+          "body": "En OpenShift se actualiza el **conjunto**: la plataforma, sus Operators y el sistema de los nodos. Lo coordina el **Cluster Version Operator**, pieza a pieza y sin parar las apps, si están bien preparadas.\n\n`oc adm upgrade`, sin más, enseña la versión actual, el **canal** y a qué versiones puedes ir. Con `--to` empieza:\n\n`oc adm upgrade --to=5.0.5`\n\nLos canales: `stable` para producción, `fast` para ir por delante y `candidate` para probar. En las versiones pares hay además `eus`, con soporte ampliado.",
+          "code": {
+            "lang": "bash",
+            "text": "oc adm upgrade\noc get clusterversion"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l3.s2",
+          "type": "predict",
+          "prompt": "¿Qué te dice esta orden, sin más opciones?",
+          "command": "oc adm upgrade",
+          "options": [
+            "Cluster version is 5.0.3\n\nUpgrade started to 5.0.5",
+            "Cluster version is 5.0.3\n\nUpstream is unset, so the cluster will use an appropriate default.\nChannel: stable-5.0 (available channels: candidate-5.0, fast-5.0, stable-5.0)\n\nRecommended updates:\n\n  VERSION     IMAGE\n  5.0.5       quay.io/openshift-release-dev/ocp-release@sha256:4c1f…",
+            "error: must specify one of: --to, --to-latest, --to-image",
+            "No updates available."
+          ],
+          "answer": 1,
+          "explain": "Solo informa. Para actualizar hay que pedir la versión con `--to`."
+        },
+        {
+          "id": "kubernetes.m12.l3.s3",
+          "type": "truefalse",
+          "prompt": "Un clúster OpenShift se puede actualizar a cualquier versión posterior, saltándose las intermedias.",
+          "answer": false,
+          "explain": "Hay que seguir los caminos que ofrece el canal. Por eso se mira siempre qué versiones salen como recomendadas."
+        },
+        {
+          "id": "kubernetes.m12.l3.s4",
+          "type": "theory",
+          "title": "Los nodos, de uno en uno",
+          "body": "Los nodos usan **RHCOS**, un sistema que no se toca a mano: nada de entrar por SSH a instalar paquetes. Su configuración se declara en objetos **MachineConfig**, y los nodos se agrupan en un **MachineConfigPool** (`mcp`): normalmente `master` y `worker`.\n\nCuando algo cambia, el clúster va nodo a nodo: **cordon, drain, aplicar, reiniciar, uncordon**. Lo mismo que hiciste tú a mano en el módulo de escalado.\n\nEs decir: aplicar un MachineConfig **reinicia nodos**. No es un cambio para un martes a mediodía sin avisar.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get mcp\noc get nodes"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l3.s5",
+          "type": "mcq",
+          "prompt": "Aplicas un MachineConfig al grupo `worker`. ¿Qué va a pasar?",
+          "options": [
+            "Nada hasta la próxima actualización",
+            "Se crean nodos nuevos",
+            "Se aplica en caliente a la vez en todos",
+            "Los nodos se vacían y reinician, de uno en uno"
+          ],
+          "answer": 3,
+          "explain": "Y por eso las apps necesitan varias copias y un PDB que deje margen."
+        },
+        {
+          "id": "kubernetes.m12.l3.s6",
+          "type": "predict",
+          "prompt": "Hay un cambio en marcha en los nodos de trabajo. ¿Qué salida encaja?",
+          "command": "oc get mcp",
+          "options": [
+            "NAME     UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT\nmaster   True      False      False      3              3\nworker   True      False      False      5              5",
+            "NAME     UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT\nmaster   True      False      False      3              3\nworker   False     False      True       5              0",
+            "NAME     UPDATED   UPDATING   DEGRADED   MACHINECOUNT   READYMACHINECOUNT\nmaster   True      False      False      3              3\nworker   False     True       False      5              2",
+            "error: the server doesn't have a resource type \"mcp\""
+          ],
+          "answer": 2,
+          "explain": "`UPDATING` en `True` y 2 de 5 ya hechos. Si vieras `DEGRADED`, algún nodo se ha atascado."
+        },
+        {
+          "id": "kubernetes.m12.l3.s7",
+          "type": "theory",
+          "title": "Antes de pulsar el botón",
+          "body": "Una actualización atascada casi siempre se podía prever. La lista:\n\n- `oc get clusteroperators`: todos **disponibles** y ninguno `DEGRADED`.\n- `oc get nodes` y `oc get mcp`: todo al día.\n- **PDB** sin margen: uno con 0 interrupciones permitidas bloquea el vaciado del nodo, y con él la actualización entera.\n- **APIs retiradas**: cada versión elimina algunas. Comprueba que nadie las usa.\n- Una copia de seguridad de **etcd**.\n\nY prueba antes en otro clúster. No se puede volver atrás: si algo falla, se arregla hacia adelante."
+        },
+        {
+          "id": "kubernetes.m12.l3.s8",
+          "type": "mcq",
+          "prompt": "La actualización lleva una hora parada en un nodo que no termina de vaciarse. ¿Qué es lo más probable?",
+          "options": [
+            "Un PDB que no permite ninguna interrupción",
+            "Falta de espacio en el registro",
+            "Un canal mal configurado",
+            "La consola web está caída"
+          ],
+          "answer": 0,
+          "explain": "`oc get pdb -A` y busca un 0 en `ALLOWED DISRUPTIONS`. Es el clásico de los clásicos."
+        },
+        {
+          "id": "kubernetes.m12.l3.s9",
+          "type": "truefalse",
+          "prompt": "Si una actualización da problemas, se vuelve a la versión anterior con `oc adm upgrade --to=<anterior>`.",
+          "answer": false,
+          "explain": "Volver atrás no está soportado. Por eso importan tanto las comprobaciones previas y probar antes en otro clúster."
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m12.l4",
+      "title": "Pipelines y GitOps",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "tekton",
+        "pipelinerun",
+        "openshift gitops"
+      ],
+      "context": "OpenShift trae su propio CI/CD, y corre dentro del clúster como todo lo demás. También se ve con `oc get`.",
+      "steps": [
+        {
+          "id": "kubernetes.m12.l4.s1",
+          "type": "theory",
+          "title": "Un pipeline hecho de Pods",
+          "body": "**OpenShift Pipelines** es **Tekton** con soporte de Red Hat. Se instala como Operator y añade estos tipos:\n\n- **Task**: unos pasos que se ejecutan en un Pod, cada paso en un contenedor.\n- **Pipeline**: varias Tasks, con su orden y sus parámetros.\n- **PipelineRun**: una **ejecución** concreta, con valores.\n- **TaskRun**: la ejecución de cada Task.\n\nLa diferencia con un Jenkins: no hay un servidor que mantener. Cada ejecución son Pods que aparecen, trabajan y terminan."
+        },
+        {
+          "id": "kubernetes.m12.l4.s2",
+          "type": "mcq",
+          "prompt": "¿Qué diferencia hay entre un Pipeline y un PipelineRun?",
+          "options": [
+            "El PipelineRun es más rápido",
+            "El Pipeline es la definición; el PipelineRun, una ejecución",
+            "El Pipeline es de Kubernetes y el PipelineRun, de OpenShift",
+            "Ninguna: son sinónimos"
+          ],
+          "answer": 1,
+          "explain": "Como una receta y cada vez que la cocinas. Un Pipeline puede tener cientos de PipelineRuns."
+        },
+        {
+          "id": "kubernetes.m12.l4.s3",
+          "type": "theory",
+          "title": "Lanzarlo y seguirlo",
+          "body": "Para ejecutar un Pipeline se crea un PipelineRun. Como cada ejecución necesita un nombre distinto, se usa **`generateName`**, que añade un sufijo al azar. Eso obliga a usar **`oc create`** y no `oc apply`, que necesita un nombre fijo.\n\nPara seguirlo:\n\n- `oc get pipelineruns`: `SUCCEEDED` en `True`, `False` o `Unknown`, que significa «en marcha».\n- `oc get taskruns`: en qué tarea va.\n- `oc logs <pod>`: como cualquier Pod.\n\nCon la herramienta `tkn` o la consola web es más cómodo.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: tekton.dev/v1\nkind: PipelineRun\nmetadata:\n  generateName: publicar-blog-\nspec:\n  pipelineRef:\n    name: publicar-blog\n  params:\n    - name: rama\n      value: main"
+          }
+        },
+        {
+          "id": "kubernetes.m12.l4.s4",
+          "type": "fill",
+          "prompt": "Lanza una ejecución cuyo manifiesto usa `generateName`:",
+          "template": "oc ___ -f pipelinerun.yaml",
+          "answers": [
+            "create"
+          ],
+          "explain": "Con `apply` daría error: `resource name may not be empty`. Cada `create` es una ejecución nueva."
+        },
+        {
+          "id": "kubernetes.m12.l4.s5",
+          "type": "truefalse",
+          "prompt": "En un PipelineRun, `SUCCEEDED` con valor `Unknown` significa que ha fallado.",
+          "answer": false,
+          "explain": "Significa que sigue en marcha. El fallo es `False`, y la columna `REASON` da la pista."
+        },
+        {
+          "id": "kubernetes.m12.l4.s6",
+          "type": "theory",
+          "title": "Construir empuja, desplegar tira",
+          "body": "**OpenShift GitOps** es **Argo CD** con soporte de Red Hat: lo que ya conoces del módulo de entrega. Los dos se complementan muy bien, cada uno en lo suyo:\n\n1. **Pipelines** construye la imagen, pasa los tests y la publica.\n2. Su último paso no toca el clúster: cambia el **tag en Git**.\n3. **GitOps** ve el commit y despliega.\n\nAsí, el pipeline no necesita permisos de producción, y todo lo que se despliega pasa por Git.\n\nEn proyectos pequeños, que el pipeline despliegue directamente es perfectamente razonable. Es lo que harás en el lab."
+        },
+        {
+          "id": "kubernetes.m12.l4.s7",
+          "type": "mcq",
+          "prompt": "En un montaje con Pipelines y GitOps, ¿cuál es el último paso del pipeline?",
+          "options": [
+            "Ejecutar `oc apply` en producción",
+            "Reiniciar el agente de GitOps",
+            "Guardar en Git el tag de la imagen nueva",
+            "Borrar los Pods viejos"
+          ],
+          "answer": 2,
+          "explain": "Y ahí termina su trabajo. El agente se encarga del resto."
+        },
+        {
+          "id": "kubernetes.m12.l4.s8",
+          "type": "lab",
+          "title": "Lanza el pipeline",
+          "mode": "editor",
+          "brief": "El Pipeline **`desplegar-api`** pasa los tests de **`api`** y la actualiza a la versión que le digas. Completa `pipelinerun.yaml` para lanzarlo con la versión **`1.1`**, créalo y síguelo hasta que termine.",
+          "goals": [
+            {
+              "text": "Hay una ejecución de `desplegar-api` que termina bien",
+              "check": {
+                "resource": {
+                  "kind": "PipelineRun",
+                  "match": {
+                    "spec.pipelineRef.name": "desplegar-api",
+                    "status.conditions.0.status": "True"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Has mirado sus tareas",
+              "check": {
+                "ran": "^(oc|kubectl) get (taskruns?|trs?|pods?|po)\\b"
+              }
+            },
+            {
+              "text": "`api` corre con la versión 1.1",
+              "check": {
+                "workload": {
+                  "name": "api",
+                  "ready": 1,
+                  "image": "ghcr.io/acme/api:1.1"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`oc get pipelines` te da el nombre y `oc get pipeline desplegar-api -o yaml`, sus parámetros.",
+            "El valor va entre comillas: `\"1.1\"`. Sin ellas sería un número.",
+            "`oc create -f pipelinerun.yaml`, y después `oc get pipelineruns` y `oc get taskruns`."
+          ],
+          "solution": [
+            "oc get pipelines",
+            "oc create -f pipelinerun.yaml",
+            "oc get taskruns -w",
+            "oc get pipelineruns",
+            "oc rollout status deployment/api"
+          ],
+          "outro": "Dos tareas, dos Pods y un despliegue. Vuelve a lanzar `oc create` y tendrás otra ejecución con otro nombre.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: pipelines.tekton.dev\nspec:\n  group: tekton.dev\n  scope: Namespaced\n  names:\n    kind: Pipeline\n    plural: pipelines\n---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: tasks.tekton.dev\nspec:\n  group: tekton.dev\n  scope: Namespaced\n  names:\n    kind: Task\n    plural: tasks\n---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: pipelineruns.tekton.dev\nspec:\n  group: tekton.dev\n  scope: Namespaced\n  names:\n    kind: PipelineRun\n    plural: pipelineruns\n---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: taskruns.tekton.dev\nspec:\n  group: tekton.dev\n  scope: Namespaced\n  names:\n    kind: TaskRun\n    plural: taskruns\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n---\napiVersion: tekton.dev/v1\nkind: Task\nmetadata:\n  name: probar\nspec:\n  steps:\n    - name: tests\n      image: registry.redhat.io/openshift5/ose-cli\n      script: |\n        echo \"Ejecutando 42 tests\"\n        echo \"42 tests correctos\"\n---\napiVersion: tekton.dev/v1\nkind: Task\nmetadata:\n  name: actualizar\nspec:\n  params:\n    - name: version\n  steps:\n    - name: oc\n      image: registry.redhat.io/openshift5/ose-cli\n      script: |\n        oc set image deployment/api api=ghcr.io/acme/api:$(params.version)\n---\napiVersion: tekton.dev/v1\nkind: Pipeline\nmetadata:\n  name: desplegar-api\nspec:\n  params:\n    - name: version\n  tasks:\n    - name: pruebas\n      taskRef:\n        name: probar\n    - name: despliegue\n      runAfter:\n        - pruebas\n      taskRef:\n        name: actualizar\n      params:\n        - name: version\n          value: $(params.version)\n"
+            ]
+          },
+          "files": {
+            "pipelinerun.yaml": "apiVersion: tekton.dev/v1\nkind: PipelineRun\nmetadata:\n  generateName: desplegar-api-\nspec:\n  pipelineRef:\n    name:\n  params:\n    - name: version\n      value:\n"
+          },
+          "editable": [
+            "pipelinerun.yaml"
+          ],
+          "openFile": "pipelinerun.yaml",
+          "solutionFiles": {
+            "pipelinerun.yaml": "apiVersion: tekton.dev/v1\nkind: PipelineRun\nmetadata:\n  generateName: desplegar-api-\nspec:\n  pipelineRef:\n    name: desplegar-api\n  params:\n    - name: version\n      value: \"1.1\"\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m12.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: un Operator que no se instala",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "olm",
+        "subscription",
+        "installplan"
+      ],
+      "context": "La Subscription está creada y no aparece ningún CSV. La cadena se ha cortado en alguna parte.",
+      "steps": [
+        {
+          "id": "kubernetes.m12.t1.s1",
+          "type": "lab",
+          "title": "Una Subscription sin CSV",
+          "mode": "troubleshoot",
+          "brief": "Alguien pidió instalar el Operator de **cert-manager** en el namespace **`cert-manager-operator`** y, media hora después, no hay ningún CSV. Sigue la cadena de OLM, corrige `suscripcion.yaml` y desatasca la instalación hasta que el CSV esté en **`Succeeded`**. El equipo quiere mantener la aprobación **manual**.",
+          "goals": [
+            {
+              "text": "Lee lo que dice la Subscription",
+              "check": {
+                "ran": "^(oc|kubectl) (describe|get) (subscriptions?|subs?)\\b.*(-o ?(yaml|json)|.*)"
+              }
+            },
+            {
+              "text": "La Subscription usa un canal que existe, con aprobación manual",
+              "check": {
+                "resource": {
+                  "kind": "Subscription",
+                  "name": "openshift-cert-manager-operator",
+                  "namespace": "cert-manager-operator",
+                  "match": {
+                    "spec.channel": {
+                      "regex": "^stable-v1(\\.18)?$"
+                    },
+                    "spec.installPlanApproval": "Manual"
+                  }
+                }
+              }
+            },
+            {
+              "text": "El CSV está en `Succeeded`",
+              "check": {
+                "resource": {
+                  "kind": "ClusterServiceVersion",
+                  "namespace": "cert-manager-operator",
+                  "match": {
+                    "status.phase": "Succeeded"
+                  }
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`oc describe subscription openshift-cert-manager-operator -n cert-manager-operator`: el mensaje de `ResolutionFailed` dice qué no encuentra.",
+            "Los canales que existen: `oc describe packagemanifest openshift-cert-manager-operator`. Corrige `channel` y aplica.",
+            "Ahora hay un InstallPlan esperando: `oc get installplan -n cert-manager-operator`. Apruébalo con `oc patch installplan <nombre> -n cert-manager-operator --type merge -p '{\"spec\":{\"approved\":true}}'`."
+          ],
+          "solution": [
+            "oc get subscription,installplan,csv -n cert-manager-operator",
+            "oc describe subscription openshift-cert-manager-operator -n cert-manager-operator",
+            "oc describe packagemanifest openshift-cert-manager-operator",
+            "oc apply -f suscripcion.yaml",
+            "oc get installplan -n cert-manager-operator",
+            "oc patch $(oc get installplan -n cert-manager-operator -o name) -n cert-manager-operator --type merge -p '{\"spec\":{\"approved\":true}}'",
+            "oc get csv -n cert-manager-operator -w"
+          ],
+          "outro": "Dos cortes seguidos en la misma cadena: un canal que no existía y un plan esperando un sí. Mirar el último eslabón que existe te lleva directo al siguiente.",
+          "setup": {
+            "cluster": "openshift",
+            "user": "kubeadmin",
+            "manifests": [
+              "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: cert-manager-operator\n---\napiVersion: operators.coreos.com/v1\nkind: OperatorGroup\nmetadata:\n  name: cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  targetNamespaces:\n    - cert-manager-operator\n---\napiVersion: operators.coreos.com/v1alpha1\nkind: Subscription\nmetadata:\n  name: openshift-cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  name: openshift-cert-manager-operator\n  channel: stable\n  source: redhat-operators\n  sourceNamespace: openshift-marketplace\n  installPlanApproval: Manual\n"
+            ]
+          },
+          "files": {
+            "suscripcion.yaml": "apiVersion: operators.coreos.com/v1alpha1\nkind: Subscription\nmetadata:\n  name: openshift-cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  name: openshift-cert-manager-operator\n  channel: stable\n  source: redhat-operators\n  sourceNamespace: openshift-marketplace\n  installPlanApproval: Manual\n"
+          },
+          "editable": [
+            "suscripcion.yaml"
+          ],
+          "openFile": "suscripcion.yaml",
+          "solutionFiles": {
+            "suscripcion.yaml": "apiVersion: operators.coreos.com/v1alpha1\nkind: Subscription\nmetadata:\n  name: openshift-cert-manager-operator\n  namespace: cert-manager-operator\nspec:\n  name: openshift-cert-manager-operator\n  channel: stable-v1\n  source: redhat-operators\n  sourceNamespace: openshift-marketplace\n  installPlanApproval: Manual\n"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -44,6 +44,18 @@
     {
       "id": "kubernetes.m9",
       "file": "m9-entrega.json"
+    },
+    {
+      "id": "kubernetes.m10",
+      "file": "m10-openshift.json"
+    },
+    {
+      "id": "kubernetes.m11",
+      "file": "m11-imagenes-scc.json"
+    },
+    {
+      "id": "kubernetes.m12",
+      "file": "m12-openshift-produccion.json"
     }
   ]
 }

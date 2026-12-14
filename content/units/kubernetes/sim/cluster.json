@@ -570,6 +570,1623 @@
           "controllerName": "gateway.envoyproxy.io/gatewayclass-controller"
         }
       }
+    ],
+    "net": {
+      "service": "10.96",
+      "pod": "10.244"
+    }
+  },
+  "openshift": {
+    "version": "v1.36.4",
+    "openshiftVersion": "5.0.3",
+    "runtime": "cri-o://1.36.2-3.rhaos5.0.git",
+    "osImage": "Red Hat Enterprise Linux CoreOS 5.0",
+    "kernel": "6.12.0",
+    "ageDays": 21,
+    "context": {
+      "name": "default/api-lab-example-com:6443/ana",
+      "cluster": "api-lab-example-com:6443",
+      "user": "ana"
+    },
+    "server": "https://api.lab.example.com:6443",
+    "net": {
+      "service": "172.30",
+      "pod": "10.128"
+    },
+    "nodes": [
+      {
+        "name": "master-0",
+        "ip": "10.0.1.10",
+        "cpu": "4",
+        "memory": "16Gi",
+        "roles": [
+          "control-plane",
+          "master"
+        ],
+        "labels": {
+          "kubernetes.io/hostname": "master-0",
+          "kubernetes.io/os": "linux",
+          "node-role.kubernetes.io/control-plane": "",
+          "node-role.kubernetes.io/master": ""
+        },
+        "taints": [
+          {
+            "key": "node-role.kubernetes.io/master",
+            "effect": "NoSchedule"
+          }
+        ]
+      },
+      {
+        "name": "worker-0",
+        "ip": "10.0.1.20",
+        "cpu": "4",
+        "memory": "16Gi",
+        "roles": [
+          "worker"
+        ],
+        "labels": {
+          "kubernetes.io/hostname": "worker-0",
+          "kubernetes.io/os": "linux",
+          "node-role.kubernetes.io/worker": ""
+        },
+        "taints": []
+      },
+      {
+        "name": "worker-1",
+        "ip": "10.0.1.21",
+        "cpu": "4",
+        "memory": "16Gi",
+        "roles": [
+          "worker"
+        ],
+        "labels": {
+          "kubernetes.io/hostname": "worker-1",
+          "kubernetes.io/os": "linux",
+          "node-role.kubernetes.io/worker": ""
+        },
+        "taints": []
+      }
+    ],
+    "namespaces": [
+      "default",
+      "kube-system",
+      "openshift",
+      "openshift-apiserver",
+      "openshift-authentication",
+      "openshift-console",
+      "openshift-image-registry",
+      "openshift-ingress",
+      "openshift-marketplace",
+      "openshift-monitoring",
+      "openshift-operators"
+    ],
+    "systemPods": [
+      {
+        "name": "kube-apiserver-master-0",
+        "node": "master-0",
+        "image": "quay.io/openshift/kube-apiserver:5.0"
+      },
+      {
+        "name": "kube-proxy-x2c9v",
+        "node": "worker-0",
+        "image": "quay.io/openshift/ovn-node:5.0"
+      }
+    ],
+    "storageClasses": [
+      {
+        "name": "standard-csi",
+        "default": true,
+        "provisioner": "csi.example.com",
+        "reclaimPolicy": "Delete",
+        "volumeBindingMode": "WaitForFirstConsumer",
+        "allowVolumeExpansion": true
+      }
+    ],
+    "provisioners": {
+      "csi.example.com": {
+        "accessModes": [
+          "ReadWriteOnce",
+          "ReadWriteOncePod"
+        ],
+        "error": "unsupported access mode"
+      }
+    },
+    "hostFiles": {},
+    "entry": {
+      "ingress": "10.0.1.50",
+      "gateway": "10.0.1.51",
+      "domain": "apps.lab.example.com"
+    },
+    "objects": [
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "cluster-admin",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "*"
+            ],
+            "resources": [
+              "*"
+            ],
+            "verbs": [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "admin",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "configmaps",
+              "endpoints",
+              "events",
+              "persistentvolumeclaims",
+              "pods",
+              "pods/log",
+              "services",
+              "serviceaccounts",
+              "secrets",
+              "pods/exec",
+              "pods/portforward"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "apps"
+            ],
+            "resources": [
+              "daemonsets",
+              "deployments",
+              "deployments/scale",
+              "replicasets",
+              "statefulsets",
+              "statefulsets/scale"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "batch"
+            ],
+            "resources": [
+              "cronjobs",
+              "jobs"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "autoscaling"
+            ],
+            "resources": [
+              "horizontalpodautoscalers"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "networking.k8s.io"
+            ],
+            "resources": [
+              "ingresses",
+              "networkpolicies"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "policy"
+            ],
+            "resources": [
+              "poddisruptionbudgets"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "rbac.authorization.k8s.io"
+            ],
+            "resources": [
+              "rolebindings",
+              "roles"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "route.openshift.io",
+              "apps.openshift.io",
+              "image.openshift.io",
+              "build.openshift.io"
+            ],
+            "resources": [
+              "routes",
+              "routes/custom-host",
+              "deploymentconfigs",
+              "imagestreams",
+              "imagestreamtags",
+              "imagestreamimports",
+              "buildconfigs",
+              "builds",
+              "builds/log"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "tekton.dev"
+            ],
+            "resources": [
+              "pipelines",
+              "tasks",
+              "pipelineruns",
+              "taskruns"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "datos.example.com"
+            ],
+            "resources": [
+              "databases"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "namespaces"
+            ],
+            "verbs": [
+              "get"
+            ]
+          },
+          {
+            "apiGroups": [
+              "project.openshift.io"
+            ],
+            "resources": [
+              "projects"
+            ],
+            "verbs": [
+              "get"
+            ]
+          },
+          {
+            "apiGroups": [
+              "storage.k8s.io"
+            ],
+            "resources": [
+              "storageclasses"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "edit",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "configmaps",
+              "endpoints",
+              "events",
+              "persistentvolumeclaims",
+              "pods",
+              "pods/log",
+              "services",
+              "serviceaccounts",
+              "secrets",
+              "pods/exec",
+              "pods/portforward"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "apps"
+            ],
+            "resources": [
+              "daemonsets",
+              "deployments",
+              "deployments/scale",
+              "replicasets",
+              "statefulsets",
+              "statefulsets/scale"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "batch"
+            ],
+            "resources": [
+              "cronjobs",
+              "jobs"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "autoscaling"
+            ],
+            "resources": [
+              "horizontalpodautoscalers"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "networking.k8s.io"
+            ],
+            "resources": [
+              "ingresses",
+              "networkpolicies"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "policy"
+            ],
+            "resources": [
+              "poddisruptionbudgets"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "route.openshift.io",
+              "apps.openshift.io",
+              "image.openshift.io",
+              "build.openshift.io"
+            ],
+            "resources": [
+              "routes",
+              "routes/custom-host",
+              "deploymentconfigs",
+              "imagestreams",
+              "imagestreamtags",
+              "imagestreamimports",
+              "buildconfigs",
+              "builds",
+              "builds/log"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "tekton.dev"
+            ],
+            "resources": [
+              "pipelines",
+              "tasks",
+              "pipelineruns",
+              "taskruns"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "datos.example.com"
+            ],
+            "resources": [
+              "databases"
+            ],
+            "verbs": [
+              "create",
+              "delete",
+              "get",
+              "list",
+              "patch",
+              "update",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "namespaces"
+            ],
+            "verbs": [
+              "get"
+            ]
+          },
+          {
+            "apiGroups": [
+              "project.openshift.io"
+            ],
+            "resources": [
+              "projects"
+            ],
+            "verbs": [
+              "get"
+            ]
+          },
+          {
+            "apiGroups": [
+              "storage.k8s.io"
+            ],
+            "resources": [
+              "storageclasses"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "view",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "configmaps",
+              "endpoints",
+              "events",
+              "persistentvolumeclaims",
+              "pods",
+              "pods/log",
+              "services",
+              "serviceaccounts"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "apps"
+            ],
+            "resources": [
+              "daemonsets",
+              "deployments",
+              "deployments/scale",
+              "replicasets",
+              "statefulsets",
+              "statefulsets/scale"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "batch"
+            ],
+            "resources": [
+              "cronjobs",
+              "jobs"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "autoscaling"
+            ],
+            "resources": [
+              "horizontalpodautoscalers"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "networking.k8s.io"
+            ],
+            "resources": [
+              "ingresses",
+              "networkpolicies"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "policy"
+            ],
+            "resources": [
+              "poddisruptionbudgets"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "route.openshift.io",
+              "apps.openshift.io",
+              "image.openshift.io",
+              "build.openshift.io"
+            ],
+            "resources": [
+              "routes",
+              "routes/custom-host",
+              "deploymentconfigs",
+              "imagestreams",
+              "imagestreamtags",
+              "imagestreamimports",
+              "buildconfigs",
+              "builds",
+              "builds/log"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "tekton.dev"
+            ],
+            "resources": [
+              "pipelines",
+              "tasks",
+              "pipelineruns",
+              "taskruns"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              "datos.example.com"
+            ],
+            "resources": [
+              "databases"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          },
+          {
+            "apiGroups": [
+              ""
+            ],
+            "resources": [
+              "namespaces"
+            ],
+            "verbs": [
+              "get"
+            ]
+          },
+          {
+            "apiGroups": [
+              "project.openshift.io"
+            ],
+            "resources": [
+              "projects"
+            ],
+            "verbs": [
+              "get"
+            ]
+          },
+          {
+            "apiGroups": [
+              "storage.k8s.io"
+            ],
+            "resources": [
+              "storageclasses"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "cluster-status",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "config.openshift.io"
+            ],
+            "resources": [
+              "clusteroperators",
+              "clusterversions"
+            ],
+            "verbs": [
+              "get",
+              "list",
+              "watch"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "self-provisioner",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "project.openshift.io"
+            ],
+            "resources": [
+              "projectrequests"
+            ],
+            "verbs": [
+              "create"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "system:openshift:scc:anyuid",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "security.openshift.io"
+            ],
+            "resources": [
+              "securitycontextconstraints"
+            ],
+            "resourceNames": [
+              "anyuid"
+            ],
+            "verbs": [
+              "use"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "system:openshift:scc:hostnetwork-v2",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "security.openshift.io"
+            ],
+            "resources": [
+              "securitycontextconstraints"
+            ],
+            "resourceNames": [
+              "hostnetwork-v2"
+            ],
+            "verbs": [
+              "use"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "system:openshift:scc:nonroot-v2",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "security.openshift.io"
+            ],
+            "resources": [
+              "securitycontextconstraints"
+            ],
+            "resourceNames": [
+              "nonroot-v2"
+            ],
+            "verbs": [
+              "use"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "system:openshift:scc:privileged",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "security.openshift.io"
+            ],
+            "resources": [
+              "securitycontextconstraints"
+            ],
+            "resourceNames": [
+              "privileged"
+            ],
+            "verbs": [
+              "use"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRole",
+        "metadata": {
+          "name": "system:openshift:scc:restricted-v2",
+          "labels": {
+            "kubernetes.io/bootstrapping": "rbac-defaults"
+          }
+        },
+        "rules": [
+          {
+            "apiGroups": [
+              "security.openshift.io"
+            ],
+            "resources": [
+              "securitycontextconstraints"
+            ],
+            "resourceNames": [
+              "restricted-v2"
+            ],
+            "verbs": [
+              "use"
+            ]
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRoleBinding",
+        "metadata": {
+          "name": "cluster-status-binding"
+        },
+        "roleRef": {
+          "apiGroup": "rbac.authorization.k8s.io",
+          "kind": "ClusterRole",
+          "name": "cluster-status"
+        },
+        "subjects": [
+          {
+            "apiGroup": "rbac.authorization.k8s.io",
+            "kind": "Group",
+            "name": "system:authenticated"
+          }
+        ]
+      },
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "ClusterRoleBinding",
+        "metadata": {
+          "name": "self-provisioners"
+        },
+        "roleRef": {
+          "apiGroup": "rbac.authorization.k8s.io",
+          "kind": "ClusterRole",
+          "name": "self-provisioner"
+        },
+        "subjects": [
+          {
+            "apiGroup": "rbac.authorization.k8s.io",
+            "kind": "Group",
+            "name": "system:authenticated"
+          }
+        ]
+      },
+      {
+        "apiVersion": "security.openshift.io/v1",
+        "kind": "SecurityContextConstraints",
+        "metadata": {
+          "name": "anyuid"
+        },
+        "allowPrivilegedContainer": false,
+        "allowedCapabilities": [],
+        "allowHostNetwork": false,
+        "allowHostDirVolumePlugin": false,
+        "runAsUser": {
+          "type": "RunAsAny"
+        },
+        "seLinuxContext": {
+          "type": "MustRunAs"
+        },
+        "fsGroup": {
+          "type": "RunAsAny"
+        },
+        "groups": [],
+        "users": [],
+        "readOnlyRootFilesystem": false,
+        "rank": 5,
+        "priority": 10
+      },
+      {
+        "apiVersion": "security.openshift.io/v1",
+        "kind": "SecurityContextConstraints",
+        "metadata": {
+          "name": "hostnetwork-v2"
+        },
+        "allowPrivilegedContainer": false,
+        "allowedCapabilities": [
+          "NET_BIND_SERVICE"
+        ],
+        "allowHostNetwork": true,
+        "allowHostDirVolumePlugin": false,
+        "runAsUser": {
+          "type": "MustRunAsRange"
+        },
+        "seLinuxContext": {
+          "type": "MustRunAs"
+        },
+        "fsGroup": {
+          "type": "MustRunAs"
+        },
+        "groups": [],
+        "users": [],
+        "readOnlyRootFilesystem": false,
+        "rank": 6
+      },
+      {
+        "apiVersion": "security.openshift.io/v1",
+        "kind": "SecurityContextConstraints",
+        "metadata": {
+          "name": "nonroot-v2"
+        },
+        "allowPrivilegedContainer": false,
+        "allowedCapabilities": [
+          "NET_BIND_SERVICE"
+        ],
+        "allowHostNetwork": false,
+        "allowHostDirVolumePlugin": false,
+        "runAsUser": {
+          "type": "MustRunAsNonRoot"
+        },
+        "seLinuxContext": {
+          "type": "MustRunAs"
+        },
+        "fsGroup": {
+          "type": "RunAsAny"
+        },
+        "groups": [],
+        "users": [],
+        "readOnlyRootFilesystem": false,
+        "rank": 3
+      },
+      {
+        "apiVersion": "security.openshift.io/v1",
+        "kind": "SecurityContextConstraints",
+        "metadata": {
+          "name": "privileged"
+        },
+        "allowPrivilegedContainer": true,
+        "allowedCapabilities": [
+          "*"
+        ],
+        "allowHostNetwork": true,
+        "allowHostDirVolumePlugin": true,
+        "runAsUser": {
+          "type": "RunAsAny"
+        },
+        "seLinuxContext": {
+          "type": "RunAsAny"
+        },
+        "fsGroup": {
+          "type": "RunAsAny"
+        },
+        "groups": [],
+        "users": [],
+        "readOnlyRootFilesystem": false,
+        "rank": 9
+      },
+      {
+        "apiVersion": "security.openshift.io/v1",
+        "kind": "SecurityContextConstraints",
+        "metadata": {
+          "name": "restricted-v2"
+        },
+        "allowPrivilegedContainer": false,
+        "allowedCapabilities": [
+          "NET_BIND_SERVICE"
+        ],
+        "allowHostNetwork": false,
+        "allowHostDirVolumePlugin": false,
+        "runAsUser": {
+          "type": "MustRunAsRange"
+        },
+        "seLinuxContext": {
+          "type": "MustRunAs"
+        },
+        "fsGroup": {
+          "type": "MustRunAs"
+        },
+        "groups": [
+          "system:authenticated"
+        ],
+        "users": [],
+        "readOnlyRootFilesystem": false,
+        "rank": 1
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "authentication"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "console"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "dns"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "etcd"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "image-registry"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "ingress"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "kube-apiserver"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "machine-config"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "marketplace"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "monitoring"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "network"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "operator-lifecycle-manager"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterOperator",
+        "metadata": {
+          "name": "storage"
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "config.openshift.io/v1",
+        "kind": "ClusterVersion",
+        "metadata": {
+          "name": "version"
+        },
+        "spec": {
+          "channel": "stable-5.0",
+          "clusterID": "7d1b0c5e-3f2a-4f64-9c1e-5a8e2f90b7aa"
+        },
+        "status": {
+          "desired": {
+            "version": "5.0.3",
+            "channels": [
+              "candidate-5.0",
+              "fast-5.0",
+              "stable-5.0"
+            ]
+          },
+          "availableUpdates": [
+            {
+              "version": "5.0.5",
+              "image": "quay.io/openshift-release-dev/ocp-release@sha256:4c1f…"
+            },
+            {
+              "version": "5.0.4",
+              "image": "quay.io/openshift-release-dev/ocp-release@sha256:9ab2…"
+            }
+          ],
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "True"
+            },
+            {
+              "type": "Progressing",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "machineconfiguration.openshift.io/v1",
+        "kind": "MachineConfigPool",
+        "metadata": {
+          "name": "master"
+        },
+        "spec": {
+          "configuration": {
+            "name": "rendered-master-5d0c1"
+          }
+        },
+        "status": {
+          "machineCount": 1,
+          "conditions": [
+            {
+              "type": "Updated",
+              "status": "True"
+            },
+            {
+              "type": "Updating",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "machineconfiguration.openshift.io/v1",
+        "kind": "MachineConfigPool",
+        "metadata": {
+          "name": "worker"
+        },
+        "spec": {
+          "configuration": {
+            "name": "rendered-worker-a91f7"
+          }
+        },
+        "status": {
+          "machineCount": 2,
+          "conditions": [
+            {
+              "type": "Updated",
+              "status": "True"
+            },
+            {
+              "type": "Updating",
+              "status": "False"
+            },
+            {
+              "type": "Degraded",
+              "status": "False"
+            }
+          ]
+        }
+      },
+      {
+        "apiVersion": "operators.coreos.com/v1alpha1",
+        "kind": "CatalogSource",
+        "metadata": {
+          "name": "redhat-operators",
+          "namespace": "openshift-marketplace"
+        },
+        "spec": {
+          "displayName": "Red Hat Operators",
+          "publisher": "Red Hat",
+          "sourceType": "grpc"
+        }
+      },
+      {
+        "apiVersion": "operators.coreos.com/v1alpha1",
+        "kind": "CatalogSource",
+        "metadata": {
+          "name": "certified-operators",
+          "namespace": "openshift-marketplace"
+        },
+        "spec": {
+          "displayName": "Certified Operators",
+          "publisher": "Red Hat",
+          "sourceType": "grpc"
+        }
+      },
+      {
+        "apiVersion": "operators.coreos.com/v1alpha1",
+        "kind": "CatalogSource",
+        "metadata": {
+          "name": "community-operators",
+          "namespace": "openshift-marketplace"
+        },
+        "spec": {
+          "displayName": "Community Operators",
+          "publisher": "Red Hat",
+          "sourceType": "grpc"
+        }
+      },
+      {
+        "apiVersion": "operators.coreos.com/v1",
+        "kind": "OperatorGroup",
+        "metadata": {
+          "name": "global-operators",
+          "namespace": "openshift-operators"
+        },
+        "spec": {}
+      }
     ]
   }
 }

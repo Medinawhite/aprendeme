@@ -135,6 +135,8 @@ export interface K8sState {
   /** Repositorios Git, por URL, y lo que sabe de cada uno el agente de GitOps. */
   git: Record<string, Repo>;
   apps: Record<string, AppRt>;
+  /** Imagen que saldrá de cada build, por uid. */
+  builds: Record<string, string>;
 }
 
 export interface Out {

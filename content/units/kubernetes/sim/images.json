@@ -491,6 +491,79 @@
       "logs": [
         "API 1.1 escuchando en :3000"
       ]
+    },
+    {
+      "ref": "registry.access.redhat.com/ubi9/nodejs-20:latest",
+      "port": null,
+      "memoryMB": 40,
+      "cpuM": 3,
+      "os": "debian",
+      "uid": 1001,
+      "shell": "bash",
+      "tools": [
+        "curl"
+      ],
+      "groupWritable": true
+    },
+    {
+      "ref": "registry.access.redhat.com/ubi9/python-312:latest",
+      "port": null,
+      "memoryMB": 40,
+      "cpuM": 3,
+      "os": "debian",
+      "uid": 1001,
+      "shell": "bash",
+      "tools": [
+        "curl"
+      ],
+      "groupWritable": true
+    },
+    {
+      "ref": "registry.redhat.io/rhel9/postgresql-16:latest",
+      "port": 5432,
+      "memoryMB": 46,
+      "cpuM": 4,
+      "os": "debian",
+      "uid": 26,
+      "shell": "bash",
+      "tools": [
+        "psql"
+      ],
+      "startupDelay": 3,
+      "groupWritable": true,
+      "writesTo": [
+        "/var/lib/pgsql/data/userdata"
+      ],
+      "logs": [
+        "Starting server...",
+        "LOG:  database system is ready to accept connections"
+      ]
+    },
+    {
+      "ref": "registry.example.com/operadores/operador:1.0",
+      "port": null,
+      "memoryMB": 32,
+      "cpuM": 3,
+      "os": "debian",
+      "uid": 1001,
+      "shell": "sh",
+      "tools": [],
+      "logs": [
+        "Starting manager",
+        "Starting Controller"
+      ]
+    },
+    {
+      "ref": "registry.redhat.io/openshift5/ose-cli:latest",
+      "port": null,
+      "memoryMB": 30,
+      "cpuM": 3,
+      "os": "debian",
+      "uid": 1001,
+      "shell": "sh",
+      "tools": [
+        "curl"
+      ]
     }
   ]
 }

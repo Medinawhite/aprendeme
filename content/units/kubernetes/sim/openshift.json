@@ -1,0 +1,108 @@
+{
+  "users": {
+    "ana": "aprende",
+    "luis": "aprende",
+    "kubeadmin": "aprende"
+  },
+  "operatorImage": "registry.example.com/operadores/operador:1.0",
+  "databaseImage": "registry.redhat.io/rhel9/postgresql-16",
+  "repos": {
+    "https://github.com/acme/api-node": {
+      "builder": "nodejs",
+      "commit": "3f9d2ab (Añade la ruta /salud)",
+      "wrongBuilder": "No se encuentra requirements.txt ni setup.py: ¿es la imagen constructora adecuada?",
+      "log": [
+        "---> Installing application source ...",
+        "---> Installing all dependencies",
+        "added 64 packages in 3s",
+        "---> Building in production mode",
+        "COMMIT temp.builder.openshift.io/build"
+      ],
+      "http": {
+        "/": "{\"app\":\"api-node\",\"estado\":\"ok\"}",
+        "/salud": "ok"
+      },
+      "logs": [
+        "npm info run api-node@1.0.0 start",
+        "Escuchando en el puerto 8080"
+      ]
+    }
+  },
+  "packages": [
+    {
+      "name": "openshift-cert-manager-operator",
+      "displayName": "cert-manager Operator for Red Hat OpenShift",
+      "catalog": "redhat-operators",
+      "catalogName": "Red Hat Operators",
+      "defaultChannel": "stable-v1",
+      "channels": {
+        "stable-v1": {
+          "version": "1.18.0",
+          "csv": "cert-manager-operator.v1.18.0"
+        },
+        "stable-v1.18": {
+          "version": "1.18.0",
+          "csv": "cert-manager-operator.v1.18.0"
+        }
+      },
+      "modes": [
+        "OwnNamespace",
+        "SingleNamespace",
+        "AllNamespaces"
+      ],
+      "deployments": [
+        "cert-manager-operator-controller-manager"
+      ],
+      "crds": {
+        "certificates.cert-manager.io": "Certificate",
+        "issuers.cert-manager.io": "Issuer",
+        "clusterissuers.cert-manager.io": "ClusterIssuer"
+      }
+    },
+    {
+      "name": "openshift-pipelines-operator-rh",
+      "displayName": "Red Hat OpenShift Pipelines",
+      "catalog": "redhat-operators",
+      "catalogName": "Red Hat Operators",
+      "defaultChannel": "latest",
+      "channels": {
+        "latest": {
+          "version": "1.20.0",
+          "csv": "openshift-pipelines-operator-rh.v1.20.0"
+        }
+      },
+      "modes": [
+        "AllNamespaces"
+      ],
+      "deployments": [
+        "openshift-pipelines-operator"
+      ],
+      "crds": {
+        "pipelines.tekton.dev": "Pipeline",
+        "tasks.tekton.dev": "Task",
+        "pipelineruns.tekton.dev": "PipelineRun",
+        "taskruns.tekton.dev": "TaskRun"
+      }
+    },
+    {
+      "name": "openshift-gitops-operator",
+      "displayName": "Red Hat OpenShift GitOps",
+      "catalog": "redhat-operators",
+      "catalogName": "Red Hat Operators",
+      "defaultChannel": "latest",
+      "channels": {
+        "latest": {
+          "version": "1.18.0",
+          "csv": "openshift-gitops-operator.v1.18.0"
+        }
+      },
+      "modes": [
+        "AllNamespaces"
+      ],
+      "deployments": [
+        "openshift-gitops-operator-controller-manager"
+      ],
+      "crds": {}
+    }
+  ]
+}

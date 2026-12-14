@@ -123,7 +123,7 @@ const commands: Record<string, Cmd> = {
   },
   df: ({ s, pod, c }) => ok('Filesystem           Use% Mounted on', 'overlay               21% /', ...mountPoints(s, pod, c).map((p) => `/dev/vda1              21% ${p}`)),
   echo: (_c, args) => ok((args[0] === '-n' ? args.slice(1) : args).join(' ')),
-  env: ({ s, pod, c }) => ok('PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', `HOSTNAME=${pod.metadata.name}`, ...Object.entries(c.env).map(([k, v]) => `${k}=${v}`), ...(find(s, 'Service', 'default', 'kubernetes') ? ['KUBERNETES_SERVICE_HOST=10.96.0.1', 'KUBERNETES_SERVICE_PORT=443'] : [])),
+  env: ({ s, pod, c }) => ok('PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', `HOSTNAME=${pod.metadata.name}`, ...Object.entries(c.env).map(([k, v]) => `${k}=${v}`), ...(find(s, 'Service', 'default', 'kubernetes') ? [`KUBERNETES_SERVICE_HOST=${s.cluster.net.service}.0.1`, 'KUBERNETES_SERVICE_PORT=443'] : [])),
   printenv: ({ c }, args) => (args[0] ? (c.env[args[0]] === undefined ? { lines: [], code: 1 } : ok(c.env[args[0]]!)) : ok(...Object.entries(c.env).map(([k, v]) => `${k}=${v}`))),
   id: (ctx) => ok(`uid=${uidOf(ctx)}(${USERS[uidOf(ctx)] ?? uidOf(ctx)}) gid=${groupText(who(ctx).gid)} groups=${who(ctx).groups.map(groupText).join(',')}`),
   whoami: (ctx) => ok(USERS[uidOf(ctx)] ?? String(uidOf(ctx))),
@@ -162,7 +162,8 @@ const commands: Record<string, Cmd> = {
     }
     const hit = lookup(s, host, pod.metadata.namespace!);
     emit(s, `dns:${pod.metadata.name}>${host}:${hit ? 'ok' : 'fail'}`);
-    const server = ['Server:\t\t10.96.0.10', 'Address:\t10.96.0.10:53', ''];
+    const dns = `${s.cluster.net.service}.0.10`;
+    const server = [`Server:\t\t${dns}`, `Address:\t${dns}:53`, ''];
     if (!hit) return { lines: [...out(...server), ...errLines(`** server can't find ${host.includes('.') ? host : `${host}.${pod.metadata.namespace}.svc.cluster.local`}: NXDOMAIN`)], code: 1 };
     return ok(...server, ...hit.ips.flatMap((ip) => [`Name:\t${hit.name}`, `Address: ${ip}`]));
   },

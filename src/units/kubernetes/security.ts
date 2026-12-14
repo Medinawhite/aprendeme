@@ -1,6 +1,6 @@
 /** Permisos y admisión (kubernetes-spec §4.5): RBAC, Pod Security, SCC y NetworkPolicy. */
 import { type ImageDef, type KindDef } from './data';
-import { clone, find, hashOf, list, matches, type Json, type K8sState, type Obj } from './state';
+import { addNamespace, addObj, clone, find, hashOf, list, matches, type Json, type K8sState, type Obj } from './state';
 
 // ------------------------------------------------------------------ RBAC
 
@@ -47,6 +47,14 @@ export function forbidden(user: string, q: Request): string {
   const base = q.resource.split('/')[0]!;
   const what = `${base}${q.group ? `.${q.group}` : ''}${q.name ? ` "${q.name}"` : ''}`;
   return `${what} is forbidden: User "${user}" cannot ${q.verb} resource "${q.resource}" in API group "${q.group}" ${q.namespace ? `in the namespace "${q.namespace}"` : 'at the cluster scope'}`;
+}
+
+/** Namespace nuevo. En OpenShift lleva su rango de UID y la cuenta que usan los builds. */
+export function newNamespace(s: K8sState, name: string, labels?: Record<string, string>, annotations?: Record<string, string>): Obj {
+  if (s.kind !== 'openshift') return addNamespace(s, name, labels, annotations);
+  const ns = addNamespace(s, name, labels, { ...projectAnnotations(name), ...annotations });
+  addObj(s, { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: 'builder', namespace: name } });
+  return ns;
 }
 
 // ------------------------------------------------------------------ identidad del proceso

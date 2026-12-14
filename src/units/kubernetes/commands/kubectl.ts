@@ -6,13 +6,15 @@ import { advance, advanceUntil, currentRs, deploymentOf, podsOf, replicaSetsOf, 
 import { apiVersionOf, fieldsOf, findImage, findKind, isLaterKind, kindOf, kinds, resourceName, typeDoc, type KindDef } from '../data';
 import { kustomize } from '../kustomize';
 import { podReady, readyEndpoints } from '../net';
-import { clone, emit, encode64, errLines, fail, find, list, ok, out, parseSelector, quantity, sim, simFail, type ContainerRt, type Json, type K8sState, type Obj, type Out } from '../state';
+import { projectsOf } from '../openshift';
+import { kindAvailable } from '../operators';
+import { clone, emit, encode64, errLines, fail, find, list, ok, out, parseSelector, quantity, sim, simFail, suffix, type ContainerRt, type Json, type K8sState, type Obj, type Out } from '../state';
 import { describe, findObject, objectsOf, render, table, viewPod } from '../view';
 import { cpuUsage } from '../scaling';
 import { podSecurityViolations } from '../security';
 import { memberStatus, ownPods, revisionName } from '../workloads';
 import { on, one, parseArgs, UsageError, VALUE, type Args, type Ctx } from './args';
-import { auth, guard, isOut, securityDoc } from './auth';
+import { actor, auth, guard, isOut, securityDoc } from './auth';
 import { contextFor, execArgv, execLine } from './container';
 import { autoscaleDoc, cordon, drain, taint } from './nodes';
 
@@ -25,7 +27,7 @@ function kindFor(token: string): KindDef {
   throw new KubeError(`error: the server doesn't have a resource type "${token}"`);
 }
 
-const ALL = ['Pod', 'Service', 'DaemonSet', 'Deployment', 'ReplicaSet', 'StatefulSet', 'CronJob', 'Job'];
+const ALL = ['Pod', 'Service', 'DaemonSet', 'Deployment', 'ReplicaSet', 'StatefulSet', 'CronJob', 'Job', 'BuildConfig', 'Build', 'ImageStream', 'Route'];
 
 interface Target {
   kind: KindDef;
@@ -48,7 +50,12 @@ function targets(pos: string[], verb: string): Target[] {
 
 function select(c: Ctx, t: Target): Obj[] {
   const { s, a, ns } = c;
-  if (t.kind.only && t.kind.only !== s.kind) throw new KubeError(`error: the server doesn't have a resource type "${t.kind.plural}"`);
+  if (!kindAvailable(s, t.kind)) {
+    if (a.pos[0]?.split(',').includes('all')) return [];
+    throw new KubeError(`error: the server doesn't have a resource type "${t.kind.plural}"`);
+  }
+  // Cada usuario lista solo sus Projects.
+  if (t.kind.kind === 'Project' && !t.name) return objectsOf(s, t.kind).filter((o) => projectsOf(s, actor(c)).includes(o.metadata.name)).sort((x, y) => x.metadata.name.localeCompare(y.metadata.name));
   guard(c, t.name ? 'get' : 'list', t.kind, t.name);
   const scope = on(a, 'all-namespaces') ? undefined : ns;
   if (t.name) {
@@ -176,11 +183,13 @@ function get(c: Ctx): Out {
   const lines = [...first.lines];
   const kind = groups[0]!.kind;
   let prev = new Map(groups[0]!.objs.map((o) => [o.metadata.uid, '']));
-  const key = (row: string) => row.replace(/\s+\(\S+ ago\)/, '').replace(kind.kind === 'Job' ? /(\s+\S+){2}$/ : /\s+\S+$/, '').replace(/\s+/g, ' ');
+  // Un cambio solo de antigüedad o duración no es un cambio.
+  const key = (row: string) => row.replace(/\b(\d+[dhms])+\b/g, '').replace(/\s+/g, ' ');
   for (let i = 0; i < 60; i++) {
     advance(s, 1);
     const objs = select(c, { kind, ...(a.pos[1] ? { name: a.pos[1] } : {}) });
-    const rows = table(s, kind, objs, { wide: output === 'wide' }).slice(1);
+    const [head, ...rows] = table(s, kind, objs, { wide: output === 'wide' });
+    if (!prev.size && objs.length && !groups[0]!.objs.length) lines.push({ text: head! });
     const next = new Map(objs.map((o, j) => [o.metadata.uid, key(rows[j]!)]));
     if (i > 0) objs.forEach((o, j) => prev.get(o.metadata.uid) !== next.get(o.metadata.uid) && lines.push({ text: rows[j]! }));
     prev = next;
@@ -312,7 +321,11 @@ function create(c: Ctx): Out {
     let code = 0;
     for (const { doc, file } of files.flatMap((f) => readFiles(c, f))) {
       try {
-        lines.push(...out(`${label(createObject(s, checkManifest(doc, file), ns, file))} created`));
+        // `generateName` solo funciona con `create`: cada vez sale un nombre distinto.
+        const named = !doc.metadata?.name && doc.metadata?.generateName ? { ...doc, metadata: { ...doc.metadata, name: `${doc.metadata.generateName}${suffix(s.rng, 5)}` } } : doc;
+        const checked = checkManifest(named, file);
+        guard(c, 'create', checked.kind, undefined, checked.obj.metadata.namespace ?? ns);
+        lines.push(...out(`${label(createObject(s, checked, ns, file))} created`));
       } catch (e) {
         code = 1;
         if (!(e instanceof KubeError)) throw e;
@@ -923,6 +936,7 @@ function explain(c: Ctx): Out {
   if (!path) return fail('error: You must specify the type of resource to explain. Use "kubectl api-resources" for a complete list of supported resources.');
   const [res, ...parts] = path.split('.');
   const k = kindFor(res!);
+  if (!kindAvailable(c.s, k)) return fail(`error: the server doesn't have a resource type "${res}"`);
   let type = k.kind;
   let field: { name: string; def: { type: string; list: boolean; required: boolean; doc: string } } | undefined;
   for (const p of parts) {
@@ -1054,7 +1068,7 @@ const COMMANDS: Record<string, (c: Ctx) => Out> = {
   events: (c) => get({ ...c, a: { ...c.a, pos: ['events'] } }),
   version: ({ s }) => ok(`Client Version: ${s.cluster.version}`, 'Kustomize Version: v5.7.1', `Server Version: ${s.cluster.version}`),
   'cluster-info': ({ s }) => ok(`Kubernetes control plane is running at ${s.cluster.server}`, `CoreDNS is running at ${s.cluster.server}/api/v1/namespaces/kube-system/services/kube-dns:dns/proxy`),
-  'api-resources': ({ s }) => ok(...formatTable(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'], kinds.filter((k) => !k.only || k.only === s.kind).map((k) => [k.plural, k.short.join(','), apiVersionOf(k), String(k.namespaced), k.kind]))),
+  'api-resources': ({ s }) => ok(...formatTable(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'], kinds.filter((k) => kindAvailable(s, k)).map((k) => [k.plural, k.short.join(','), apiVersionOf(k), String(k.namespaced), k.kind]))),
   edit: () => simFail('kubectl edit no está disponible: cambia el fichero en el editor y usa kubectl apply -f.'),
 };
 

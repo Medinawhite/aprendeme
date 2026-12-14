@@ -1,0 +1,650 @@
+{
+  "id": "kubernetes.m10",
+  "unit": "kubernetes",
+  "title": "OpenShift esencial",
+  "level": "J",
+  "summary": "Qué pone OpenShift encima de Kubernetes, cómo moverse con oc y cómo publicar una app con una Route.",
+  "lessons": [
+    {
+      "id": "kubernetes.m10.l1",
+      "title": "Qué añade a Kubernetes",
+      "level": "J",
+      "minutes": 8,
+      "tags": [
+        "openshift",
+        "oc",
+        "clusteroperators"
+      ],
+      "context": "OpenShift no es «otro Kubernetes». Es Kubernetes con muchas decisiones ya tomadas. Saber cuáles te ahorra discusiones.",
+      "steps": [
+        {
+          "id": "kubernetes.m10.l1.s1",
+          "type": "theory",
+          "title": "Kubernetes, con todo puesto",
+          "body": "**OpenShift** es la plataforma de Red Hat construida sobre Kubernetes. Debajo está el mismo API: tus Pods, Deployments y Services funcionan igual. La diferencia es que Kubernetes te da las piezas, y OpenShift, el producto montado:\n\n- **Seguridad** estricta de serie: nada corre como root si no lo autorizas.\n- **Entrada** lista: un router y las *Routes*.\n- **Imágenes**: registro interno y construcción dentro del clúster.\n- **Operators**: un catálogo para instalar software.\n- **Consola web**, usuarios, monitorización y actualizaciones de todo el conjunto.",
+          "diagram": "openshift-layers.svg"
+        },
+        {
+          "id": "kubernetes.m10.l1.s2",
+          "type": "truefalse",
+          "prompt": "Un manifiesto de Deployment escrito para Kubernetes no sirve en OpenShift.",
+          "answer": false,
+          "explain": "El API es el mismo y lo acepta tal cual. Lo que puede fallar es la imagen, si espera correr como root. Lo verás en el módulo siguiente."
+        },
+        {
+          "id": "kubernetes.m10.l1.s3",
+          "type": "mcq",
+          "prompt": "¿Cuál de estas cosas **no** viene de serie en un Kubernetes recién instalado, pero sí en OpenShift?",
+          "options": [
+            "Los Services",
+            "El scheduler",
+            "Un router que publica apps en un dominio",
+            "Los namespaces"
+          ],
+          "answer": 2,
+          "explain": "En Kubernetes tienes que elegir e instalar un controlador de Ingress. En OpenShift ya está funcionando."
+        },
+        {
+          "id": "kubernetes.m10.l1.s4",
+          "type": "theory",
+          "title": "oc es kubectl y algo más",
+          "body": "La herramienta se llama **`oc`**. Hace **todo** lo que hace `kubectl`, con la misma sintaxis: `oc get pods`, `oc apply -f`, `oc logs`… Y añade comandos propios para iniciar sesión, crear proyectos, construir imágenes o publicar apps.\n\n`kubectl` también funciona contra un clúster OpenShift. Lo que no tendrás son esos atajos.\n\nMuchos equipos usan `oc` para todo. En scripts que tengan que valer en cualquier clúster, mejor `kubectl`.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get pods\noc rollout status deployment/blog\noc api-resources\noc explain deployment.spec"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l1.s5",
+          "type": "mcq",
+          "prompt": "Tienes un script con `kubectl apply -f k8s/` y toca desplegar en OpenShift. ¿Qué hay que cambiar?",
+          "options": [
+            "Cambiar `kubectl` por `oc`",
+            "Convertir los YAML a plantillas de OpenShift",
+            "Pedir permisos de administrador",
+            "Nada: funciona igual"
+          ],
+          "answer": 3,
+          "explain": "`oc` es una extensión, no un sustituto obligatorio."
+        },
+        {
+          "id": "kubernetes.m10.l1.s6",
+          "type": "theory",
+          "title": "Un clúster que se gestiona a sí mismo",
+          "body": "En OpenShift, cada parte de la plataforma (la red, el registro, la consola…) la mantiene un **Operator**: un programa que vigila y corrige esa pieza.\n\nDos comandos para saber cómo está el clúster:\n\n- `oc get clusterversion`: qué versión corre y si se está actualizando.\n- `oc get clusteroperators`: el estado de cada pieza. Lo sano es `AVAILABLE` en `True` y `DEGRADED` en `False`.\n\nSi algo raro afecta a **todas** las apps a la vez, empieza por ahí.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get clusterversion\noc get clusteroperators"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l1.s7",
+          "type": "fill",
+          "prompt": "Comprueba el estado de las piezas de la plataforma:",
+          "template": "oc get ___",
+          "answers": [
+            "clusteroperators",
+            "co",
+            "clusteroperator"
+          ],
+          "explain": "El nombre corto es `co`. Es lo primero que te pedirá el soporte de Red Hat."
+        },
+        {
+          "id": "kubernetes.m10.l1.s8",
+          "type": "lab",
+          "title": "Primer vistazo",
+          "mode": "guided",
+          "brief": "Acabas de recibir acceso a un clúster OpenShift. Averigua qué **versión** corre, comprueba que las **piezas de la plataforma** están sanas y localiza entre los tipos de recursos el que se usa para publicar apps, **`routes`**.",
+          "goals": [
+            {
+              "text": "Mira la versión del clúster",
+              "check": {
+                "ran": "^(oc|kubectl) get (clusterversions?|clusterversion/version)\\b"
+              }
+            },
+            {
+              "text": "Comprueba los ClusterOperators",
+              "check": {
+                "ran": "^(oc|kubectl) get (clusteroperators?|co)\\b"
+              }
+            },
+            {
+              "text": "Encuentra `routes` entre los recursos",
+              "check": {
+                "ran": "^(oc|kubectl) (api-resources|explain routes?)\\b"
+              }
+            }
+          ],
+          "hints": [
+            "`oc get clusterversion` y `oc get clusteroperators`.",
+            "`oc api-resources` lista todos los tipos. Es larga: fíltrala con `| grep route`.",
+            "`oc explain route.spec` te cuenta sus campos."
+          ],
+          "solution": [
+            "oc get clusterversion",
+            "oc get clusteroperators",
+            "oc api-resources | grep route",
+            "oc explain route.spec"
+          ],
+          "outro": "Fíjate en el grupo `route.openshift.io`: así se reconoce lo que es propio de OpenShift.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m10.l2",
+      "title": "Projects y oc",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "oc login",
+        "project",
+        "whoami"
+      ],
+      "context": "Entrar, saber quién eres y no equivocarte de proyecto. Parece poca cosa hasta que borras algo en el que no era.",
+      "steps": [
+        {
+          "id": "kubernetes.m10.l2.s1",
+          "type": "theory",
+          "title": "Iniciar sesión",
+          "body": "OpenShift tiene **usuarios** de verdad, conectados normalmente al directorio de la empresa. Hay dos formas de entrar:\n\n- Con usuario y contraseña: `oc login -u marta https://api.example.com:6443`\n- Con un **token**, lo más habitual: la consola web, en tu nombre de usuario, tiene la opción **Copy login command**, que te da el comando completo.\n\nDespués, dos comprobaciones rápidas: `oc whoami` dice **quién** eres y `oc whoami --show-server`, **en qué clúster**.\n\nEl token caduca, por defecto a las 24 horas. No lo guardes en scripts.",
+          "code": {
+            "lang": "bash",
+            "text": "oc login --token=sha256~xxxx --server=https://api.example.com:6443\noc whoami\noc whoami --show-server"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l2.s2",
+          "type": "fill",
+          "prompt": "Comprueba con qué usuario estás conectado:",
+          "template": "oc ___",
+          "answers": [
+            "whoami"
+          ],
+          "explain": "Con varios clústeres abiertos, añade `--show-server`. Cinco segundos que evitan disgustos."
+        },
+        {
+          "id": "kubernetes.m10.l2.s3",
+          "type": "theory",
+          "title": "Un Project es un namespace",
+          "body": "Un **Project** es un namespace de Kubernetes con algo más: quién lo pidió, permisos iniciales y ajustes de seguridad. Todo lo que sabes de namespaces sirve.\n\n- `oc new-project blog`: lo crea, te hace su administrador y te **deja dentro**.\n- `oc project blog`: cambia a otro. Sin nombre, dice en cuál estás.\n- `oc projects`: lista los **tuyos**.\n\nCon `kubectl create namespace` también podrías, pero necesitas permisos de administrador. `new-project` está pensado para que cada equipo se sirva solo.",
+          "code": {
+            "lang": "bash",
+            "text": "oc new-project blog\noc project\noc project otro"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l2.s4",
+          "type": "mcq",
+          "prompt": "¿Qué hace `oc new-project blog` que no hace `kubectl create namespace blog`?",
+          "options": [
+            "Te da permisos de administración sobre él y lo deja activo",
+            "Crea un clúster nuevo para el proyecto",
+            "Instala una base de datos",
+            "Lo copia en otro clúster"
+          ],
+          "answer": 0,
+          "explain": "Por eso lo puede usar cualquiera sin molestar a quien administra el clúster."
+        },
+        {
+          "id": "kubernetes.m10.l2.s5",
+          "type": "truefalse",
+          "prompt": "`oc projects` muestra todos los proyectos del clúster, aunque no tengas acceso a ellos.",
+          "answer": false,
+          "explain": "Solo los tuyos. Si uno no aparece, o no existe o no te han dado permiso."
+        },
+        {
+          "id": "kubernetes.m10.l2.s6",
+          "type": "theory",
+          "title": "Dar acceso a alguien",
+          "body": "Para que otra persona trabaje en tu proyecto, le das un rol. Es el RBAC de siempre con un atajo:\n\n`oc policy add-role-to-user edit luis`\n\nLos tres roles que usarás:\n\n- `view`: mirar. No ve los Secrets.\n- `edit`: cambiar casi todo.\n- `admin`: además, dar permisos a otros.\n\nPor debajo crea un RoleBinding en el proyecto actual, que puedes ver con `oc get rolebindings`."
+        },
+        {
+          "id": "kubernetes.m10.l2.s7",
+          "type": "mcq",
+          "prompt": "Luis tiene que desplegar en tu proyecto, pero no repartir permisos. ¿Qué rol le das?",
+          "options": [
+            "`view`",
+            "`edit`",
+            "`admin`",
+            "`cluster-admin`"
+          ],
+          "answer": 1,
+          "explain": "Lo justo. `cluster-admin` le daría el clúster entero."
+        },
+        {
+          "id": "kubernetes.m10.l2.s8",
+          "type": "lab",
+          "title": "Entra y prepara tu sitio",
+          "mode": "guided",
+          "brief": "Inicia sesión como **`ana`** con este token: `sha256~ana-aprende`, en el servidor `https://api.lab.example.com:6443`. Crea los proyectos **`tienda`** y **`pruebas`**, deja activo **`tienda`** y confirma quién eres.",
+          "goals": [
+            {
+              "text": "Has entrado como `ana`",
+              "check": {
+                "context": {
+                  "user": "ana"
+                }
+              }
+            },
+            {
+              "text": "Existen los proyectos `tienda` y `pruebas`",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "Project",
+                      "name": "tienda"
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Project",
+                      "name": "pruebas"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`tienda` es el proyecto activo",
+              "check": {
+                "all": [
+                  {
+                    "context": {
+                      "user": "ana",
+                      "namespace": "tienda"
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Project",
+                      "name": "pruebas"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Compruebas tu usuario",
+              "check": {
+                "ran": "^oc whoami"
+              }
+            }
+          ],
+          "hints": [
+            "`oc login --token=… --server=…`",
+            "`oc new-project` te deja dentro del último que creas. ¿En cuál acabas?",
+            "`oc project tienda` para volver al primero y `oc whoami` para confirmar."
+          ],
+          "solution": [
+            "oc login --token=sha256~ana-aprende --server=https://api.lab.example.com:6443",
+            "oc new-project tienda",
+            "oc new-project pruebas",
+            "oc project tienda",
+            "oc projects",
+            "oc whoami"
+          ],
+          "outro": "Antes de cualquier `oc delete`, un `oc project`. La costumbre más barata que existe.",
+          "setup": {
+            "cluster": "openshift",
+            "user": "luis"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m10.l3",
+      "title": "oc new-app",
+      "level": "J",
+      "minutes": 10,
+      "tags": [
+        "new-app",
+        "imagestream",
+        "deploymentconfig"
+      ],
+      "context": "Un solo comando crea el despliegue, el Service y todo lo demás. Muy cómodo, si sabes qué ha creado.",
+      "steps": [
+        {
+          "id": "kubernetes.m10.l3.s1",
+          "type": "theory",
+          "title": "De una imagen a una app",
+          "body": "`oc new-app` mira la imagen y crea lo que hace falta para ejecutarla:\n\n- Un **Deployment**.\n- Un **Service**, con los puertos que declare la imagen.\n- Un **ImageStream**: un nombre dentro del clúster que apunta a la imagen. Lo verás a fondo en el módulo siguiente.\n\nEs ideal para probar algo en un minuto. Para lo que vaya a producción, guarda los manifiestos en Git: un comando escrito a mano no se revisa ni se repite.",
+          "code": {
+            "lang": "bash",
+            "text": "oc new-app --image=registro.example.com/blog:2.1 --name=blog"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l3.s2",
+          "type": "mcq",
+          "prompt": "Lanzas `oc new-app --image=… --name=blog`. ¿Qué **no** crea?",
+          "options": [
+            "El Deployment",
+            "El Service",
+            "Una dirección para entrar desde fuera",
+            "El ImageStream"
+          ],
+          "answer": 2,
+          "explain": "Te lo recuerda al terminar: `Application is not exposed`. Publicarla es el paso siguiente."
+        },
+        {
+          "id": "kubernetes.m10.l3.s3",
+          "type": "theory",
+          "title": "Ver lo que ha creado",
+          "body": "- `oc status`: un resumen en texto de cómo se conectan las piezas. Muy útil al llegar a un proyecto que no conoces.\n- `oc get all`: la lista de recursos. A pesar del nombre, **no** lo enseña todo: faltan ConfigMaps, Secrets y PVC, entre otros.\n\nPara borrar una app creada así, usa la label que comparten sus piezas:\n\n`oc delete all -l app=blog`\n\nLa misma advertencia: lo que `all` no incluye, se queda.",
+          "code": {
+            "lang": "bash",
+            "text": "oc status\noc get all -l app=blog"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l3.s4",
+          "type": "truefalse",
+          "prompt": "`oc get all` muestra todos los recursos de un proyecto, incluidos los Secrets.",
+          "answer": false,
+          "explain": "`all` es un grupo fijo de tipos. Los Secrets, ConfigMaps y PVC hay que pedirlos aparte."
+        },
+        {
+          "id": "kubernetes.m10.l3.s5",
+          "type": "fill",
+          "prompt": "Mira un resumen de cómo se conectan las piezas del proyecto:",
+          "template": "oc ___",
+          "answers": [
+            "status"
+          ],
+          "explain": "Enseña qué Service lleva a qué despliegue y si está publicado."
+        },
+        {
+          "id": "kubernetes.m10.l3.s6",
+          "type": "theory",
+          "title": "Reconocer un DeploymentConfig",
+          "body": "En proyectos con años verás un tipo propio de OpenShift: el **DeploymentConfig** (`dc`). Hacía lo mismo que un Deployment antes de que este madurara.\n\nEstá **obsoleto** desde la versión 4.14. Sigue funcionando, pero no recibe mejoras. Si te encuentras uno:\n\n- Se consulta con `oc get dc`.\n- Se migra a un **Deployment** normal cuando toque tocarlo.\n- No crees ninguno nuevo.\n\n`oc new-app` ya crea Deployments. Los tutoriales en los que sale `dc/` son anteriores a 2020."
+        },
+        {
+          "id": "kubernetes.m10.l3.s7",
+          "type": "mcq",
+          "prompt": "Un compañero te pasa un manifiesto con `kind: DeploymentConfig` para una app nueva. ¿Qué haces?",
+          "options": [
+            "Aplicarlo: es la forma recomendada en OpenShift",
+            "Pasarlo a Deployment: los DeploymentConfig están obsoletos",
+            "Cambiarlo por un Pod suelto",
+            "Pedir permisos de administrador para usarlo"
+          ],
+          "answer": 1,
+          "explain": "Además, un Deployment funciona en cualquier Kubernetes."
+        },
+        {
+          "id": "kubernetes.m10.l3.s8",
+          "type": "lab",
+          "title": "Una app en un comando",
+          "mode": "guided",
+          "brief": "Despliega en el proyecto **`tienda`** la imagen **`nginxinc/nginx-unprivileged:1.27`** con el nombre **`web`**, usando `oc new-app`. Espera a que esté lista y mira con `oc status` qué piezas ha creado.",
+          "goals": [
+            {
+              "text": "`web` está desplegada y lista",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 1
+                }
+              }
+            },
+            {
+              "text": "Tiene su Service y su ImageStream",
+              "check": {
+                "all": [
+                  {
+                    "endpoints": {
+                      "service": "web",
+                      "min": 1
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "ImageStream",
+                      "name": "web"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Revisa lo que se ha creado",
+              "check": {
+                "ran": "^oc (status|get all)"
+              }
+            }
+          ],
+          "hints": [
+            "`oc new-app --image=<imagen> --name=<nombre>`",
+            "La salida enumera lo creado y qué falta por hacer.",
+            "`oc rollout status deployment/web` y después `oc status`."
+          ],
+          "solution": [
+            "oc new-app --image=nginxinc/nginx-unprivileged:1.27 --name=web",
+            "oc rollout status deployment/web",
+            "oc status",
+            "oc get all"
+          ],
+          "outro": "Funciona, pero de momento solo desde dentro. Falta abrirle la puerta.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m10.l4",
+      "title": "Routes",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "route",
+        "router",
+        "expose"
+      ],
+      "context": "En Kubernetes montas un Ingress. En OpenShift escribes un comando y tienes una URL que funciona.",
+      "steps": [
+        {
+          "id": "kubernetes.m10.l4.s1",
+          "type": "theory",
+          "title": "El router ya está ahí",
+          "body": "Cada clúster OpenShift trae un **router** (HAProxy) y un dominio reservado para las apps, del tipo `apps.example.com`. Un DNS comodín hace que **cualquier** nombre terminado así llegue al router.\n\nUna **Route** le dice: «lo que venga para este nombre, a este Service». Es la idea del Ingress, que OpenShift tuvo primero.\n\nSe crea a partir del Service:\n\n`oc expose service/blog`\n\nSi no indicas dominio, lo genera: `<route>-<proyecto>.apps.example.com`.",
+          "diagram": "route-flow.svg"
+        },
+        {
+          "id": "kubernetes.m10.l4.s2",
+          "type": "mcq",
+          "prompt": "Expones el Service `blog` en el proyecto `marketing`. El dominio de apps es `apps.example.com`. ¿Qué dirección tendrá?",
+          "options": [
+            "`http://marketing.example.com/blog`",
+            "`http://blog.apps.example.com`",
+            "`http://apps.example.com/marketing/blog`",
+            "`http://blog-marketing.apps.example.com`"
+          ],
+          "answer": 3,
+          "explain": "Nombre de la Route, guion, proyecto. Para usar otro, `--hostname`, y que el DNS de ese dominio apunte al router."
+        },
+        {
+          "id": "kubernetes.m10.l4.s3",
+          "type": "fill",
+          "prompt": "Publica el Service `blog`:",
+          "template": "oc ___ service/blog",
+          "answers": [
+            "expose"
+          ],
+          "explain": "Ojo: `oc expose deployment/blog` crea un **Service**, y `oc expose service/blog`, una **Route**. Mismo verbo, dos resultados."
+        },
+        {
+          "id": "kubernetes.m10.l4.s4",
+          "type": "theory",
+          "title": "Probarla y leerla",
+          "body": "`oc get route` enseña la dirección en `HOST/PORT`, el Service al que lleva y el puerto.\n\n`oc describe route` añade lo más útil cuando falla: los **endpoints**, es decir, las IP de los Pods que hay detrás.\n\nSi la Route existe pero no hay nadie atendiendo, el router contesta una página propia: **«Application is not available»**, con un código 503. Esa página no es de tu app: es el router diciéndote que no llega a ella.",
+          "code": {
+            "lang": "bash",
+            "text": "oc get route blog\noc describe route blog\ncurl http://blog-marketing.apps.example.com"
+          }
+        },
+        {
+          "id": "kubernetes.m10.l4.s5",
+          "type": "truefalse",
+          "prompt": "La página «Application is not available» significa que la Route no existe.",
+          "answer": false,
+          "explain": "Sale también cuando la Route está bien y lo que falla es lo de detrás: sin Pods listos, selector equivocado o puerto que no es."
+        },
+        {
+          "id": "kubernetes.m10.l4.s6",
+          "type": "theory",
+          "title": "¿Route o Ingress?",
+          "body": "Las dos valen. Si creas un **Ingress** en OpenShift, el propio clúster genera una Route equivalente, así que tus manifiestos de Kubernetes funcionan.\n\n- **Route**: más sencilla y con opciones propias, como el cifrado hasta el Pod o repartir el tráfico entre versiones.\n- **Ingress**: si el mismo YAML tiene que valer en otros clústeres.\n- **Gateway API**: incluida desde OpenShift 4.19, es el camino a futuro en los dos mundos."
+        },
+        {
+          "id": "kubernetes.m10.l4.s7",
+          "type": "mcq",
+          "prompt": "Tu app se despliega con el mismo YAML en un Kubernetes de la nube y en OpenShift. ¿Qué usas para publicarla?",
+          "options": [
+            "Un Ingress, que OpenShift convierte en Route",
+            "Una Route, que funciona en cualquier clúster",
+            "Un NodePort en los dos",
+            "Un DeploymentConfig"
+          ],
+          "answer": 0,
+          "explain": "Las Routes solo existen en OpenShift. El Ingress se entiende en los dos sitios."
+        },
+        {
+          "id": "kubernetes.m10.l4.s8",
+          "type": "lab",
+          "title": "Una dirección para la tienda",
+          "mode": "guided",
+          "brief": "**`web`** ya está desplegada en el proyecto **`tienda`**, con su Service. Publícala con una **Route**, averigua su dirección y comprueba con `curl` que responde.",
+          "goals": [
+            {
+              "text": "Hay una Route hacia `web`",
+              "check": {
+                "resource": {
+                  "kind": "Route",
+                  "match": {
+                    "spec.to.name": "web"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Consulta su dirección",
+              "check": {
+                "ran": "^(oc|kubectl) (get|describe) routes?\\b"
+              }
+            },
+            {
+              "text": "Responde desde fuera",
+              "check": {
+                "event": "^curl:host>[\\w-]+\\.apps\\.lab\\.example\\.com\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "El Service se llama `web`: `oc get service`.",
+            "`oc expose service/web`",
+            "Copia el `HOST/PORT` de `oc get route` y haz `curl http://<esa dirección>`."
+          ],
+          "solution": [
+            "oc expose service/web",
+            "oc get route web",
+            "curl http://web-tienda.apps.lab.example.com"
+          ],
+          "outro": "Sin instalar un controlador, sin tocar el DNS y sin pedirle nada a nadie.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "commands": [
+              "oc new-app --image=nginxinc/nginx-unprivileged:1.27 --name=web"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m10.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: una Route que no llega",
+      "level": "J",
+      "minutes": 10,
+      "tags": [
+        "route",
+        "service",
+        "targetport"
+      ],
+      "context": "Los Pods están bien, la Route existe y en el navegador sale la página del router. Falta un eslabón.",
+      "steps": [
+        {
+          "id": "kubernetes.m10.t1.s1",
+          "type": "lab",
+          "title": "Application is not available",
+          "mode": "troubleshoot",
+          "brief": "**`web`** está publicada en `http://web-tienda.apps.lab.example.com`, pero el router responde **«Application is not available»**. La app usa la imagen `nginx-unprivileged`, que escucha en el puerto **8080**. Encuentra el eslabón roto y corrige `service.yaml`.",
+          "goals": [
+            {
+              "text": "Comprueba a qué lleva la Route",
+              "check": {
+                "ran": "^(oc|kubectl) (describe (routes?|service|svc)|get (endpointslices?|endpoints|ep))\\b"
+              }
+            },
+            {
+              "text": "El Service lleva al puerto de la app",
+              "check": {
+                "resource": {
+                  "kind": "Service",
+                  "name": "web",
+                  "match": {
+                    "spec.ports.0.targetPort": 8080
+                  }
+                }
+              }
+            },
+            {
+              "text": "La Route responde",
+              "check": {
+                "event": "^curl:host>web-tienda\\.apps\\.lab\\.example\\.com\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "El camino es Route → Service → Pod. `oc describe route web` enseña las IP y el **puerto** al que llama.",
+            "Hay endpoints, así que el selector está bien. ¿Y el puerto?",
+            "`targetPort` es 80 y la app escucha en el **8080**. Cámbialo, `oc apply -f service.yaml` y `curl http://web-tienda.apps.lab.example.com`."
+          ],
+          "solution": [
+            "oc get pods",
+            "oc describe route web",
+            "oc describe service web",
+            "oc apply -f service.yaml",
+            "curl http://web-tienda.apps.lab.example.com"
+          ],
+          "outro": "Tener endpoints no garantiza que alguien escuche en ese puerto. Mira siempre el número que sale detrás de la IP.",
+          "setup": {
+            "cluster": "openshift",
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginxinc/nginx-unprivileged:1.27\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: 80\n---\napiVersion: route.openshift.io/v1\nkind: Route\nmetadata:\n  name: web\nspec:\n  to:\n    kind: Service\n    name: web\n  port:\n    targetPort: http\n"
+            ]
+          },
+          "files": {
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: 80\n"
+          },
+          "editable": [
+            "service.yaml"
+          ],
+          "openFile": "service.yaml",
+          "solutionFiles": {
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - name: http\n      port: 80\n      targetPort: 8080\n"
+          }
+        }
+      ]
+    }
+  ]
+}

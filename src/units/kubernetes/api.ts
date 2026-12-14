@@ -3,8 +3,9 @@ import { parseAllDocuments } from 'yaml';
 import { defaultService } from './controllers';
 import { apiVersionOf, fieldsOf, isLaterKind, kindOf, pluralName, type KindDef } from './data';
 import { createPod } from './kubelet';
-import { admitPod, podSecurityWarning } from './security';
-import { addNamespace, addObj, clone, encode64, find, matches, quantity, removeObj, stable, type Json, type K8sState, type Obj } from './state';
+import { kindAvailable } from './operators';
+import { admitPod, newNamespace, podSecurityWarning } from './security';
+import { addObj, clone, encode64, find, matches, quantity, removeObj, stable, type Json, type K8sState, type Obj } from './state';
 import { defaultClaim, usersOf } from './storage';
 import { parseCron, validZone } from './workloads';
 
@@ -250,9 +251,10 @@ function ensureNamespace(s: K8sState, ns: string, verb: string, file?: string): 
 export function createObject(s: K8sState, { kind, obj }: Checked, ns: string, file?: string): Obj {
   const namespace = kind.namespaced ? (obj.metadata.namespace ?? ns) : undefined;
   const name = obj.metadata.name;
+  if (!kindAvailable(s, kind)) throw new KubeError(`error: resource mapping not found for name: "${name}" namespace: "${obj.metadata.namespace ?? ''}" from "${file ?? ''}": no matches for kind "${kind.kind}" in version "${obj.apiVersion}"\nensure CRDs are installed first`);
   if (namespace) ensureNamespace(s, namespace, 'creating', file);
   if (find(s, kind.kind, namespace, name)) throw new KubeError(`Error from server (AlreadyExists): ${file ? `error when creating "${file}": ` : ''}${pluralName(kind)} "${name}" already exists`);
-  if (kind.kind === 'Namespace') return addNamespace(s, name, obj.metadata.labels, obj.metadata.annotations);
+  if (kind.kind === 'Namespace') return newNamespace(s, name, obj.metadata.labels, obj.metadata.annotations);
   if (kind.kind === 'Pod') {
     const a = admitPod(s, namespace!, clone(obj.spec));
     if (a.error) throw new KubeError(`Error from server (Forbidden): ${file ? `error when creating "${file}": ` : ''}pods "${name}" is forbidden: ${a.error}`);

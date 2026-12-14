@@ -5,6 +5,7 @@ import { decode64, encode64, errLines, fail, ok, out, sim, simFail, type K8sStat
 import { git } from '../gitops';
 import { curl } from './container';
 import { helm } from './helm';
+import { oc } from './oc';
 import { kubectl } from './kubectl';
 
 export const HELP = [
@@ -37,7 +38,7 @@ const commands: Record<string, Cmd> = {
   kubectl: (s, args, stdin) => kubectl(s, args, stdin),
   k: (s, args, stdin) => kubectl(s, args, stdin),
   curl: (s, args) => curl(s, args, 'host', (u) => requestFromHost(s, u)),
-  help: () => ok(...HELP),
+  help: (s) => ok(...(s.kind === 'openshift' ? HELP.map((l) => l.replace(/kubectl/g, 'oc')).concat('', 'Además, lo propio de OpenShift: oc login, new-project, new-app, expose, start-build… (oc --help)') : HELP)),
   clear: () => ({ lines: [], code: 0, clear: true }),
   pwd: () => ok('/home/dev/lab'),
   whoami: () => ok('dev'),
@@ -99,6 +100,7 @@ const commands: Record<string, Cmd> = {
   vi: () => simFail('edita los ficheros en el editor del lab.'),
   docker: () => simFail('docker no está disponible en este lab: aquí los contenedores los gestiona Kubernetes.'),
   helm: (s, args) => helm(s, args),
+  oc: (s, args, stdin) => (s.kind === 'openshift' ? oc(s, args, stdin) : fail('bash: oc: command not found', 127)),
   git: (s, args) => git(s, args),
   nslookup: () => simFail('el DNS del clúster solo funciona desde dentro: kubectl exec <pod> -- nslookup <nombre>'),
   rm(s, args) {

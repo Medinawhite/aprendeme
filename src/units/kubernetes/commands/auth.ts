@@ -15,6 +15,8 @@ export function guard(c: Ctx, verb: string, kind: KindDef, name?: string, ns = c
   const user = actor(c);
   if (isAdmin(user)) return;
   const q = requestFor(kind, verb, on(c.a, 'all-namespaces') ? undefined : ns, name, sub);
+  // Sobre un namespace concreto mandan los permisos que se tengan dentro de él.
+  if (name && ['Namespace', 'Project'].includes(kind.kind)) q.namespace = name;
   if (!can(c.s, user, q)) throw new KubeError(`Error from server (Forbidden): ${forbidden(user, q)}`);
 }
 

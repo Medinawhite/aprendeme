@@ -1,6 +1,6 @@
 /**
  * Golden test (kubernetes-spec §4.11): cada `solution` completa su lab.
- * Recorre todos los pasos `lab` del contenido (lecciones y entrevistas).
+ * Recorre todos los pasos `lab` del contenido.
  */
 import { describe, expect, it } from 'vitest';
 import { buildCatalog } from '@core/content/catalog';
@@ -20,9 +20,8 @@ for (const iv of Object.values(unit.interviews)) {
 }
 
 describe('golden: cada solución completa su lab', () => {
-  // Crece con cada módulo; al terminar serán 61.
   it('recorre todos los labs escritos', () => {
-    expect(labs).toHaveLength(46);
+    expect(labs).toHaveLength(61);
   });
 
   it.each(labs.map((l) => [`${l.where} · ${l.step.id}`, l] as const))('%s', (_name, { step, troubleshoot }) => {

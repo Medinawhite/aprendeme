@@ -1,12 +1,14 @@
 /** Cómo se ven los objetos: YAML/JSON con su `status`, tablas de `get` y texto de `describe`. */
 import { formatTable } from '@core/sim';
 import { currentRs, nodeUsage, podsOf, replicaSetsOf, rolloutStatus } from './controllers';
-import { normalizeImage, type KindDef, type NodeDef } from './data';
+import { digestOf, findImage, normalizeImage, type KindDef, type NodeDef } from './data';
 import { podView, type PodView } from './kubelet';
 import { containerReady, endpointsOf, podReady } from './net';
 import { age, byUid, find, list, quantity, timestamp, type ContainerRt, type Json, type K8sState, type Obj } from './state';
 import { claimNames, isDefaultClass, usersOf, volumeOf, volumePhase } from './storage';
 import { gitopsViews } from './gitops';
+import { openshiftViews, openshiftVirtual } from './openshift';
+import { operatorViews, operatorVirtual } from './operators';
 import { scalingViews } from './scaling';
 import { entryViews } from './views-m6';
 import { eventLines, mapLines, pad, REVISION, selectorText, since, type KindView } from './viewkit';
@@ -42,7 +44,7 @@ export function virtualObjects(s: K8sState, kind: string, namespace?: string): O
       apiVersion: 'v1', kind, metadata: { name: `${e.name}.${(1e6 + i).toString(16)}`, namespace: e.namespace, uid: `ev${i}`, created: e.first, generation: 1 },
       type: e.type, reason: e.reason, message: e.message, count: e.count, lastTimestamp: timestamp(e.last), firstTimestamp: timestamp(e.first), involvedObject: { kind: e.kind, name: e.name },
     }));
-  return undefined;
+  return openshiftVirtual(s, kind, namespace) ?? operatorVirtual(s, kind);
 }
 
 export function objectsOf(s: K8sState, k: KindDef, namespace?: string): Obj[] {
@@ -149,7 +151,7 @@ function jobDuration(s: K8sState, o: Obj): string {
 }
 
 /** Tipos que se enseñan desde otros ficheros. */
-const EXTRA: Record<string, KindView> = { ...entryViews, ...scalingViews, ...gitopsViews };
+const EXTRA: Record<string, KindView> = { ...entryViews, ...scalingViews, ...gitopsViews, ...openshiftViews, ...operatorViews };
 
 const COLUMNS: Record<string, { head: string[]; wide?: string[]; row(s: K8sState, o: Obj, wide: boolean): string[] }> = {
   Pod: {
@@ -467,4 +469,8 @@ export function describe(s: K8sState, o: Obj): string[] {
 }
 
 /** Coincide con la imagen pedida, ignorando `docker.io/library` y `:latest`. */
-export const sameImage = (a: string, b: string): boolean => normalizeImage(a) === normalizeImage(b);
+export function sameImage(a: string, b: string): boolean {
+  if (!a.includes('@sha256:')) return normalizeImage(a) === normalizeImage(b);
+  const [x, y] = [findImage(a), findImage(b)];
+  return Boolean(x && y) && digestOf(x!) === digestOf(y!);
+}

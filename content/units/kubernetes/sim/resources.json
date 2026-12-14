@@ -334,11 +334,298 @@
       "group": "argoproj.io",
       "version": "v1alpha1",
       "namespaced": true
+    },
+    {
+      "kind": "Route",
+      "plural": "routes",
+      "singular": "route",
+      "short": [],
+      "group": "route.openshift.io",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "Project",
+      "plural": "projects",
+      "singular": "project",
+      "short": [],
+      "group": "project.openshift.io",
+      "version": "v1",
+      "namespaced": false,
+      "only": "openshift"
+    },
+    {
+      "kind": "ImageStream",
+      "plural": "imagestreams",
+      "singular": "imagestream",
+      "short": [
+        "is"
+      ],
+      "group": "image.openshift.io",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "ImageStreamTag",
+      "plural": "imagestreamtags",
+      "singular": "imagestreamtag",
+      "short": [
+        "istag"
+      ],
+      "group": "image.openshift.io",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "BuildConfig",
+      "plural": "buildconfigs",
+      "singular": "buildconfig",
+      "short": [
+        "bc"
+      ],
+      "group": "build.openshift.io",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "Build",
+      "plural": "builds",
+      "singular": "build",
+      "short": [],
+      "group": "build.openshift.io",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "DeploymentConfig",
+      "plural": "deploymentconfigs",
+      "singular": "deploymentconfig",
+      "short": [
+        "dc"
+      ],
+      "group": "apps.openshift.io",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "SecurityContextConstraints",
+      "plural": "securitycontextconstraints",
+      "singular": "securitycontextconstraints",
+      "short": [
+        "scc"
+      ],
+      "group": "security.openshift.io",
+      "version": "v1",
+      "namespaced": false,
+      "only": "openshift"
+    },
+    {
+      "kind": "ClusterVersion",
+      "plural": "clusterversions",
+      "singular": "clusterversion",
+      "short": [],
+      "group": "config.openshift.io",
+      "version": "v1",
+      "namespaced": false,
+      "only": "openshift"
+    },
+    {
+      "kind": "ClusterOperator",
+      "plural": "clusteroperators",
+      "singular": "clusteroperator",
+      "short": [
+        "co"
+      ],
+      "group": "config.openshift.io",
+      "version": "v1",
+      "namespaced": false,
+      "only": "openshift"
+    },
+    {
+      "kind": "MachineConfigPool",
+      "plural": "machineconfigpools",
+      "singular": "machineconfigpool",
+      "short": [
+        "mcp"
+      ],
+      "group": "machineconfiguration.openshift.io",
+      "version": "v1",
+      "namespaced": false,
+      "only": "openshift"
+    },
+    {
+      "kind": "CustomResourceDefinition",
+      "plural": "customresourcedefinitions",
+      "singular": "customresourcedefinition",
+      "short": [
+        "crd",
+        "crds"
+      ],
+      "group": "apiextensions.k8s.io",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "Subscription",
+      "plural": "subscriptions",
+      "singular": "subscription",
+      "short": [
+        "sub",
+        "subs"
+      ],
+      "group": "operators.coreos.com",
+      "version": "v1alpha1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "InstallPlan",
+      "plural": "installplans",
+      "singular": "installplan",
+      "short": [
+        "ip"
+      ],
+      "group": "operators.coreos.com",
+      "version": "v1alpha1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "ClusterServiceVersion",
+      "plural": "clusterserviceversions",
+      "singular": "clusterserviceversion",
+      "short": [
+        "csv",
+        "csvs"
+      ],
+      "group": "operators.coreos.com",
+      "version": "v1alpha1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "OperatorGroup",
+      "plural": "operatorgroups",
+      "singular": "operatorgroup",
+      "short": [
+        "og"
+      ],
+      "group": "operators.coreos.com",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "CatalogSource",
+      "plural": "catalogsources",
+      "singular": "catalogsource",
+      "short": [
+        "catsrc"
+      ],
+      "group": "operators.coreos.com",
+      "version": "v1alpha1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "PackageManifest",
+      "plural": "packagemanifests",
+      "singular": "packagemanifest",
+      "short": [],
+      "group": "packages.operators.coreos.com",
+      "version": "v1",
+      "namespaced": true,
+      "only": "openshift"
+    },
+    {
+      "kind": "Database",
+      "plural": "databases",
+      "singular": "database",
+      "short": [
+        "db"
+      ],
+      "group": "datos.example.com",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
+    },
+    {
+      "kind": "Pipeline",
+      "plural": "pipelines",
+      "singular": "pipeline",
+      "short": [],
+      "group": "tekton.dev",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
+    },
+    {
+      "kind": "Task",
+      "plural": "tasks",
+      "singular": "task",
+      "short": [],
+      "group": "tekton.dev",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
+    },
+    {
+      "kind": "PipelineRun",
+      "plural": "pipelineruns",
+      "singular": "pipelinerun",
+      "short": [
+        "pr",
+        "prs"
+      ],
+      "group": "tekton.dev",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
+    },
+    {
+      "kind": "TaskRun",
+      "plural": "taskruns",
+      "singular": "taskrun",
+      "short": [
+        "tr",
+        "trs"
+      ],
+      "group": "tekton.dev",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
+    },
+    {
+      "kind": "Certificate",
+      "plural": "certificates",
+      "singular": "certificate",
+      "short": [
+        "cert",
+        "certs"
+      ],
+      "group": "cert-manager.io",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
+    },
+    {
+      "kind": "Issuer",
+      "plural": "issuers",
+      "singular": "issuer",
+      "short": [],
+      "group": "cert-manager.io",
+      "version": "v1",
+      "namespaced": true,
+      "crd": true
     }
   ],
-  "later": {
-    "routes": "route"
-  },
+  "later": {},
   "types": {
     "Pod": {
       "_": "Grupo de uno o más contenedores que comparten red y se colocan juntos en un nodo.",
@@ -920,6 +1207,79 @@
       "syncPolicy": "any Sincronización automática, selfHeal y prune.",
       "sources": "any Varios orígenes.",
       "ignoreDifferences": "any Campos que se ignoran."
+    },
+    "Route": {
+      "_": "Publica un Service en un dominio, a través del router de OpenShift.",
+      "spec": "RouteSpec Dominio, destino y cifrado."
+    },
+    "RouteSpec": {
+      "_": "Dominio, destino y cifrado.",
+      "host": "string Dominio. Si no se indica, lo genera OpenShift.",
+      "path": "string Ruta.",
+      "to": "any Service de destino.",
+      "port": "any Puerto del Service o del Pod.",
+      "tls": "any Cifrado: edge, passthrough o reencrypt.",
+      "wildcardPolicy": "string None o Subdomain.",
+      "alternateBackends": "any Otros Services, con su peso."
+    },
+    "BuildConfig": {
+      "_": "Receta para construir imágenes.",
+      "spec": "any Origen, estrategia y destino."
+    },
+    "ImageStream": {
+      "_": "Nombre estable para una imagen y sus tags dentro del clúster.",
+      "spec": "any Opciones."
+    },
+    "Subscription": {
+      "_": "Mantiene instalado un Operator desde un catálogo.",
+      "spec": "SubscriptionSpec Qué Operator, de qué catálogo y por qué canal."
+    },
+    "SubscriptionSpec": {
+      "_": "Qué Operator instalar.",
+      "name": "string! Nombre del paquete.",
+      "channel": "string Canal de actualizaciones.",
+      "source": "string! Catálogo.",
+      "sourceNamespace": "string! Namespace del catálogo.",
+      "installPlanApproval": "string Automatic (por defecto) o Manual.",
+      "startingCSV": "string Versión inicial.",
+      "config": "any Configuración del Operator."
+    },
+    "OperatorGroup": {
+      "_": "Namespaces que vigilan los Operators instalados en este.",
+      "spec": "OperatorGroupSpec Alcance."
+    },
+    "OperatorGroupSpec": {
+      "_": "Alcance.",
+      "targetNamespaces": "[]string Namespaces vigilados. Sin él, todos.",
+      "upgradeStrategy": "string Estrategia.",
+      "serviceAccountName": "string Cuenta.",
+      "selector": "any Selección por labels."
+    },
+    "InstallPlan": {
+      "_": "Lo que OLM va a instalar, pendiente de aprobar o no.",
+      "spec": "any Versiones y aprobación."
+    },
+    "Database": {
+      "_": "Una base de datos PostgreSQL gestionada por un Operator.",
+      "spec": "DatabaseSpec Cómo la quieres."
+    },
+    "DatabaseSpec": {
+      "_": "Cómo quieres la base de datos.",
+      "version": "string Versión de PostgreSQL.",
+      "replicas": "integer Número de copias. Por defecto, 1.",
+      "storage": "string Tamaño del disco de cada copia."
+    },
+    "Pipeline": {
+      "_": "Tareas en orden, con sus parámetros.",
+      "spec": "any Tareas y parámetros."
+    },
+    "Task": {
+      "_": "Un conjunto de pasos que corren en un Pod.",
+      "spec": "any Pasos y parámetros."
+    },
+    "PipelineRun": {
+      "_": "Una ejecución de un Pipeline.",
+      "spec": "any Pipeline y valores de los parámetros."
     }
   }
 }

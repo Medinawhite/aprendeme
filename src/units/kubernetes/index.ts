@@ -9,12 +9,15 @@ import { kubernetesChecks } from './checks';
 import { contextFor, leaveHint, sessionPrompt } from './commands/container';
 import { helmCommands } from './commands/helm';
 import { endSession, kubectlCommands, sessionLine } from './commands/kubectl';
+import { ocCommands } from './commands/oc';
 import { hostCommands, runLine } from './commands/shell';
 import { advance, settle } from './controllers';
 import { addRepo } from './gitops';
 import { clusters, kinds, type NodeDef } from './data';
 import { newContainer } from './kubelet';
-import { addNamespace, addObj, clone, find, list, type K8sState } from './state';
+import { createProject } from './openshift';
+import { isAdmin, newNamespace } from './security';
+import { addObj, clone, find, list, type K8sState } from './state';
 import { createClasses } from './storage';
 
 const PROMPT = 'dev@aprendeme:~/lab$ ';
@@ -26,6 +29,8 @@ interface Setup {
   nodes?: Partial<NodeDef>[];
   /** Uso de CPU de cada Deployment, en % del request de sus Pods. */
   load?: Record<string, number>;
+  /** Con qué usuario se empieza. */
+  user?: string;
   /** Repositorio Git → carpeta del lab que es su copia de trabajo. */
   git?: Record<string, string>;
   /** Comandos ya ejecutados, después de los manifiestos: releases de Helm instaladas, builds… */
@@ -41,14 +46,15 @@ function createState(setup: unknown, files: Record<string, string>): K8sState {
   const kind = cfg.cluster ?? 'kubernetes';
   const cluster = clusters[kind];
   if (!cluster) throw new Error(`simulador: no existe el clúster "${kind}"`);
+  const user = cfg.user ?? cluster.context.user;
   const s: K8sState = {
-    kind, cluster, nodes: clone(cluster.nodes), objs: [], rt: {}, applied: {}, disks: {}, jobs: {}, cronRuns: {}, hits: 0, load: {}, hpa: {}, releases: [], git: {}, apps: {}, files: Object.fromEntries(Object.entries(files).map(([p, t]) => [normalizePath(p), t])),
-    namespace: cfg.namespace ?? 'default', contexts: [{ ...cluster.context, ...(cfg.namespace ? { namespace: cfg.namespace } : {}) }], currentContext: cluster.context.name,
+    kind, cluster, nodes: clone(cluster.nodes), objs: [], rt: {}, applied: {}, disks: {}, jobs: {}, cronRuns: {}, hits: 0, load: {}, hpa: {}, releases: [], git: {}, apps: {}, builds: {}, files: Object.fromEntries(Object.entries(files).map(([p, t]) => [normalizePath(p), t])),
+    namespace: cfg.namespace ?? 'default', contexts: [{ ...cluster.context, user, ...(cfg.namespace ? { namespace: cfg.namespace } : {}) }], currentContext: cluster.context.name,
     clusterEvents: [], forwards: [], session: null, clock: -cluster.ageDays * 86400, rng: createRng(JSON.stringify({ setup, files: Object.keys(files).sort() })), ipCount: 0, history: [], emitted: [],
   };
   if (cfg.nodes) s.nodes = cfg.nodes.map((n, i) => ({ ...clone(cluster.nodes[Math.min(i + 1, cluster.nodes.length - 1)]!), ip: `10.0.0.${11 + i}`, ...n, labels: { 'kubernetes.io/hostname': n.name ?? `worker-${i + 1}`, 'kubernetes.io/os': 'linux', ...n.labels }, taints: n.taints ?? [] }));
-  for (const name of cluster.namespaces) addNamespace(s, name);
-  addObj(s, { apiVersion: 'v1', kind: 'Service', metadata: { name: 'kubernetes', namespace: 'default' }, spec: { type: 'ClusterIP', clusterIP: '10.96.0.1', ports: [{ name: 'https', port: 443, protocol: 'TCP', targetPort: 6443 }] } });
+  for (const name of cluster.namespaces) newNamespace(s, name);
+  addObj(s, { apiVersion: 'v1', kind: 'Service', metadata: { name: 'kubernetes', namespace: 'default' }, spec: { type: 'ClusterIP', clusterIP: `${cluster.net.service}.0.1`, ports: [{ name: 'https', port: 443, protocol: 'TCP', targetPort: 6443 }] } });
   for (const p of cluster.systemPods.filter((x) => s.nodes.some((n) => n.name === x.node))) {
     const name = p.image.split('/').pop()!.split(':')[0]!;
     const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: p.name, namespace: 'kube-system', labels: { 'k8s-app': name === 'coredns' ? 'kube-dns' : name } }, spec: { containers: [{ name, image: p.image }], nodeName: p.node } });
@@ -57,7 +63,10 @@ function createState(setup: unknown, files: Record<string, string>): K8sState {
   createClasses(s);
   for (const o of cluster.objects) addObj(s, clone(o));
   s.clock = 0;
-  if (cfg.namespace && !find(s, 'Namespace', undefined, cfg.namespace)) addNamespace(s, cfg.namespace);
+  if (cfg.namespace && !find(s, 'Namespace', undefined, cfg.namespace)) {
+    if (kind === 'openshift' && !isAdmin(user)) createProject(s, cfg.namespace, user);
+    else newNamespace(s, cfg.namespace);
+  }
   for (const [url, dir] of Object.entries(cfg.git ?? {})) addRepo(s, url, dir);
   cfg.manifests?.forEach((text, i) => {
     if (i) advance(s, SETUP_GAP);
@@ -112,7 +121,7 @@ function complete(s: K8sState, partial: string): string[] {
   else if (words.length === 1) pool = hostCommands;
   else if (words[0] === 'helm') pool = words.length === 2 ? helmCommands : last.startsWith('-') ? HELM_FLAGS : [...s.releases.map((r) => r.name), ...Object.keys(s.files).filter((f) => f.endsWith('Chart.yaml')).map((f) => `./${f.slice(0, -11)}`), ...Object.keys(s.files)];
   else if (!['kubectl', 'k', 'oc'].includes(words[0]!)) pool = Object.keys(s.files);
-  else if (words.length === 2) pool = kubectlCommands;
+  else if (words.length === 2) pool = words[0] === 'oc' ? ocCommands : kubectlCommands;
   else if (last.startsWith('--')) pool = FLAGS;
   else if (['-n', '--namespace'].includes(words.at(-2)!)) pool = list(s, 'Namespace').map((o) => o.metadata.name);
   else if (words.at(-2) === '-f') pool = Object.keys(s.files);
@@ -141,7 +150,7 @@ export const kubernetesSimulator: UnitSimulator<K8sState> = {
   checks: kubernetesChecks,
   complete,
   welcome: (s) => [
-    { text: `Clúster Kubernetes ${s.cluster.version} (simulado) · ${s.nodes.length} nodos · tu directorio es ~/lab`, kind: 'dim' },
+    { text: `${s.kind === 'openshift' ? `Clúster OpenShift ${s.cluster.openshiftVersion} · Kubernetes` : 'Clúster Kubernetes'} ${s.cluster.version} (simulado) · ${s.nodes.length} nodos · tu directorio es ~/lab`, kind: 'dim' },
     { text: 'Escribe help para ver los comandos disponibles.', kind: 'dim' },
   ],
 };
