@@ -141,13 +141,13 @@ content/units/kubernetes/
   sim/checks.json             checks propios y CLIs de la unidad
 ```
 
-Entrada en `content/units.json`: `id: "kubernetes"`, `title: "Kubernetes y OpenShift"`, `color: "#A78BFA"` (se distingue del azul de Docker y del rojo de error), `simulator: "kubernetes"`, `status: "draft"` hasta cerrar la unidad.
+Entrada en `content/units.json`: `id: "kubernetes"`, `title: "Kubernetes y OpenShift"`, `color: "#A78BFA"` (se distingue del azul de Docker y del rojo de error), `simulator: "kubernetes"`, `status: "available"`.
 
 ---
 
 ## 4. Simulador (`src/units/kubernetes/`)
 
-**Estado:** completo, M1–M12. La unidad sigue en `draft` hasta que se apruebe publicarla.
+**Estado:** completo, M1–M12. Publicada el 14 de diciembre de 2026.
 
 | Fichero | Contiene |
 |---|---|

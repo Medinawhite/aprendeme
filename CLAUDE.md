@@ -1,6 +1,6 @@
 # Aprendeme · instrucciones para Claude Code
 
-Aprendeme es una **academia web personal** para aprender tecnologías de 0 a nivel Mid. Cada tecnología es una **unidad** independiente. Hoy hay una publicada, **Docker**, y otra en borrador, **Kubernetes y OpenShift**.
+Aprendeme es una **academia web personal** para aprender tecnologías de 0 a nivel Mid. Cada tecnología es una **unidad** independiente. Hoy hay dos: **Docker** y **Kubernetes y OpenShift**.
 
 ## Fuentes de verdad (léelas antes de programar)
 

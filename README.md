@@ -36,9 +36,9 @@ aprendeme/
 
 9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 277 pasos · 11 logros · 14 diagramas.
 
-## Unidad Kubernetes y OpenShift (borrador)
+## Unidad Kubernetes y OpenShift
 
-12 módulos · 52 lecciones · 11 troubleshooting · 61 labs · 457 pasos · 14 logros · 21 diagramas. Solo se ve con `?dev` hasta que se publique (`status` en `content/units.json`).
+12 módulos · 52 lecciones · 11 troubleshooting · 61 labs · 457 pasos · 14 logros · 21 diagramas.
 
 Las entrevistas Junior y Mid están suspendidas; lo que había se guarda en `archivo/entrevistas/`, que la app no carga.
 
@@ -81,7 +81,7 @@ src/
   units/
     registry.ts       unidades con código propio
     docker/           simulador de Docker (docker-spec §4) y sus golden tests
-    kubernetes/       clúster en miniatura con kubectl (kubernetes-spec §4) y sus golden tests; unidad en borrador
+    kubernetes/       clúster en miniatura con kubectl (kubernetes-spec §4) y sus golden tests
 ```
 
 Validar el contenido en cualquier momento:

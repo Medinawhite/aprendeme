@@ -16,7 +16,7 @@
       "color": "#A78BFA",
       "icon": "ship-wheel",
       "simulator": "kubernetes",
-      "status": "draft"
+      "status": "available"
     }
   ]
 }
