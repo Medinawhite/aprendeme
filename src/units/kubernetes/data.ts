@@ -1,0 +1,125 @@
+/** Catálogos del simulador (kubernetes-spec §4.4), leídos de `content/units/kubernetes/sim/`. */
+import rawCluster from '../../../content/units/kubernetes/sim/cluster.json';
+import rawImages from '../../../content/units/kubernetes/sim/images.json';
+import rawResources from '../../../content/units/kubernetes/sim/resources.json';
+
+export interface ImageDef {
+  ref: string;
+  /** Puerto en el que escucha. Sin puerto: ejecuta un comando o se queda en marcha. */
+  port?: number | null;
+  memoryMB: number;
+  cpuM: number;
+  os: string;
+  uid: number;
+  shell: string;
+  tools: string[];
+  http?: Record<string, string> | null;
+  files?: Record<string, string>;
+  /** Lo que escribe al arrancar el proceso, antes de estar listo. */
+  startLogs?: string[];
+  logs?: string[];
+  startupDelay?: number;
+  requiredEnv?: Record<string, string[]>;
+  /** Variable con la URL de un servicio sin el que no arranca. */
+  dependsOn?: string;
+}
+
+export interface NodeDef {
+  name: string;
+  ip: string;
+  cpu: string;
+  memory: string;
+  roles: string[];
+  labels: Record<string, string>;
+  taints: { key: string; value?: string; effect: string }[];
+}
+
+export interface ClusterDef {
+  version: string;
+  runtime: string;
+  osImage: string;
+  kernel: string;
+  ageDays: number;
+  context: { name: string; cluster: string; user: string };
+  server: string;
+  nodes: NodeDef[];
+  namespaces: string[];
+  systemPods: { name: string; node: string; image: string }[];
+}
+
+export interface KindDef {
+  kind: string;
+  plural: string;
+  singular: string;
+  short: string[];
+  group: string;
+  version: string;
+  namespaced: boolean;
+}
+
+const images = new Map((rawImages.images as ImageDef[]).map((i) => [i.ref, i]));
+
+/** `nginx` → `nginx:latest`, sin `docker.io/` ni `library/`. */
+export function normalizeImage(ref: string): string {
+  const r = ref.replace(/^docker\.io\//, '').replace(/^library\//, '');
+  return /[:@][^/]*$/.test(r) ? r : `${r}:latest`;
+}
+
+/** Imagen del catálogo. Un parche concreto (`httpd:2.4.62`) se sirve con su versión menor. */
+export function findImage(ref: string): ImageDef | undefined {
+  const r = normalizeImage(ref);
+  const exact = images.get(r);
+  if (exact) return exact;
+  const minor = /^(.*:\d+\.\d+)\.\d+$/.exec(r)?.[1];
+  if (minor) return images.get(minor);
+  if (r.endsWith(':latest')) {
+    const repo = r.slice(0, -'latest'.length);
+    return [...images.values()].find((i) => i.ref.startsWith(repo) && !repo.startsWith('ghcr.io/'));
+  }
+  return undefined;
+}
+
+export const imageRefs = [...images.keys()];
+export const clusters = rawCluster as unknown as Record<string, ClusterDef>;
+export const kinds = rawResources.kinds as KindDef[];
+
+/** Tipos reales que aún no simula la unidad. */
+const later = rawResources.later as Record<string, string>;
+export const isLaterKind = (t: string): boolean => Object.entries(later).some(([plural, short]) => [plural, short, plural.replace(/ies$/, 'y').replace(/(ss)?es$/, '$1').replace(/s$/, '')].includes(t));
+
+export function findKind(token: string): KindDef | undefined {
+  const t = token.toLowerCase().split('.')[0]!;
+  return kinds.find((k) => k.plural === t || k.singular === t || k.short.includes(t));
+}
+export const kindOf = (kind: string): KindDef | undefined => kinds.find((k) => k.kind === kind);
+export const apiVersionOf = (k: KindDef): string => (k.group ? `${k.group}/${k.version}` : k.version);
+/** `deployment.apps`, `pod`: como nombra kubectl los objetos en sus mensajes. */
+export const resourceName = (k: KindDef): string => (k.group ? `${k.singular}.${k.group}` : k.singular);
+export const pluralName = (k: KindDef): string => (k.group ? `${k.plural}.${k.group}` : k.plural);
+
+export interface FieldDef {
+  type: string;
+  list: boolean;
+  required: boolean;
+  doc: string;
+}
+
+const fieldCache = new Map<string, Record<string, FieldDef>>();
+const types = rawResources.types as unknown as Record<string, Record<string, string>>;
+
+/** Campos de un tipo. El catálogo los escribe como `[]Container! Descripción`. */
+export function fieldsOf(type: string): Record<string, FieldDef> | undefined {
+  const hit = fieldCache.get(type);
+  if (hit) return hit;
+  const raw = types[type];
+  if (!raw) return undefined;
+  const out: Record<string, FieldDef> = {};
+  for (const [name, text] of Object.entries(raw)) {
+    if (name === '_') continue;
+    const m = /^(\[\])?(\w+)(!)? (.*)$/.exec(text)!;
+    out[name] = { type: m[2]!, list: Boolean(m[1]), required: Boolean(m[3]), doc: m[4]! };
+  }
+  fieldCache.set(type, out);
+  return out;
+}
+export const typeDoc = (type: string): string => types[type]?._ ?? '';

@@ -1,0 +1,297 @@
+{
+  "images": [
+    {
+      "ref": "nginx:1.27",
+      "port": 80,
+      "memoryMB": 8,
+      "cpuM": 1,
+      "os": "debian",
+      "uid": 0,
+      "shell": "bash",
+      "tools": [
+        "curl"
+      ],
+      "http": {
+        "/": "<h1>Welcome to nginx!</h1>"
+      },
+      "files": {
+        "/etc/nginx/conf.d/default.conf": "server {\n    listen       80;\n    server_name  localhost;\n\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+        "/usr/share/nginx/html/index.html": "<h1>Welcome to nginx!</h1>\n"
+      },
+      "logs": [
+        "/docker-entrypoint.sh: Configuration complete; ready for start up",
+        "[notice] 1#1: nginx/1.27.0",
+        "[notice] 1#1: start worker processes"
+      ]
+    },
+    {
+      "ref": "nginx:1.28",
+      "port": 80,
+      "memoryMB": 8,
+      "cpuM": 1,
+      "os": "debian",
+      "uid": 0,
+      "shell": "bash",
+      "tools": [
+        "curl"
+      ],
+      "http": {
+        "/": "<h1>Welcome to nginx!</h1>"
+      },
+      "files": {
+        "/etc/nginx/conf.d/default.conf": "server {\n    listen       80;\n    server_name  localhost;\n\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+        "/usr/share/nginx/html/index.html": "<h1>Welcome to nginx!</h1>\n"
+      },
+      "logs": [
+        "/docker-entrypoint.sh: Configuration complete; ready for start up",
+        "[notice] 1#1: nginx/1.28.0",
+        "[notice] 1#1: start worker processes"
+      ]
+    },
+    {
+      "ref": "nginx:1.27-alpine",
+      "port": 80,
+      "memoryMB": 6,
+      "cpuM": 1,
+      "os": "alpine",
+      "uid": 0,
+      "shell": "sh",
+      "tools": [
+        "curl"
+      ],
+      "http": {
+        "/": "<h1>Welcome to nginx!</h1>"
+      },
+      "files": {
+        "/etc/nginx/conf.d/default.conf": "server {\n    listen       80;\n    server_name  localhost;\n\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+        "/usr/share/nginx/html/index.html": "<h1>Welcome to nginx!</h1>\n"
+      },
+      "logs": [
+        "/docker-entrypoint.sh: Configuration complete; ready for start up",
+        "[notice] 1#1: nginx/1.27-alpine.0",
+        "[notice] 1#1: start worker processes"
+      ]
+    },
+    {
+      "ref": "httpd:2.4",
+      "port": 80,
+      "memoryMB": 12,
+      "cpuM": 1,
+      "os": "debian",
+      "uid": 0,
+      "shell": "bash",
+      "tools": [],
+      "http": {
+        "/": "<html><body><h1>It works!</h1></body></html>"
+      },
+      "logs": [
+        "AH00094: Command line: 'httpd -D FOREGROUND'"
+      ]
+    },
+    {
+      "ref": "redis:7",
+      "port": 6379,
+      "memoryMB": 9,
+      "cpuM": 3,
+      "os": "debian",
+      "uid": 999,
+      "shell": "bash",
+      "tools": [],
+      "logs": [
+        "* Ready to accept connections tcp"
+      ]
+    },
+    {
+      "ref": "postgres:16",
+      "port": 5432,
+      "memoryMB": 42,
+      "cpuM": 4,
+      "os": "debian",
+      "uid": 999,
+      "shell": "bash",
+      "tools": [
+        "psql"
+      ],
+      "startupDelay": 3,
+      "requiredEnv": {
+        "POSTGRES_PASSWORD": [
+          "Error: Database is uninitialized and superuser password is not specified.",
+          "       You must specify POSTGRES_PASSWORD to a non-empty value for the superuser."
+        ]
+      },
+      "logs": [
+        "PostgreSQL init process complete; ready for start up.",
+        "LOG:  listening on IPv4 address \"0.0.0.0\", port 5432",
+        "LOG:  database system is ready to accept connections"
+      ]
+    },
+    {
+      "ref": "busybox:1.36",
+      "os": "busybox",
+      "uid": 0,
+      "shell": "sh",
+      "tools": [
+        "wget",
+        "nslookup",
+        "nc"
+      ],
+      "memoryMB": 1,
+      "cpuM": 1
+    },
+    {
+      "ref": "alpine:3.20",
+      "os": "alpine",
+      "uid": 0,
+      "shell": "sh",
+      "tools": [
+        "wget",
+        "nslookup",
+        "nc"
+      ],
+      "memoryMB": 1,
+      "cpuM": 1
+    },
+    {
+      "ref": "curlimages/curl:latest",
+      "os": "alpine",
+      "uid": 100,
+      "shell": "sh",
+      "tools": [
+        "curl",
+        "nslookup"
+      ],
+      "memoryMB": 3,
+      "cpuM": 1
+    },
+    {
+      "ref": "ghcr.io/acme/api:1.0",
+      "port": 3000,
+      "memoryMB": 48,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/": "{\"status\":\"ok\"}",
+        "/healthz": "ok",
+        "/ready": "ok"
+      },
+      "logs": [
+        "API escuchando en :3000"
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/api:2.0",
+      "port": 3000,
+      "memoryMB": 48,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/": "{\"status\":\"ok\"}",
+        "/healthz": "ok",
+        "/ready": "ok"
+      },
+      "logs": [
+        "Conectado a la base de datos",
+        "API 2.0 escuchando en :3000"
+      ],
+      "requiredEnv": {
+        "DATABASE_URL": [
+          "Error: falta la variable de entorno DATABASE_URL",
+          "    at loadConfig (/app/config.js:12:11)",
+          "    at Object.<anonymous> (/app/server.js:4:16)"
+        ]
+      },
+      "dependsOn": "DATABASE_URL"
+    },
+    {
+      "ref": "ghcr.io/acme/herramientas:1.0",
+      "port": null,
+      "memoryMB": 4,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "curl",
+        "wget",
+        "nslookup",
+        "nc"
+      ],
+      "http": null,
+      "logs": [
+        "Pod de herramientas listo. Usa kubectl exec."
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/colores:1.0",
+      "port": 8080,
+      "memoryMB": 48,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/": "<h1 style=\"color:${COLOR}\">${COLOR}</h1>"
+      },
+      "logs": [
+        "Sirviendo el color ${COLOR} en :8080"
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/catalogo:1.0",
+      "port": 3000,
+      "memoryMB": 96,
+      "cpuM": 12,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/": "{\"status\":\"ok\"}",
+        "/healthz": "ok",
+        "/ready": "ok"
+      },
+      "logs": [
+        "Catálogo cargado: 12840 productos",
+        "Escuchando en :3000"
+      ],
+      "startupDelay": 40,
+      "startLogs": [
+        "Cargando el catálogo, puede tardar unos 40 segundos..."
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/informes:1.0",
+      "port": 3000,
+      "memoryMB": 300,
+      "cpuM": 35,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/": "{\"status\":\"ok\"}",
+        "/healthz": "ok",
+        "/ready": "ok"
+      },
+      "logs": [],
+      "startLogs": []
+    }
+  ]
+}

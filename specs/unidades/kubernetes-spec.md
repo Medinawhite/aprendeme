@@ -150,13 +150,25 @@ Entrada en `content/units.json`: `id: "kubernetes"`, `title: "Kubernetes y OpenS
 
 ## 4. Simulador (`src/units/kubernetes/`)
 
+**Estado:** hecho lo que piden M1–M4. Lo de los bloques B (M5–M9) y C (M10–M12) responde `(simulación) … llega en un módulo posterior`.
+
+| Fichero | Contiene |
+|---|---|
+| `data.ts`, `state.ts` | Catálogos de `sim/*.json` · almacén de objetos, labels, cantidades y tiempo |
+| `api.ts` | Lectura y validación de manifiestos, `create`, `apply` (mezcla a tres bandas) |
+| `controllers.ts`, `kubelet.ts` | Deployment, ReplicaSet y scheduler · contenedores, probes y reinicios |
+| `net.ts` | DNS, endpoints y peticiones |
+| `view.ts` | Tablas de `get`, `describe` y salida YAML/JSON |
+| `commands/` | `kubectl.ts`, `container.ts` (dentro de un Pod) y `shell.ts` (host) |
+| `checks.ts` | Checks propios |
+
 Implementa `UnitSimulator` (academia-spec §4.2). **Cada lab debe resolverse ejecutando su `solution`**; el golden test lo comprueba. No importa nada de `src/units/docker/`: lo común sale de `src/core/sim`.
 
 ### 4.1 Principios
 
 - **Un almacén de objetos y controladores**, como el clúster real. Los comandos escriben objetos; los controladores los reconcilian. Así un mismo manifiesto da el mismo resultado con `apply`, `create`, Helm o GitOps.
 - **Determinista:** sufijos de Pod, UID e IP salen de un PRNG con semilla por lab. El reloj lógico avanza 3–7 s por comando.
-- **Tiempo en comandos:** un Pod creado en un comando sale `ContainerCreating` en ese mismo instante y pasa a su estado definitivo en el **comando siguiente** (más `startupDelay` si su imagen lo tiene). `rollout status`, `wait`, `-w` y `helm --wait` adelantan el reloj hasta converger o agotar el `--timeout`.
+- **Tiempo en comandos:** un Pod creado en un comando sale `ContainerCreating` en ese mismo instante y pasa a su estado definitivo en el **comando siguiente** (arranca a los 3 s de tener nodo) (más `startupDelay` si su imagen lo tiene). `rollout status`, `wait`, `-w` y `helm --wait` adelantan el reloj hasta converger o agotar el `--timeout`.
 - **Data-driven:** imágenes, nodos, tipos y Operators vienen de `sim/*.json`.
 - **Fidelidad en lo que se enseña.** Lo real pero no soportado responde `(simulación) <comando> no está disponible en este lab`. Nunca se finge un éxito.
 - **Ayuda:** `help` lista los comandos; `kubectl --help`, `oc --help` y `helm --help` muestran un resumen.
@@ -197,7 +209,7 @@ Los Events de Kubernetes son objetos del almacén. `events` (en minúscula) son 
 | `git` | `{"https://git.example.com/tienda.git": "…yaml…"}` | Repositorio que observa una Application de GitOps. |
 | `fault` | `{"image": "api:2.0", "missingEnv": "DATABASE_URL"}` | Ajusta el comportamiento de una imagen solo en ese lab. |
 
-Nodos por defecto: `control-plane` (con taint `node-role.kubernetes.io/control-plane:NoSchedule`), `worker-1` y `worker-2` (4 CPU, 8 Gi), con `INTERNAL-IP` `10.0.0.10`, `10.0.0.11` y `10.0.0.12`. Los labs citan esas IP. `setup.manifests` se aplica en orden: dos versiones del mismo Deployment dejan dos revisiones, y la segunda queda a medias si no arranca (m2.t1).
+Nodos por defecto: `control-plane` (con taint `node-role.kubernetes.io/control-plane:NoSchedule`), `worker-1` y `worker-2` (4 CPU, 8 Gi), con `INTERNAL-IP` `10.0.0.10`, `10.0.0.11` y `10.0.0.12`. Los labs citan esas IP. `setup.manifests` se aplica en orden, con 90 s entre uno y otro y 240 s antes de empezar: dos versiones del mismo Deployment dejan dos revisiones, y la segunda queda a medias si no arranca (m2.t1).
 
 ### 4.4 Catálogo de imágenes (`sim/images.json`)
 
@@ -319,12 +331,12 @@ El contenido los cita y un test los fija. Antes de implementar cada bloque se co
 | Check | Forma | Verdadero si… |
 |---|---|---|
 | `resource` | `{kind, name?, namespace?, exists?, match?}` | existe (o no) y cumple `match`: pares ruta → valor sobre el objeto, p. ej. `{"spec.replicas": 3}`. Admite `{"regex": …}`, `{"min": …}` y `{"max": …}`. |
-| `workload` | `{name, kind?="Deployment", namespace?, ready?, image?, env?}` | tiene al menos `ready` réplicas listas con esa imagen y esas variables efectivas. |
+| `workload` | `{name, kind?="Deployment", namespace?, ready?, image?, env?}` | tiene al menos `ready` réplicas listas **de la versión declarada**, con esa imagen y esas variables efectivas. Un rollout a medias no cuenta. |
 | `pod` | `{name?, selector?, namespace?, image?, phase?, ready?, reason?, node?, uid?, scc?}` | algún Pod cumple todo. `name` admite prefijo (`web-*`). |
 | `endpoints` | `{service, namespace?, min}` | el Service tiene al menos `min` endpoints listos. |
 | `can` | `{as, verb, resource, namespace?, allowed}` | RBAC responde lo esperado. Se evalúa sobre el estado, no sobre lo tecleado. |
 | `reachable` | `{from, to, port, allowed}` | la red (NetworkPolicy incluida) permite o bloquea la conexión. |
-| `http` | `{host, path?, scheme?, status}` | una petición desde fuera obtendría ese código. |
+| `http` | `{host, path?, scheme?, port?, status}` | una petición desde fuera obtendría ese código. |
 | `release` | `{name, namespace?, status?, revision?}` | estado de una release de Helm. |
 | `context` | `{namespace?, user?}` | namespace o identidad activos. |
 

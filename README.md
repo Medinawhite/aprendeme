@@ -78,6 +78,7 @@ src/
   units/
     registry.ts       unidades con código propio
     docker/           simulador de Docker (docker-spec §4) y sus golden tests
+    kubernetes/       clúster en miniatura con kubectl (kubernetes-spec §4) y sus golden tests; unidad en borrador
 ```
 
 Validar el contenido en cualquier momento:

@@ -1,0 +1,119 @@
+{
+  "kubernetes": {
+    "version": "v1.36.2",
+    "runtime": "containerd://2.1.4",
+    "osImage": "Debian GNU/Linux 12 (bookworm)",
+    "kernel": "6.10.14",
+    "ageDays": 12,
+    "context": {
+      "name": "lab",
+      "cluster": "lab",
+      "user": "admin"
+    },
+    "server": "https://10.0.0.10:6443",
+    "nodes": [
+      {
+        "name": "control-plane",
+        "ip": "10.0.0.10",
+        "cpu": "4",
+        "memory": "8Gi",
+        "roles": [
+          "control-plane"
+        ],
+        "labels": {
+          "kubernetes.io/hostname": "control-plane",
+          "kubernetes.io/os": "linux",
+          "node-role.kubernetes.io/control-plane": ""
+        },
+        "taints": [
+          {
+            "key": "node-role.kubernetes.io/control-plane",
+            "effect": "NoSchedule"
+          }
+        ]
+      },
+      {
+        "name": "worker-1",
+        "ip": "10.0.0.11",
+        "cpu": "4",
+        "memory": "8Gi",
+        "roles": [],
+        "labels": {
+          "kubernetes.io/hostname": "worker-1",
+          "kubernetes.io/os": "linux"
+        },
+        "taints": []
+      },
+      {
+        "name": "worker-2",
+        "ip": "10.0.0.12",
+        "cpu": "4",
+        "memory": "8Gi",
+        "roles": [],
+        "labels": {
+          "kubernetes.io/hostname": "worker-2",
+          "kubernetes.io/os": "linux"
+        },
+        "taints": []
+      }
+    ],
+    "namespaces": [
+      "default",
+      "kube-node-lease",
+      "kube-public",
+      "kube-system"
+    ],
+    "systemPods": [
+      {
+        "name": "coredns-7c65d6cfc9-4x8kd",
+        "node": "control-plane",
+        "image": "coredns/coredns:v1.12.1"
+      },
+      {
+        "name": "coredns-7c65d6cfc9-p2wqz",
+        "node": "control-plane",
+        "image": "coredns/coredns:v1.12.1"
+      },
+      {
+        "name": "etcd-control-plane",
+        "node": "control-plane",
+        "image": "registry.k8s.io/etcd:3.6.5-0"
+      },
+      {
+        "name": "kube-apiserver-control-plane",
+        "node": "control-plane",
+        "image": "registry.k8s.io/kube-apiserver:v1.36.2"
+      },
+      {
+        "name": "kube-controller-manager-control-plane",
+        "node": "control-plane",
+        "image": "registry.k8s.io/kube-controller-manager:v1.36.2"
+      },
+      {
+        "name": "kube-proxy-5kq7n",
+        "node": "worker-1",
+        "image": "registry.k8s.io/kube-proxy:v1.36.2"
+      },
+      {
+        "name": "kube-proxy-8zv2d",
+        "node": "control-plane",
+        "image": "registry.k8s.io/kube-proxy:v1.36.2"
+      },
+      {
+        "name": "kube-proxy-tb9xl",
+        "node": "worker-2",
+        "image": "registry.k8s.io/kube-proxy:v1.36.2"
+      },
+      {
+        "name": "kube-scheduler-control-plane",
+        "node": "control-plane",
+        "image": "registry.k8s.io/kube-scheduler:v1.36.2"
+      },
+      {
+        "name": "metrics-server-6f4d7b9c5-h7rjm",
+        "node": "worker-1",
+        "image": "registry.k8s.io/metrics-server/metrics-server:v0.8.0"
+      }
+    ]
+  }
+}

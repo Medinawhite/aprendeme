@@ -1,0 +1,296 @@
+/** API server simulado: lee manifiestos, los valida como el real (kubernetes-spec §4.8) y guarda los objetos. */
+import { parseAllDocuments } from 'yaml';
+import { createPod, defaultService } from './controllers';
+import { apiVersionOf, fieldsOf, isLaterKind, kindOf, pluralName, type KindDef } from './data';
+import { addObj, clone, encode64, find, matches, quantity, removeObj, stable, type Json, type K8sState, type Obj } from './state';
+
+/** Error que kubectl escribe tal cual. */
+export class KubeError extends Error {}
+/** Algo real que el simulador no cubre. */
+export class SimError extends Error {}
+
+export const notFound = (k: KindDef, name: string): KubeError => new KubeError(`Error from server (NotFound): ${pluralName(k)} "${name}" not found`);
+
+// ------------------------------------------------------------------ lectura
+
+export function parseManifest(text: string, file: string): Json[] {
+  const docs = parseAllDocuments(text);
+  const out: Json[] = [];
+  for (const d of docs) {
+    const e = d.errors[0];
+    if (e) {
+      const line = e.linePos?.[0].line;
+      throw new KubeError(`error: error parsing ${file}: error converting YAML to JSON: yaml: ${line ? `line ${line}: ` : ''}${yamlMessage(e.message)}`);
+    }
+    const v = d.toJS() as Json;
+    if (v === null || v === undefined) continue;
+    if (typeof v !== 'object' || Array.isArray(v)) throw new KubeError(`error: error validating "${file}": error validating data: invalid object to validate; if you choose to ignore these errors, turn validation off with --validate=false`);
+    if (v.kind === 'List' && Array.isArray(v.items)) out.push(...v.items);
+    else out.push(v);
+  }
+  return out;
+}
+
+function yamlMessage(m: string): string {
+  const first = m.split('\n')[0]!.replace(/ at line \d+, column \d+:?$/, '');
+  if (/tab/i.test(first)) return 'found character that cannot start any token';
+  if (/Nested mappings|Implicit keys|implicit map key/i.test(first)) return 'mapping values are not allowed in this context';
+  if (/All mapping items|same column/i.test(first)) return 'did not find expected key';
+  if (/sequence/i.test(first)) return "did not find expected '-' indicator";
+  return first;
+}
+
+const goType = (type: string, list: boolean): string => {
+  const base = { string: 'string', integer: 'int32', boolean: 'bool', map: 'map[string]string' }[type] ?? `v1.${type}`;
+  return list ? `[]${base}` : base;
+};
+const jsonType = (v: Json): string => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v === 'boolean' ? 'bool' : typeof v);
+
+interface Issue {
+  path: string;
+  message: string;
+}
+
+/** Comprueba forma y campos. Devuelve los que faltan; lanza con los que sobran o tienen otro tipo. */
+function walk(type: string, value: Json, path: string, kind: KindDef, issues: Issue[], unknown: string[], goPath: string): void {
+  const fields = fieldsOf(type);
+  if (!fields || value === null || value === undefined) return;
+  const mismatch = (v: Json, p: string, want: string) => {
+    throw new KubeError(`${kind.kind} in version "${kind.version}" cannot be handled as a ${kind.kind}: json: cannot unmarshal ${jsonType(v)} into Go struct field ${p} of type ${want}`);
+  };
+  for (const key of Object.keys(value)) if (!(key in fields) && !['apiVersion', 'kind', 'metadata', 'status'].includes(path ? '' : key)) unknown.push(path ? `${path}.${key}` : key);
+  for (const [key, def] of Object.entries(fields)) {
+    const v = value[key];
+    const p = path ? `${path}.${key}` : key;
+    const gp = `${goPath || type}.${key}`;
+    if (v === undefined || v === null || (def.list && Array.isArray(v) && !v.length && def.required)) {
+      if (def.required) issues.push({ path: p, message: 'Required value' });
+      continue;
+    }
+    const items: [Json, string][] = def.list ? (Array.isArray(v) ? v.map((x: Json, i: number) => [x, `${p}[${i}]`] as [Json, string]) : mismatch(v, gp, goType(def.type, true))!) : [[v, p]];
+    for (const [item, ip] of items) {
+      if (def.type === 'any') continue;
+      if (def.type === 'string') {
+        if (typeof item !== 'string') mismatch(item, gp, 'string');
+      } else if (def.type === 'integer') {
+        if (typeof item !== 'number') mismatch(item, gp, 'int32');
+      } else if (def.type === 'boolean') {
+        if (typeof item !== 'boolean') mismatch(item, gp, 'bool');
+      } else if (def.type === 'map' || def.type === 'qty') {
+        if (typeof item !== 'object' || Array.isArray(item)) mismatch(item, gp, 'map[string]string');
+        for (const [k, x] of Object.entries(item)) {
+          if (def.type === 'qty') {
+            if (quantity(x as string) === undefined) throw new KubeError(`${kind.kind} in version "${kind.version}" cannot be handled as a ${kind.kind}: quantities must match the regular expression '^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$'`);
+          } else if (typeof x !== 'string' && x !== null) mismatch(x, gp, 'string');
+          else if (x === null) item[k] = '';
+        }
+      } else if (def.type === 'intstr') {
+        if (typeof item !== 'number' && typeof item !== 'string') mismatch(item, gp, 'intstr.IntOrString');
+      } else if (typeof item !== 'object' || Array.isArray(item)) mismatch(item, gp, `v1.${def.type}`);
+      else walk(def.type, item, ip, kind, issues, unknown, def.type);
+    }
+  }
+}
+
+function semantic(o: Json, kind: KindDef, issues: Issue[]): void {
+  const podSpec = kind.kind === 'Pod' ? o.spec : o.spec?.template?.spec;
+  const base = kind.kind === 'Pod' ? 'spec' : 'spec.template.spec';
+  if (podSpec && typeof podSpec === 'object') {
+    const seen = new Set<string>();
+    const volumes = new Set(((podSpec.volumes ?? []) as Json[]).map((v) => v.name));
+    for (const group of ['initContainers', 'containers'])
+      ((podSpec[group] ?? []) as Json[]).forEach((c, i) => {
+        const at = `${base}.${group}[${i}]`;
+        if (c.name && seen.has(c.name)) issues.push({ path: `${at}.name`, message: `Duplicate value: "${c.name}"` });
+        seen.add(c.name);
+        if (c.name && !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(c.name)) issues.push({ path: `${at}.name`, message: `Invalid value: "${c.name}": a lowercase RFC 1123 label must consist of lower case alphanumeric characters or '-'` });
+        for (const [k, req] of Object.entries((c.resources?.requests ?? {}) as Record<string, string>)) {
+          const lim = c.resources?.limits?.[k];
+          if (lim !== undefined && quantity(req)! > quantity(lim)!) issues.push({ path: `${at}.resources.requests`, message: `Invalid value: "${req}": must be less than or equal to ${k} limit of ${lim}` });
+        }
+        ((c.volumeMounts ?? []) as Json[]).forEach((m, j) => {
+          if (!volumes.has(m.name)) issues.push({ path: `${at}.volumeMounts[${j}].name`, message: `Not found: "${m.name}"` });
+        });
+      });
+  }
+  if (kind.kind === 'Deployment' || kind.kind === 'ReplicaSet') {
+    const labels = o.spec?.template?.metadata?.labels;
+    const sel = o.spec?.selector?.matchLabels;
+    if (sel && !matches(labels, sel)) issues.push({ path: 'spec.template.metadata.labels', message: `Invalid value: ${JSON.stringify(labels ?? {})}: \`selector\` does not match template \`labels\`` });
+  }
+  if (kind.kind === 'Service') {
+    if (o.spec?.type && !['ClusterIP', 'NodePort', 'LoadBalancer', 'ExternalName'].includes(o.spec.type)) issues.push({ path: 'spec.type', message: `Unsupported value: "${o.spec.type}": supported values: "ClusterIP", "ExternalName", "LoadBalancer", "NodePort"` });
+    if (!o.spec?.ports?.length && o.spec?.clusterIP !== 'None' && o.spec?.type !== 'ExternalName') issues.push({ path: 'spec.ports', message: 'Required value' });
+    ((o.spec?.ports ?? []) as Json[]).forEach((p, i) => {
+      if (p.nodePort && (p.nodePort < 30000 || p.nodePort > 32767)) issues.push({ path: `spec.ports[${i}].nodePort`, message: `Invalid value: ${p.nodePort}: provided port is not in the valid range. The range of valid ports is 30000-32767` });
+      if (p.nodePort && (o.spec.type ?? 'ClusterIP') === 'ClusterIP') issues.push({ path: `spec.ports[${i}].nodePort`, message: "Forbidden: may not be used when `type` is 'ClusterIP'" });
+    });
+  }
+}
+
+/** Quita los campos vacíos (`clave:` sin valor), que Kubernetes trata como no escritos. */
+function prune(v: Json): Json {
+  if (Array.isArray(v)) return v.map(prune);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => [k, prune(x)]));
+  return v;
+}
+
+export interface Checked {
+  kind: KindDef;
+  obj: Json;
+}
+
+/** Valida un documento de un fichero. `verb` es lo que kubectl intentaba hacer. */
+export function checkManifest(doc: Json, file: string, verb = 'creating'): Checked {
+  const invalid = (what: string) => new KubeError(`error: error validating "${file}": error validating data: ${what}; if you choose to ignore these errors, turn validation off with --validate=false`);
+  const missing = [!doc.apiVersion && 'apiVersion not set', !doc.kind && 'kind not set'].filter(Boolean);
+  if (missing.length) throw invalid(missing.length > 1 ? `[${missing.join(', ')}]` : String(missing[0]));
+  const kind = kindOf(doc.kind);
+  if (!kind || apiVersionOf(kind) !== doc.apiVersion) {
+    if (!kind && isLaterKind(String(doc.kind).toLowerCase())) throw new SimError(`${doc.kind} llega en un módulo posterior: todavía no se puede crear en esta consola.`);
+    throw new KubeError(`error: resource mapping not found for name: "${doc.metadata?.name ?? ''}" namespace: "${doc.metadata?.namespace ?? ''}" from "${file}": no matches for kind "${doc.kind}" in version "${doc.apiVersion}"\nensure CRDs are installed first`);
+  }
+  if (['Event', 'EndpointSlice', 'Endpoints', 'Node', 'ReplicaSet'].includes(kind.kind)) throw new SimError(`los ${kind.kind} los crea el propio clúster; aquí no se escriben a mano.`);
+  const issues: Issue[] = [];
+  const unknown: string[] = [];
+  const at = (m: string) => new KubeError(`Error from server (BadRequest): error when ${verb} "${file}": ${m}`);
+  try {
+    walk('ObjectMeta', doc.metadata, 'metadata', kind, [], unknown, 'ObjectMeta');
+    walk(kind.kind, doc, '', kind, issues, unknown, '');
+  } catch (e) {
+    if (e instanceof KubeError) throw at(e.message);
+    throw e;
+  }
+  if (unknown.length) throw at(`${kind.kind} in version "${kind.version}" cannot be handled as a ${kind.kind}: strict decoding error: ${unknown.map((u) => `unknown field "${u}"`).join(', ')}`);
+  const name = doc.metadata?.name;
+  if (!name) throw new KubeError(`error: error when ${verb} "${file}": resource name may not be empty`);
+  if (!/^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(name)) issues.unshift({ path: 'metadata.name', message: `Invalid value: "${name}": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character` });
+  semantic(doc, kind, issues);
+  if (issues.length) throw invalidObject(kind, name, issues);
+  const obj = prune(clone(doc));
+  if (kind.kind === 'Secret') {
+    for (const [k, v] of Object.entries((obj.data ?? {}) as Record<string, string>))
+      if (!/^[A-Za-z0-9+/\s]*={0,2}$/.test(v) || v.replace(/\s/g, '').length % 4) throw at(`Secret in version "v1" cannot be handled as a Secret: illegal base64 data at input byte ${Math.max(0, v.search(/[^A-Za-z0-9+/=]/))} (data.${k})`);
+    if (obj.stringData) {
+      obj.data = { ...obj.data, ...Object.fromEntries(Object.entries(obj.stringData as Record<string, string>).map(([k, v]) => [k, encode64(v)])) };
+      delete obj.stringData;
+    }
+    obj.type ??= 'Opaque';
+  }
+  return { kind, obj };
+}
+
+function invalidObject(kind: KindDef, name: string, issues: Issue[]): KubeError {
+  const text = issues.map((i) => `${i.path}: ${i.message}`);
+  return new KubeError(`The ${kind.kind} "${name}" is invalid: ${text.length === 1 ? text[0] : text.map((t) => `\n* ${t}`).join('')}`);
+}
+
+// ------------------------------------------------------------------ escritura
+
+function body(obj: Json): Json {
+  const { apiVersion: _a, kind: _k, metadata: _m, status: _s, ...rest } = obj;
+  return rest;
+}
+
+function ensureNamespace(s: K8sState, ns: string, verb: string, file?: string): void {
+  if (!find(s, 'Namespace', undefined, ns)) throw new KubeError(`Error from server (NotFound): ${file ? `error when ${verb} "${file}": ` : ''}namespaces "${ns}" not found`);
+}
+
+/** Guarda un objeto nuevo, ya validado. */
+export function createObject(s: K8sState, { kind, obj }: Checked, ns: string, file?: string): Obj {
+  const namespace = kind.namespaced ? (obj.metadata.namespace ?? ns) : undefined;
+  const name = obj.metadata.name;
+  if (namespace) ensureNamespace(s, namespace, 'creating', file);
+  if (find(s, kind.kind, namespace, name)) throw new KubeError(`Error from server (AlreadyExists): ${file ? `error when creating "${file}": ` : ''}${pluralName(kind)} "${name}" already exists`);
+  if (kind.kind === 'Pod') return createPod(s, { name, namespace: namespace!, labels: obj.metadata.labels, annotations: obj.metadata.annotations, spec: clone(obj.spec) });
+  const created = addObj(s, { ...clone(body(obj)), apiVersion: obj.apiVersion, kind: kind.kind, metadata: { name, ...(namespace ? { namespace } : {}), ...(obj.metadata.labels ? { labels: clone(obj.metadata.labels) } : {}), ...(obj.metadata.annotations ? { annotations: clone(obj.metadata.annotations) } : {}) } });
+  if (kind.kind === 'Service') defaultService(s, created);
+  return created;
+}
+
+const MERGE_KEYS = ['name', 'containerPort', 'port', 'mountPath'];
+const mergeKey = (items: Json[]): string | undefined => MERGE_KEYS.find((k) => items.length > 0 && items.every((i) => i && typeof i === 'object' && i[k] !== undefined));
+
+/** Mezcla a tres bandas de `kubectl apply`: lo que hay, lo último aplicado y lo que se pide ahora. */
+export function merge3(live: Json, last: Json, want: Json): Json {
+  if (Array.isArray(want)) {
+    const key = Array.isArray(live) ? mergeKey([...want, ...live]) : undefined;
+    if (!key) return clone(want);
+    const lastKeys = new Set((Array.isArray(last) ? last : []).map((x: Json) => x?.[key]));
+    const wantKeys = new Set(want.map((x: Json) => x[key]));
+    const merged = want.map((w: Json) => {
+      const l = (live as Json[]).find((x) => x[key] === w[key]);
+      return l ? merge3(l, (Array.isArray(last) ? last : []).find((x: Json) => x?.[key] === w[key]), w) : clone(w);
+    });
+    return [...merged, ...(live as Json[]).filter((x) => !wantKeys.has(x[key]) && !lastKeys.has(x[key])).map(clone)];
+  }
+  if (want && typeof want === 'object') {
+    const base: Record<string, Json> = live && typeof live === 'object' && !Array.isArray(live) ? clone(live) : {};
+    if (last && typeof last === 'object') for (const k of Object.keys(last)) if (!(k in want)) delete base[k];
+    for (const [k, v] of Object.entries(want)) base[k] = merge3(live?.[k], last?.[k], v);
+    return base;
+  }
+  return want;
+}
+
+export type ApplyResult = 'created' | 'configured' | 'unchanged';
+
+/** Cambia el contenido de un objeto. Devuelve si ha cambiado algo. */
+export function updateObject(s: K8sState, live: Obj, next: { labels?: Json; annotations?: Json; body: Json }): boolean {
+  const kind = kindOf(live.kind)!;
+  const key = (b: Json, l: Json, a: Json) => stable({ b, l: l ?? {}, a: a ?? {} });
+  if (key(next.body, next.labels, next.annotations) === key(body(live), live.metadata.labels, live.metadata.annotations)) return false;
+  if (live.kind === 'Deployment' && stable(live.spec.selector) !== stable(next.body.spec?.selector))
+    throw new KubeError(`The Deployment "${live.metadata.name}" is invalid: spec.selector: Invalid value: ${JSON.stringify(next.body.spec?.selector)}: field is immutable`);
+  if (live.kind === 'Pod') {
+    const soft = (spec: Json) => stable({ ...spec, containers: (spec.containers as Json[]).map((c) => ({ ...c, image: '' })) });
+    if (soft(live.spec) !== soft(next.body.spec)) throw new KubeError(`The Pod "${live.metadata.name}" is invalid: spec: Forbidden: pod updates may not change fields other than \`spec.containers[*].image\`,\`spec.initContainers[*].image\`,\`spec.activeDeadlineSeconds\`,\`spec.tolerations\` (only additions to existing tolerations),\`spec.terminationGracePeriodSeconds\` (allow it to be set to 1 if it was previously negative)`);
+    if (stable(live.spec) !== stable(next.body.spec)) for (const c of s.rt[live.metadata.uid]!.containers) Object.assign(c, { state: 'waiting', reason: 'ContainerCreating', nextStart: 0, last: { reason: 'Completed', exitCode: 0, startedAt: c.startedAt, finishedAt: s.clock, logs: c.logs } });
+  }
+  const issues: Issue[] = [];
+  semantic({ ...next.body, metadata: live.metadata }, kind, issues);
+  if (issues.length) throw invalidObject(kind, live.metadata.name, issues);
+  for (const k of Object.keys(body(live))) if (!(k in next.body)) delete live[k];
+  Object.assign(live, clone(next.body));
+  if (next.labels) live.metadata.labels = clone(next.labels);
+  if (next.annotations) live.metadata.annotations = clone(next.annotations);
+  live.metadata.generation++;
+  if (live.kind === 'Service') defaultService(s, live);
+  return true;
+}
+
+export function applyObject(s: K8sState, checked: Checked, ns: string, file: string): { result: ApplyResult; obj: Obj; warning?: string } {
+  const { kind, obj } = checked;
+  const namespace = kind.namespaced ? (obj.metadata.namespace ?? ns) : undefined;
+  const want = { labels: obj.metadata.labels, annotations: obj.metadata.annotations, body: body(obj) };
+  const live = find(s, kind.kind, namespace, obj.metadata.name);
+  if (!live) {
+    const created = createObject(s, checked, ns, file);
+    s.applied[created.metadata.uid] = clone(want);
+    return { result: 'created', obj: created };
+  }
+  const last = s.applied[live.metadata.uid];
+  const changed = updateObject(s, live, { labels: merge3(live.metadata.labels, last?.labels, want.labels ?? {}), annotations: merge3(live.metadata.annotations, last?.annotations, want.annotations ?? {}), body: merge3(body(live), last?.body, want.body) });
+  s.applied[live.metadata.uid] = clone(want);
+  return {
+    result: changed ? 'configured' : 'unchanged',
+    obj: live,
+    ...(last ? {} : { warning: `Warning: resource ${kind.plural}/${live.metadata.name} is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.` }),
+  };
+}
+
+/** Cambia un objeto con una función sobre una copia, pasando por la misma validación. */
+export function mutate(s: K8sState, live: Obj, fn: (draft: { labels: Record<string, string>; annotations: Record<string, string>; body: Json }) => void): boolean {
+  const draft = { labels: { ...live.metadata.labels }, annotations: { ...live.metadata.annotations }, body: clone(body(live)) };
+  fn(draft);
+  // Pasa por la comprobación de campos y tipos, como cualquier petición.
+  checkManifest({ apiVersion: live.apiVersion, kind: live.kind === 'ReplicaSet' ? 'ReplicaSet' : live.kind, metadata: { name: live.metadata.name, labels: draft.labels }, ...clone(draft.body) }, live.metadata.name, 'updating');
+  return updateObject(s, live, draft);
+}
+
+export function deleteObject(s: K8sState, o: Obj): void {
+  if (o.kind === 'Namespace' && ['default', 'kube-system', 'kube-public', 'kube-node-lease'].includes(o.metadata.name))
+    throw new KubeError(`Error from server (Forbidden): namespaces "${o.metadata.name}" is forbidden: this namespace may not be deleted`);
+  removeObj(s, o);
+}
+

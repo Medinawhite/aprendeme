@@ -1,0 +1,387 @@
+{
+  "kinds": [
+    {
+      "kind": "ConfigMap",
+      "plural": "configmaps",
+      "singular": "configmap",
+      "short": [
+        "cm"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Endpoints",
+      "plural": "endpoints",
+      "singular": "endpoints",
+      "short": [
+        "ep"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Event",
+      "plural": "events",
+      "singular": "event",
+      "short": [
+        "ev"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Namespace",
+      "plural": "namespaces",
+      "singular": "namespace",
+      "short": [
+        "ns"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "Node",
+      "plural": "nodes",
+      "singular": "node",
+      "short": [
+        "no"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "Pod",
+      "plural": "pods",
+      "singular": "pod",
+      "short": [
+        "po"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Secret",
+      "plural": "secrets",
+      "singular": "secret",
+      "short": [],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Service",
+      "plural": "services",
+      "singular": "service",
+      "short": [
+        "svc"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Deployment",
+      "plural": "deployments",
+      "singular": "deployment",
+      "short": [
+        "deploy"
+      ],
+      "group": "apps",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "ReplicaSet",
+      "plural": "replicasets",
+      "singular": "replicaset",
+      "short": [
+        "rs"
+      ],
+      "group": "apps",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "EndpointSlice",
+      "plural": "endpointslices",
+      "singular": "endpointslice",
+      "short": [],
+      "group": "discovery.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    }
+  ],
+  "later": {
+    "persistentvolumeclaims": "pvc",
+    "persistentvolumes": "pv",
+    "storageclasses": "sc",
+    "statefulsets": "sts",
+    "daemonsets": "ds",
+    "jobs": "job",
+    "cronjobs": "cj",
+    "ingresses": "ing",
+    "networkpolicies": "netpol",
+    "serviceaccounts": "sa",
+    "roles": "role",
+    "rolebindings": "rolebinding",
+    "clusterroles": "clusterrole",
+    "clusterrolebindings": "clusterrolebinding",
+    "horizontalpodautoscalers": "hpa",
+    "poddisruptionbudgets": "pdb",
+    "gateways": "gateway",
+    "httproutes": "httproute",
+    "routes": "route"
+  },
+  "types": {
+    "Pod": {
+      "_": "Grupo de uno o más contenedores que comparten red y se colocan juntos en un nodo.",
+      "spec": "PodSpec Estado deseado del Pod."
+    },
+    "Deployment": {
+      "_": "Mantiene copias de un Pod y gestiona sus actualizaciones.",
+      "spec": "DeploymentSpec Estado deseado del Deployment."
+    },
+    "ReplicaSet": {
+      "_": "Mantiene un número fijo de copias de un Pod. Normalmente lo crea un Deployment.",
+      "spec": "ReplicaSetSpec Estado deseado."
+    },
+    "Service": {
+      "_": "Dirección estable para un grupo de Pods.",
+      "spec": "ServiceSpec Estado deseado del Service."
+    },
+    "Namespace": {
+      "_": "Divide los recursos del clúster en grupos.",
+      "spec": "any Opciones del namespace."
+    },
+    "ConfigMap": {
+      "_": "Configuración no sensible, en pares clave-valor.",
+      "data": "map Pares clave-valor. Los valores son texto.",
+      "binaryData": "map Valores binarios en base64.",
+      "immutable": "boolean Si es true, no se puede modificar."
+    },
+    "Secret": {
+      "_": "Datos sensibles, guardados en base64.",
+      "type": "string Tipo de Secret. Por defecto, Opaque.",
+      "data": "map Valores ya codificados en base64.",
+      "stringData": "map Valores en texto normal. Se codifican al guardar.",
+      "immutable": "boolean Si es true, no se puede modificar."
+    },
+    "ObjectMeta": {
+      "_": "Datos que identifican al objeto.",
+      "name": "string Nombre, único por tipo y namespace.",
+      "namespace": "string Namespace al que pertenece.",
+      "labels": "map Etiquetas para organizar y seleccionar.",
+      "annotations": "map Información adicional que no se usa para seleccionar.",
+      "creationTimestamp": "any Fecha de creación. La pone el clúster.",
+      "finalizers": "any Pasos pendientes antes de borrar.",
+      "generateName": "string Prefijo para generar un nombre único."
+    },
+    "DeploymentSpec": {
+      "_": "Estado deseado de un Deployment.",
+      "replicas": "integer Número de copias. Por defecto, 1.",
+      "selector": "LabelSelector! Qué Pods pertenecen a este Deployment.",
+      "template": "PodTemplateSpec! Plantilla de los Pods que crea.",
+      "strategy": "DeploymentStrategy Cómo sustituir los Pods viejos.",
+      "minReadySeconds": "integer Segundos que un Pod debe estar listo para contar como disponible.",
+      "revisionHistoryLimit": "integer Revisiones que se conservan. Por defecto, 10.",
+      "progressDeadlineSeconds": "integer Tiempo sin avances para dar la actualización por fallida. Por defecto, 600.",
+      "paused": "boolean Si la actualización está en pausa."
+    },
+    "ReplicaSetSpec": {
+      "_": "Estado deseado de un ReplicaSet.",
+      "replicas": "integer Número de copias.",
+      "selector": "LabelSelector! Qué Pods le pertenecen.",
+      "template": "PodTemplateSpec! Plantilla de los Pods.",
+      "minReadySeconds": "integer Segundos listo para contar como disponible."
+    },
+    "DeploymentStrategy": {
+      "_": "Estrategia de actualización.",
+      "type": "string RollingUpdate (por defecto) o Recreate.",
+      "rollingUpdate": "RollingUpdate Límites de la actualización progresiva."
+    },
+    "RollingUpdate": {
+      "_": "Límites de la actualización progresiva.",
+      "maxSurge": "intstr Pods de más permitidos. Por defecto, 25%.",
+      "maxUnavailable": "intstr Pods de menos permitidos. Por defecto, 25%."
+    },
+    "LabelSelector": {
+      "_": "Condiciones sobre labels.",
+      "matchLabels": "map Labels que el objeto debe tener, todas.",
+      "matchExpressions": "any Condiciones con operadores: In, NotIn, Exists, DoesNotExist."
+    },
+    "PodTemplateSpec": {
+      "_": "Plantilla de Pod.",
+      "metadata": "ObjectMeta Labels y anotaciones de los Pods.",
+      "spec": "PodSpec! Contenido de los Pods."
+    },
+    "PodSpec": {
+      "_": "Estado deseado de un Pod.",
+      "containers": "[]Container! Contenedores del Pod. Al menos uno.",
+      "initContainers": "[]Container Contenedores que se ejecutan antes, en orden.",
+      "restartPolicy": "string Always (por defecto), OnFailure o Never.",
+      "volumes": "[]Volume Volúmenes que pueden montar los contenedores.",
+      "nodeName": "string Nodo asignado. Normalmente lo pone el scheduler.",
+      "nodeSelector": "map Labels que debe tener el nodo.",
+      "serviceAccountName": "string Identidad con la que corre el Pod.",
+      "terminationGracePeriodSeconds": "integer Segundos para terminar antes de forzar. Por defecto, 30.",
+      "affinity": "any Preferencias y requisitos de colocación.",
+      "tolerations": "any Taints que el Pod tolera.",
+      "securityContext": "any Seguridad a nivel de Pod.",
+      "imagePullSecrets": "any Credenciales para descargar imágenes.",
+      "hostNetwork": "boolean Usa la red del nodo.",
+      "dnsPolicy": "string Cómo resuelve nombres el Pod.",
+      "enableServiceLinks": "boolean Variables de entorno por cada Service.",
+      "topologySpreadConstraints": "any Reparto entre zonas o nodos.",
+      "priorityClassName": "string Prioridad del Pod.",
+      "automountServiceAccountToken": "boolean Monta el token de la ServiceAccount.",
+      "hostname": "string Nombre de host.",
+      "subdomain": "string Subdominio DNS.",
+      "activeDeadlineSeconds": "integer Tiempo máximo de ejecución.",
+      "hostAliases": "any Entradas extra de hosts.",
+      "shareProcessNamespace": "boolean Comparte procesos entre contenedores."
+    },
+    "Container": {
+      "_": "Un contenedor del Pod.",
+      "name": "string! Nombre, único dentro del Pod.",
+      "image": "string! Imagen, con su tag.",
+      "command": "[]string Sustituye al ENTRYPOINT de la imagen.",
+      "args": "[]string Sustituye al CMD de la imagen.",
+      "env": "[]EnvVar Variables de entorno.",
+      "envFrom": "[]EnvFromSource Variables desde un ConfigMap o un Secret enteros.",
+      "ports": "[]ContainerPort Puertos que escucha. Es informativo.",
+      "resources": "ResourceRequirements CPU y memoria.",
+      "livenessProbe": "Probe Si falla, se reinicia el contenedor.",
+      "readinessProbe": "Probe Si falla, el Pod deja de recibir tráfico.",
+      "startupProbe": "Probe Hasta que pasa, las otras dos no empiezan.",
+      "volumeMounts": "[]VolumeMount Volúmenes que monta.",
+      "imagePullPolicy": "string Always, IfNotPresent o Never.",
+      "workingDir": "string Directorio de trabajo.",
+      "securityContext": "any Seguridad del contenedor.",
+      "lifecycle": "any Acciones al arrancar o parar.",
+      "stdin": "boolean Mantiene abierta la entrada.",
+      "tty": "boolean Asigna una terminal.",
+      "terminationMessagePath": "string Fichero con el mensaje final.",
+      "terminationMessagePolicy": "string Origen del mensaje final.",
+      "restartPolicy": "string Always en un initContainer lo convierte en sidecar."
+    },
+    "EnvVar": {
+      "_": "Una variable de entorno.",
+      "name": "string! Nombre de la variable.",
+      "value": "string Valor, en texto.",
+      "valueFrom": "EnvVarSource Origen del valor."
+    },
+    "EnvVarSource": {
+      "_": "Origen del valor de una variable.",
+      "configMapKeyRef": "KeyRef Clave de un ConfigMap.",
+      "secretKeyRef": "KeyRef Clave de un Secret.",
+      "fieldRef": "any Campo del propio Pod.",
+      "resourceFieldRef": "any Request o limit del contenedor."
+    },
+    "KeyRef": {
+      "_": "Referencia a una clave.",
+      "name": "string Nombre del ConfigMap o del Secret.",
+      "key": "string! Clave que se lee.",
+      "optional": "boolean Si es true, no falla cuando falta."
+    },
+    "EnvFromSource": {
+      "_": "Todas las claves de un objeto como variables.",
+      "configMapRef": "ObjRef ConfigMap de origen.",
+      "secretRef": "ObjRef Secret de origen.",
+      "prefix": "string Prefijo para los nombres."
+    },
+    "ObjRef": {
+      "_": "Referencia por nombre.",
+      "name": "string Nombre del objeto.",
+      "optional": "boolean Si es true, no falla cuando falta."
+    },
+    "ContainerPort": {
+      "_": "Puerto de un contenedor.",
+      "containerPort": "integer! Número de puerto.",
+      "name": "string Nombre del puerto.",
+      "protocol": "string TCP (por defecto), UDP o SCTP.",
+      "hostPort": "integer Puerto del nodo.",
+      "hostIP": "string IP del nodo."
+    },
+    "ResourceRequirements": {
+      "_": "CPU y memoria de un contenedor.",
+      "requests": "qty Lo que se reserva.",
+      "limits": "qty El máximo.",
+      "claims": "any Recursos especiales."
+    },
+    "Probe": {
+      "_": "Comprobación periódica de un contenedor.",
+      "httpGet": "HTTPGetAction Petición HTTP. Vale un código 200-399.",
+      "tcpSocket": "any Conexión a un puerto.",
+      "exec": "any Comando que debe terminar en 0.",
+      "grpc": "any Comprobación gRPC.",
+      "initialDelaySeconds": "integer Espera antes de la primera. Por defecto, 0.",
+      "periodSeconds": "integer Cada cuánto se repite. Por defecto, 10.",
+      "timeoutSeconds": "integer Tiempo máximo de respuesta. Por defecto, 1.",
+      "failureThreshold": "integer Fallos seguidos para actuar. Por defecto, 3.",
+      "successThreshold": "integer Aciertos seguidos para darla por buena. Por defecto, 1.",
+      "terminationGracePeriodSeconds": "integer Segundos para terminar."
+    },
+    "HTTPGetAction": {
+      "_": "Petición HTTP.",
+      "path": "string Ruta.",
+      "port": "intstr! Puerto del contenedor.",
+      "scheme": "string HTTP o HTTPS.",
+      "host": "string Host. Por defecto, la IP del Pod.",
+      "httpHeaders": "any Cabeceras."
+    },
+    "VolumeMount": {
+      "_": "Volumen montado en un contenedor.",
+      "name": "string! Nombre del volumen.",
+      "mountPath": "string! Ruta dentro del contenedor.",
+      "subPath": "string Subcarpeta o fichero del volumen.",
+      "readOnly": "boolean Solo lectura.",
+      "mountPropagation": "string Propagación de montajes."
+    },
+    "Volume": {
+      "_": "Volumen del Pod.",
+      "name": "string! Nombre del volumen.",
+      "emptyDir": "any Carpeta vacía que dura lo que el Pod.",
+      "configMap": "any Ficheros desde un ConfigMap.",
+      "secret": "any Ficheros desde un Secret.",
+      "persistentVolumeClaim": "any Disco persistente.",
+      "hostPath": "any Ruta del nodo.",
+      "projected": "any Varios orígenes juntos.",
+      "downwardAPI": "any Datos del propio Pod.",
+      "csi": "any Driver de almacenamiento.",
+      "nfs": "any Servidor NFS."
+    },
+    "ServiceSpec": {
+      "_": "Estado deseado de un Service.",
+      "type": "string ClusterIP (por defecto), NodePort, LoadBalancer o ExternalName.",
+      "selector": "map Labels de los Pods a los que lleva.",
+      "ports": "[]ServicePort Puertos del Service.",
+      "clusterIP": "string IP interna. None para un Service headless.",
+      "externalName": "string Nombre DNS externo.",
+      "sessionAffinity": "string None o ClientIP.",
+      "externalTrafficPolicy": "string Cluster o Local.",
+      "internalTrafficPolicy": "string Cluster o Local.",
+      "externalIPs": "any IP externas.",
+      "loadBalancerClass": "string Implementación del balanceador.",
+      "ipFamilies": "any Familias de IP.",
+      "ipFamilyPolicy": "string Política de familias.",
+      "publishNotReadyAddresses": "boolean Incluye Pods no listos.",
+      "clusterIPs": "any IP internas."
+    },
+    "ServicePort": {
+      "_": "Puerto de un Service.",
+      "port": "integer! Puerto en el que escucha el Service.",
+      "targetPort": "intstr Puerto del contenedor. Por defecto, el mismo.",
+      "nodePort": "integer Puerto de los nodos (30000-32767).",
+      "name": "string Nombre. Obligatorio si hay varios.",
+      "protocol": "string TCP (por defecto), UDP o SCTP.",
+      "appProtocol": "string Protocolo de aplicación."
+    }
+  }
+}

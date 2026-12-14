@@ -15,6 +15,7 @@
       "tagline": "Pods, Deployments, Services, diagnóstico, seguridad, Helm y GitOps, y lo que OpenShift añade encima.",
       "color": "#A78BFA",
       "icon": "ship-wheel",
+      "simulator": "kubernetes",
       "status": "draft"
     }
   ]
