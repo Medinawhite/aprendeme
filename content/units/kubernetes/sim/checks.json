@@ -1,0 +1,32 @@
+{
+  "checks": [
+    "resource",
+    "workload",
+    "pod",
+    "endpoints",
+    "can",
+    "reachable",
+    "http",
+    "release",
+    "context"
+  ],
+  "cli": {
+    "kubectl": [
+      "config",
+      "create",
+      "rollout",
+      "set",
+      "auth",
+      "top"
+    ],
+    "oc": [
+      "adm",
+      "create",
+      "set"
+    ],
+    "helm": [
+      "get",
+      "show"
+    ]
+  }
+}

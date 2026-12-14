@@ -1,0 +1,42 @@
+{
+  "id": "kubernetes.interview.junior",
+  "unit": "kubernetes",
+  "level": "J",
+  "title": "Entrevista Junior · Kubernetes y OpenShift",
+  "intro": "Buenas. Siéntate, que esto no muerde. Los clústeres sí, a veces. Empecemos por lo básico.",
+  "steps": [
+    {
+      "id": "kubernetes.interview.junior.s1",
+      "type": "interview",
+      "prompt": "Explícame las piezas de un clúster de Kubernetes y qué hace cada una.",
+      "modelAnswer": "Un clúster tiene un plano de control y nodos de trabajo. En el plano de control, el API server es la puerta de entrada; etcd guarda el estado; el scheduler elige nodo para cada Pod, y el controller manager ejecuta los bucles que acercan el estado actual al deseado. En cada nodo, el kubelet arranca los Pods que le tocan, el runtime ejecuta los contenedores y kube-proxy gestiona la red de los servicios. Todos se comunican a través del API server, y solo él habla con etcd.",
+      "keyPoints": [
+        "Separa plano de control y nodos de trabajo",
+        "API server como único punto de entrada",
+        "etcd guarda el estado",
+        "Scheduler elige nodo; controller manager reconcilia",
+        "Kubelet y runtime en cada nodo"
+      ],
+      "relatedLessons": [
+        "kubernetes.m1.l2"
+      ]
+    },
+    {
+      "id": "kubernetes.interview.junior.s2",
+      "type": "mcq",
+      "prompt": "`kubectl get pods` responde `No resources found in default namespace.`, pero la app funciona. ¿Qué es lo más probable?",
+      "options": [
+        "La app está en otro namespace",
+        "El nodo está en `NotReady`",
+        "etcd ha perdido los datos",
+        "Te falta un permiso"
+      ],
+      "answer": 0,
+      "explain": "Comprueba el namespace de tu contexto o busca en todos con `-A`. Sin permisos verías `Forbidden`, no una lista vacía.",
+      "relatedLessons": [
+        "kubernetes.m1.l3"
+      ]
+    }
+  ],
+  "passMark": 70
+}

@@ -103,9 +103,18 @@ def validate_step(s, where, unit_dir, unit_checks, ids):
 # Los comandos, flags e instrucciones que una pregunta o un lab dan por sabidos deben haber
 # aparecido antes: en la teoría previa de la misma lección o en una lección anterior.
 BACKTICK = re.compile(r"`([^`\n]+)`")
-CMD = re.compile(r"\b(docker(?: (?:compose|buildx|network|volume|image|container|system|scout))? [a-z][\w-]*)")
 FLAG = re.compile(r"(?<![\w-])(--?[a-zA-Z][\w-]*)")
 INSTR = re.compile(r"^\s*([A-Z]{3,11})\s", re.M)
+
+def command_regex(cli):
+    """Regex de `<cli> <subcomando>` a partir de `sim/checks.json` → `cli`: { "docker": ["compose", …] }.
+    La lista son los grupos con un segundo nivel: `docker compose up` es un comando distinto de `docker compose down`."""
+    if not cli: return None
+    parts = []
+    for name, groups in cli.items():
+        group = rf"(?:(?:{'|'.join(map(re.escape, groups))}) )?" if groups else ""
+        parts.append(rf"{re.escape(name)} {group}[a-z][\w-]*")
+    return re.compile(rf"(?<![\w-])({'|'.join(parts)})")
 
 def code_text(code):
     return code.get("text", "") if isinstance(code, dict) else (code or "")
@@ -120,7 +129,7 @@ def step_text(s):
     parts += list((s.get("files") or {}).values()) + list((s.get("solutionFiles") or {}).values())
     return "\n".join(p for p in parts if isinstance(p, str))
 
-def asked_terms(s):
+def asked_terms(s, cmd):
     """Lo que el paso da por sabido. No cuentan `explain` ni `hints`: llegan después."""
     frags = []
     for k in ("prompt", "template", "brief"):
@@ -133,7 +142,7 @@ def asked_terms(s):
     if s.get("type") == "lab": frags += s.get("solution", [])
     terms = set()
     for f in frags:
-        terms |= set(CMD.findall(f))
+        if cmd: terms |= set(cmd.findall(f))
         terms |= set(FLAG.findall(f))
     blocks = [code_text(s.get("code"))]
     if s.get("type") == "lab": blocks += list((s.get("solutionFiles") or {}).values())
@@ -146,7 +155,7 @@ def known(term, text):
         return re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", text) is not None
     return term.lower() in text.lower()
 
-def check_taught(lessons):
+def check_taught(lessons, cmd):
     seen = ""
     for l in lessons:
         before = seen
@@ -154,7 +163,7 @@ def check_taught(lessons):
             if s.get("type") == "theory":
                 before += "\n" + step_text(s)
                 continue
-            missing = sorted(t for t in asked_terms(s) if not known(t, before))
+            missing = sorted(t for t in asked_terms(s, cmd) if not known(t, before))
             if missing:
                 warn(f"{l['id']} › {s.get('id')}", "da por sabido algo que aún no se ha explicado: " + ", ".join(f"`{m}`" for m in missing))
         seen += "\n" + "\n".join(step_text(s) for s in l["steps"])
@@ -171,7 +180,8 @@ def main():
         if not os.path.isdir(udir):
             err(uid, "falta la carpeta de la unidad"); continue
         checks_file = os.path.join(udir, "sim", "checks.json")
-        unit_checks = set(load(checks_file)["checks"]) if os.path.exists(checks_file) else set()
+        sim = (load(checks_file) if os.path.exists(checks_file) else None) or {"checks": []}
+        unit_checks = set(sim["checks"])
         track = load(os.path.join(udir, "track.json"))
         if not track: continue
         lesson_ids, step_ids = set(), set()
@@ -198,7 +208,7 @@ def main():
                     total["steps"] += 1
                     total["labs"] += s.get("type") == "lab"
                     validate_step(s, lid, udir, unit_checks, step_ids)
-        check_taught(ordered)
+        check_taught(ordered, command_regex(sim.get("cli")))
         for key in ("junior", "mid"):
             f = track.get("interviews", {}).get(key)
             if not f: err(uid, f"falta la entrevista {key}"); continue

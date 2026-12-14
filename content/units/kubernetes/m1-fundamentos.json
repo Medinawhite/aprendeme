@@ -1,0 +1,537 @@
+{
+  "id": "kubernetes.m1",
+  "unit": "kubernetes",
+  "title": "Fundamentos",
+  "level": "J",
+  "summary": "Qué problema resuelve Kubernetes, qué piezas tiene un clúster, cómo moverte con kubectl y cómo describir lo que quieres en YAML.",
+  "lessons": [
+    {
+      "id": "kubernetes.m1.l1",
+      "title": "Para qué sirve un orquestador",
+      "level": "J",
+      "minutes": 7,
+      "tags": [
+        "orquestador",
+        "estado deseado",
+        "reconciliación"
+      ],
+      "context": "«¿Por qué Kubernetes y no contenedores sueltos?» suele abrir la entrevista. La respuesta buena habla de estado deseado, no de moda.",
+      "steps": [
+        {
+          "id": "kubernetes.m1.l1.s1",
+          "type": "theory",
+          "title": "Repaso: imagen y contenedor",
+          "body": "Kubernetes trabaja con contenedores, así que conviene tener claras dos piezas:\n\n- Una **imagen** es un paquete de solo lectura con la app y todo lo que necesita. Se guarda en un **registro** y se nombra con un *tag*: `nginx:1.27`.\n- Un **contenedor** es un proceso aislado que arranca a partir de esa imagen. Es desechable: si se borra y se crea otro, empieza limpio.\n\nUn contenedor vive en **una** máquina. Si esa máquina se apaga, el contenedor se va con ella."
+        },
+        {
+          "id": "kubernetes.m1.l1.s2",
+          "type": "theory",
+          "title": "Cuando un contenedor no basta",
+          "body": "Con una app y un servidor, te apañas a mano. Con veinte apps y diez servidores aparecen las preguntas difíciles:\n\n- ¿En qué servidor cabe este contenedor?\n- ¿Quién lo vuelve a levantar si se cae a las 3 de la mañana?\n- ¿Cómo paso de 2 copias a 10, y reparto el tráfico entre ellas?\n- ¿Cómo actualizo sin cortar el servicio?\n\nUn **orquestador** resuelve eso: gestiona contenedores repartidos por un grupo de máquinas, el **clúster**. **Kubernetes** (K8s) es el estándar.\n\nLo que **no** hace: construir tus imágenes ni arreglar los errores de tu código."
+        },
+        {
+          "id": "kubernetes.m1.l1.s3",
+          "type": "mcq",
+          "prompt": "¿Qué problema resuelve un orquestador como Kubernetes?",
+          "options": [
+            "Construir imágenes más pequeñas y seguras",
+            "Compilar y probar el código en cada commit",
+            "Mantener contenedores funcionando en un grupo de máquinas",
+            "Virtualizar hardware para ejecutar varios sistemas operativos"
+          ],
+          "answer": 2,
+          "explain": "Decide dónde corre cada contenedor, lo repone si falla, lo escala y lo actualiza. Las imágenes y las pruebas son cosa del pipeline de CI."
+        },
+        {
+          "id": "kubernetes.m1.l1.s4",
+          "type": "truefalse",
+          "prompt": "Kubernetes construye la imagen de tu app a partir del código.",
+          "answer": false,
+          "explain": "Kubernetes recibe una imagen ya construida y publicada en un registro. Construirla es un paso anterior, normalmente en CI."
+        },
+        {
+          "id": "kubernetes.m1.l1.s5",
+          "type": "theory",
+          "title": "Estado deseado y bucle de control",
+          "body": "A Kubernetes no le das órdenes paso a paso («arranca esto aquí»). Le describes el **estado deseado**: «quiero 3 copias de `web`».\n\nA partir de ahí, un **bucle de control** trabaja sin parar:\n\n1. **Observa** el estado actual.\n2. Lo **compara** con el deseado.\n3. **Actúa** para corregir la diferencia. Y vuelve a empezar.\n\nEs el estilo **declarativo**: dices *qué* quieres, no *cómo* hacerlo. Corregir esa diferencia se llama **reconciliar**. Por eso Kubernetes repone solo lo que se cae: la diferencia reaparece y el bucle la vuelve a cerrar."
+        },
+        {
+          "id": "kubernetes.m1.l1.s6",
+          "type": "order",
+          "prompt": "Has pedido 3 copias de `web` y se cae una. Ordena lo que hace Kubernetes:",
+          "items": [
+            "Observa que hay 2 copias en marcha",
+            "Compara: se querían 3 y hay 2",
+            "Crea una copia nueva",
+            "Comprueba de nuevo: 3 de 3, nada que hacer"
+          ],
+          "explain": "Observar, comparar, actuar y repetir. Nadie ha tenido que avisar al clúster ni lanzar un comando."
+        },
+        {
+          "id": "kubernetes.m1.l1.s7",
+          "type": "mcq",
+          "prompt": "Tienes declaradas 3 copias y borras una a mano. ¿Qué ocurre?",
+          "options": [
+            "Se quedan 2 hasta que alguien pida otra",
+            "Kubernetes crea otra para volver a 3",
+            "El estado deseado baja solo a 2",
+            "Se reinician las 3 para igualarlas"
+          ],
+          "answer": 1,
+          "explain": "El estado deseado sigue siendo 3. Si quieres 2, tienes que cambiar lo que **declaras**, no borrar la copia."
+        },
+        {
+          "id": "kubernetes.m1.l1.s8",
+          "type": "truefalse",
+          "prompt": "En el estilo declarativo describes el resultado que quieres y dejas que el sistema decida los pasos.",
+          "answer": true,
+          "explain": "Lo contrario es el estilo imperativo: dar las órdenes una a una. En Kubernetes puedes usar los dos, pero en equipo se trabaja en declarativo."
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m1.l2",
+      "title": "Arquitectura del clúster",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "control plane",
+        "kubelet",
+        "etcd",
+        "scheduler"
+      ],
+      "context": "Explicar las piezas del clúster de memoria es casi obligatorio en la entrevista. Y saber cuál falla te ahorra buscar a ciegas.",
+      "steps": [
+        {
+          "id": "kubernetes.m1.l2.s1",
+          "type": "theory",
+          "title": "El plano de control: el cerebro",
+          "body": "Un clúster tiene dos tipos de máquinas (**nodos**). Las del **plano de control** deciden:\n\n- **API server**: la única puerta de entrada. Todo, personas y componentes, pasa por él.\n- **etcd**: la base de datos donde se guarda el estado del clúster. Solo el API server habla con ella.\n- **Scheduler**: elige en qué nodo corre cada cosa nueva.\n- **Controller manager**: ejecuta los bucles de control que acercan lo actual a lo deseado.",
+          "diagram": "cluster-architecture.svg"
+        },
+        {
+          "id": "kubernetes.m1.l2.s2",
+          "type": "mcq",
+          "prompt": "¿Dónde se guarda el estado deseado del clúster?",
+          "options": [
+            "En la memoria del scheduler",
+            "En un fichero de cada nodo",
+            "En el registro de imágenes",
+            "En etcd"
+          ],
+          "answer": 3,
+          "explain": "Por eso la copia de seguridad que de verdad importa en un clúster es la de etcd."
+        },
+        {
+          "id": "kubernetes.m1.l2.s3",
+          "type": "truefalse",
+          "prompt": "El scheduler lee y escribe directamente en etcd.",
+          "answer": false,
+          "explain": "Todos los componentes hablan con el API server, y solo él accede a etcd. Así hay un único sitio donde comprobar permisos y validar."
+        },
+        {
+          "id": "kubernetes.m1.l2.s4",
+          "type": "theory",
+          "title": "Los nodos de trabajo: los músculos",
+          "body": "En los nodos **worker** corren tus apps. La unidad que Kubernetes coloca en un nodo es el **Pod**: uno o varios contenedores que van siempre juntos. Cada nodo lleva:\n\n- **kubelet**: el agente del nodo. Recibe del API server qué Pods le tocan, los arranca e informa de cómo están.\n- **Runtime de contenedores** (containerd, CRI-O): descarga imágenes y ejecuta los contenedores.\n- **kube-proxy**: reglas de red para que el tráfico llegue a los Pods.\n\nSi cae el plano de control, los Pods que ya corrían **siguen corriendo**. Lo que se pierde es la capacidad de cambiar, escalar o reponer."
+        },
+        {
+          "id": "kubernetes.m1.l2.s5",
+          "type": "order",
+          "prompt": "Pides una copia nueva de tu app. Ordena el camino:",
+          "items": [
+            "El API server valida la petición y la guarda en etcd",
+            "El scheduler elige un nodo para el Pod",
+            "El kubelet de ese nodo ve que le toca el Pod",
+            "El runtime descarga la imagen y arranca el contenedor"
+          ],
+          "explain": "Ningún componente da órdenes a otro directamente: cada uno observa el API server y hace su parte."
+        },
+        {
+          "id": "kubernetes.m1.l2.s6",
+          "type": "mcq",
+          "prompt": "Un nodo tiene red y está encendido, pero no arranca los Pods que se le asignan. ¿Qué pieza miras primero?",
+          "options": [
+            "El scheduler",
+            "El kubelet",
+            "etcd",
+            "El controller manager"
+          ],
+          "answer": 1,
+          "explain": "El kubelet es quien arranca los Pods en su nodo. Las otras tres viven en el plano de control: si fallaran, afectarían a todo el clúster, no a un solo nodo."
+        },
+        {
+          "id": "kubernetes.m1.l2.s7",
+          "type": "truefalse",
+          "prompt": "Si se cae el plano de control, todas las apps del clúster se paran al instante.",
+          "answer": false,
+          "explain": "Los contenedores siguen en sus nodos. Pero si mientras tanto se cae un nodo, nadie repone sus Pods en otro."
+        },
+        {
+          "id": "kubernetes.m1.l2.s8",
+          "type": "theory",
+          "title": "Verlo con tus ojos",
+          "body": "`kubectl` es la herramienta de línea de comandos de Kubernetes: habla con el API server por ti.\n\n- `kubectl get nodes` lista los nodos. `STATUS` debe ser `Ready`: el kubelet informa con normalidad. `NotReady` es que ha dejado de hacerlo.\n- `-o wide` añade columnas, como la IP y el runtime.\n- Las propias piezas del clúster suelen correr como Pods en un espacio aparte llamado `kube-system`. Con `-n` eliges el espacio que quieres mirar.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get nodes -o wide\nkubectl get pods -n kube-system"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l2.s9",
+          "type": "lab",
+          "title": "Reconoce las piezas",
+          "mode": "guided",
+          "brief": "Acabas de recibir acceso a un clúster y quieres saber qué hay. Lista los **nodos** con la información ampliada y después los **Pods del sistema**, en `kube-system`. Busca en la salida las piezas que acabas de ver.",
+          "goals": [
+            {
+              "text": "Lista los nodos con IP y runtime",
+              "check": {
+                "ran": "^kubectl get (nodes?|no)\\b.*(-o|--output)[ =]?wide"
+              }
+            },
+            {
+              "text": "Lista los Pods de `kube-system`",
+              "check": {
+                "ran": "^kubectl get (pods?|po)\\b.*(-n|--namespace)[ =]?kube-system|^kubectl (-n|--namespace)[ =]?kube-system get (pods?|po)\\b"
+              }
+            }
+          ],
+          "hints": [
+            "El verbo es `get` y el tipo, `nodes`. La opción para ver más columnas es `-o wide`.",
+            "Para los Pods del sistema necesitas indicar el espacio con `-n kube-system`."
+          ],
+          "solution": [
+            "kubectl get nodes -o wide",
+            "kubectl get pods -n kube-system"
+          ],
+          "outro": "`etcd`, `kube-apiserver`, `kube-scheduler` y `kube-controller-manager` corren en el plano de control. `kube-proxy` sale una vez por nodo."
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m1.l3",
+      "title": "kubectl, contextos y namespaces",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "kubectl",
+        "kubeconfig",
+        "contexto",
+        "namespace"
+      ],
+      "context": "El susto clásico es lanzar el comando correcto en el clúster equivocado. Aquí aprendes a saber siempre dónde estás.",
+      "steps": [
+        {
+          "id": "kubernetes.m1.l3.s1",
+          "type": "theory",
+          "title": "La forma de un comando",
+          "body": "Casi todo en `kubectl` sigue el mismo patrón: **verbo + tipo + nombre**.\n\n- `get` lista, `describe` da detalle, `delete` borra.\n- Los tipos admiten singular, plural y abreviatura: `pods`, `pod` y `po` son lo mismo; `namespaces` es `ns` y `nodes`, `no`.\n- Con nombre, uno concreto. Sin nombre, todos.\n\nPara ver la lista completa de tipos y sus abreviaturas: `kubectl api-resources`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get pods            # todos los Pods\nkubectl get pod carrito     # solo ese\nkubectl describe pod carrito"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l3.s2",
+          "type": "fill",
+          "prompt": "Lista todos los Pods:",
+          "template": "kubectl get ___",
+          "answers": [
+            "pods",
+            "pod",
+            "po"
+          ],
+          "explain": "Las tres formas valen. `po` y `ns` son las abreviaturas que más verás en el día a día."
+        },
+        {
+          "id": "kubernetes.m1.l3.s3",
+          "type": "theory",
+          "title": "Contextos: a qué clúster hablas",
+          "body": "`kubectl` lee su configuración del **kubeconfig**, por defecto `~/.kube/config`. Dentro hay **contextos**. Cada uno junta tres cosas: un **clúster**, un **usuario** y un **namespace** por defecto (lo ves en la siguiente tarjeta).\n\n- `kubectl config get-contexts`: los lista. El activo lleva un `*`.\n- `kubectl config current-context`: dice cuál está activo.\n- `kubectl config use-context pruebas`: cambia a otro.\n\nTodos tus comandos van al contexto activo, sin preguntar. Antes de borrar o aplicar algo, compruébalo.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl config get-contexts\nkubectl config use-context pruebas"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l3.s4",
+          "type": "mcq",
+          "prompt": "Trabajas con un clúster de pruebas y otro de producción. ¿Qué compruebas antes de borrar algo?",
+          "options": [
+            "El contexto activo, con `kubectl config current-context`",
+            "La lista de nodos, con `kubectl get nodes`",
+            "Los Pods del sistema, en `kube-system`",
+            "Que el plano de control responda"
+          ],
+          "answer": 0,
+          "explain": "El contexto decide a qué clúster va el comando. Muchos equipos lo muestran en el prompt de la terminal para no depender de la memoria."
+        },
+        {
+          "id": "kubernetes.m1.l3.s5",
+          "type": "theory",
+          "title": "Namespaces: dividir el clúster",
+          "body": "Un **namespace** agrupa recursos dentro de un clúster: por equipo, por app o por entorno. Dos Pods pueden llamarse igual si están en namespaces distintos.\n\n- Sin indicar ninguno, se usa el del contexto, que suele ser `default`.\n- `-n pagos` mira en uno concreto; `-A` (`--all-namespaces`), en todos.\n- `kubectl create namespace pagos` lo crea.\n- `kubectl config set-context --current --namespace=pagos` lo deja por defecto en tu contexto.\n\nOjo: un namespace **organiza**, pero no aísla la red. Un Pod puede hablar con los de otro namespace salvo que lo prohíbas. Y algunos recursos, como los nodos, no pertenecen a ninguno.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl create namespace pagos\nkubectl get pods -n pagos"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l3.s6",
+          "type": "predict",
+          "prompt": "Tu app está en el namespace `pagos`, pero tu contexto usa `default`, que está vacío. ¿Qué ves?",
+          "command": "kubectl get pods",
+          "options": [
+            "Error from server (NotFound): pods not found",
+            "NAME      READY   STATUS    RESTARTS   AGE\ncarrito   1/1     Running   0          3d",
+            "No resources found in default namespace.",
+            "error: you must specify a namespace"
+          ],
+          "answer": 2,
+          "explain": "No es un error: ahí no hay nada. Antes de pensar que la app ha desaparecido, mira en qué namespace estás."
+        },
+        {
+          "id": "kubernetes.m1.l3.s7",
+          "type": "truefalse",
+          "prompt": "Dos Pods en namespaces distintos no pueden comunicarse entre sí.",
+          "answer": false,
+          "explain": "Por defecto sí pueden. Para impedirlo hacen falta NetworkPolicies, que verás en el módulo 7."
+        },
+        {
+          "id": "kubernetes.m1.l3.s8",
+          "type": "fill",
+          "prompt": "Lista los Pods de **todos** los namespaces:",
+          "template": "kubectl get pods ___",
+          "answers": [
+            "-A",
+            "--all-namespaces"
+          ],
+          "explain": "Es de lo primero que se lanza en un clúster que no conoces: añade la columna `NAMESPACE` a la salida."
+        },
+        {
+          "id": "kubernetes.m1.l3.s9",
+          "type": "lab",
+          "title": "Tu propio espacio",
+          "mode": "guided",
+          "brief": "Vas a trabajar en una tienda online. Crea el namespace **`tienda`** y déjalo **por defecto** en tu contexto, para no escribir `-n tienda` en cada comando. Después, echa un vistazo a los Pods de todo el clúster.",
+          "goals": [
+            {
+              "text": "Existe el namespace `tienda`",
+              "check": {
+                "resource": {
+                  "kind": "Namespace",
+                  "name": "tienda"
+                }
+              }
+            },
+            {
+              "text": "Tu contexto usa `tienda` por defecto",
+              "check": {
+                "context": {
+                  "namespace": "tienda"
+                }
+              }
+            },
+            {
+              "text": "Lista los Pods de todos los namespaces",
+              "check": {
+                "ran": "^kubectl get (pods?|po)\\b.*(-A\\b|--all-namespaces)"
+              }
+            }
+          ],
+          "hints": [
+            "Son dos pasos distintos: primero crear el namespace y luego cambiar tu contexto.",
+            "`kubectl create namespace tienda`. Para el contexto: `kubectl config set-context --current …`.",
+            "`kubectl config set-context --current --namespace=tienda` y `kubectl get pods -A`."
+          ],
+          "solution": [
+            "kubectl create namespace tienda",
+            "kubectl config set-context --current --namespace=tienda",
+            "kubectl config get-contexts",
+            "kubectl get pods -A"
+          ],
+          "outro": "Cambiar el namespace del contexto solo afecta a tu `kubectl`: no toca nada en el clúster."
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m1.l4",
+      "title": "Manifiestos YAML y apply",
+      "level": "J",
+      "minutes": 10,
+      "tags": [
+        "yaml",
+        "manifiesto",
+        "apply",
+        "declarativo"
+      ],
+      "context": "En el trabajo casi nadie crea cosas a mano: se escriben en YAML, se guardan en Git y se aplican. Esta es la base de todo lo demás.",
+      "steps": [
+        {
+          "id": "kubernetes.m1.l4.s1",
+          "type": "theory",
+          "title": "Anatomía de un manifiesto",
+          "body": "Un **manifiesto** es un fichero YAML que describe un objeto. Casi todos tienen cuatro campos en la raíz:\n\n- `apiVersion`: versión de la API a la que pertenece el tipo.\n- `kind`: el tipo, con mayúscula inicial: `Pod`, `Namespace`.\n- `metadata`: cómo se identifica; como mínimo, `name`.\n- `spec`: el **estado deseado**, lo que tú pides.\n\nEl clúster añade otro, `status`, con el estado **actual**. Ese no lo escribes tú.\n\nEn YAML la indentación marca qué va dentro de qué, siempre con espacios. Las listas llevan un guion por elemento: `containers` es una lista, aunque solo haya uno.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: blog\nspec:\n  containers:\n    - name: blog\n      image: httpd:2.4"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l4.s2",
+          "type": "mcq",
+          "prompt": "¿En qué campo escribes el estado que quieres conseguir?",
+          "options": [
+            "`status`",
+            "`spec`",
+            "`metadata`",
+            "`kind`"
+          ],
+          "answer": 1,
+          "explain": "`spec` es lo que pides y `status`, lo que hay. El bucle de control trabaja para que el segundo se parezca al primero."
+        },
+        {
+          "id": "kubernetes.m1.l4.s3",
+          "type": "spot-bug",
+          "prompt": "Este manifiesto es rechazado al aplicarlo. ¿Qué línea tiene el error?",
+          "lang": "yaml",
+          "code": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\nspec:\n  containers:\n    name: web\n    image: nginx:1.27",
+          "answerLine": 7,
+          "explain": "`containers` es una lista y falta el guion: `- name: web`. El API server espera una lista y recibe un objeto, así que responde `cannot unmarshal object into Go struct field`."
+        },
+        {
+          "id": "kubernetes.m1.l4.s4",
+          "type": "theory",
+          "title": "Aplicar, y volver a aplicar",
+          "body": "`kubectl apply -f blog.yaml` envía el manifiesto al clúster. Puedes lanzarlo las veces que quieras; la respuesta te dice qué ha hecho:\n\n- `created`: no existía y lo crea.\n- `configured`: existía y lo actualiza.\n- `unchanged`: ya estaba como pides.\n\n`kubectl create -f blog.yaml` solo sirve la primera vez: si el objeto ya existe, falla con `AlreadyExists`.\n\nCon el mismo fichero también puedes consultar (`kubectl get -f blog.yaml`) y borrar (`kubectl delete -f blog.yaml`).",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl apply -f blog.yaml     # pod/blog created\nkubectl get -f blog.yaml"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l4.s5",
+          "type": "predict",
+          "prompt": "El Pod `web` ya existe y es idéntico al del fichero. ¿Qué responde?",
+          "command": "kubectl apply -f web.yaml",
+          "options": [
+            "pod/web created",
+            "Error from server (AlreadyExists): pods \"web\" already exists",
+            "pod/web configured",
+            "pod/web unchanged"
+          ],
+          "answer": 3,
+          "explain": "`apply` compara y no toca nada si no hay diferencias. Por eso un pipeline puede lanzarlo en cada commit sin miedo."
+        },
+        {
+          "id": "kubernetes.m1.l4.s6",
+          "type": "truefalse",
+          "prompt": "Si un objeto ya existe, `kubectl create -f` lo actualiza con los cambios del fichero.",
+          "answer": false,
+          "explain": "`create` falla con `AlreadyExists`. Para crear o actualizar con el mismo comando está `apply`."
+        },
+        {
+          "id": "kubernetes.m1.l4.s7",
+          "type": "mcq",
+          "prompt": "¿Por qué un equipo guarda los manifiestos en Git y usa `apply`, en vez de crear los objetos a mano?",
+          "options": [
+            "Porque `apply` es más rápido que `create`",
+            "Porque Kubernetes solo acepta ficheros que estén en Git",
+            "Porque queda un historial revisable y se puede repetir en otro clúster",
+            "Porque así no hace falta tener permisos en el clúster"
+          ],
+          "answer": 2,
+          "explain": "El fichero es la fuente de verdad: se revisa en un *pull request*, se sabe quién cambió qué y se puede recrear el entorno entero."
+        },
+        {
+          "id": "kubernetes.m1.l4.s8",
+          "type": "theory",
+          "title": "No memorices los campos",
+          "body": "Nadie se sabe todos los campos de memoria. `kubectl explain` te da la documentación de cada uno, sin salir de la terminal y para la versión de **tu** clúster.\n\nBaja de nivel con puntos: primero el objeto, luego `spec`, luego lo que cuelgue de él. Te dice el tipo de cada campo y si es obligatorio (`-required-`).",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl explain pod\nkubectl explain pod.spec.containers"
+          }
+        },
+        {
+          "id": "kubernetes.m1.l4.s9",
+          "type": "fill",
+          "prompt": "Consulta qué campos admite el `spec` de un Pod:",
+          "template": "kubectl ___ pod.spec",
+          "answers": [
+            "explain"
+          ],
+          "explain": "Si un campo es `<[]Container>`, los corchetes indican que es una lista: ahí va el guion."
+        },
+        {
+          "id": "kubernetes.m1.l4.s10",
+          "type": "lab",
+          "title": "Tu primer manifiesto",
+          "mode": "editor",
+          "brief": "El fichero `web.yaml` está a medias. Complétalo para describir un Pod llamado **`web`** con un contenedor `web` que use la imagen **`nginx:1.27`**. Aplícalo y, cuando funcione, **vuelve a aplicarlo sin cambiar nada** para ver qué responde.",
+          "files": {
+            "web.yaml": "apiVersion: v1\nkind:\nmetadata:\n  name:\nspec:\n  containers:\n    - name: web\n"
+          },
+          "editable": [
+            "web.yaml"
+          ],
+          "openFile": "web.yaml",
+          "goals": [
+            {
+              "text": "El fichero describe un `Pod` llamado `web`",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": "web.yaml",
+                      "regex": "^kind:\\s*Pod\\s*$",
+                      "flags": "m"
+                    }
+                  },
+                  {
+                    "file": {
+                      "path": "web.yaml",
+                      "regex": "^metadata:\\s*\\n\\s+name:\\s*web\\s*$",
+                      "flags": "m"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "El Pod `web` corre con `nginx:1.27`",
+              "check": {
+                "pod": {
+                  "name": "web",
+                  "phase": "Running",
+                  "image": "nginx:1.27"
+                }
+              }
+            },
+            {
+              "text": "Al aplicarlo otra vez responde `unchanged`",
+              "check": {
+                "event": "^apply:pod/web:unchanged$"
+              }
+            }
+          ],
+          "hints": [
+            "Faltan tres cosas: el tipo, el nombre y la imagen del contenedor.",
+            "`image` va al mismo nivel que `name`, dentro del elemento de la lista.",
+            "`kubectl apply -f web.yaml` dos veces. Entre medias puedes mirar cómo va con `kubectl get -f web.yaml`."
+          ],
+          "solution": [
+            "kubectl apply -f web.yaml",
+            "kubectl get -f web.yaml",
+            "kubectl apply -f web.yaml"
+          ],
+          "solutionFiles": {
+            "web.yaml": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\nspec:\n  containers:\n    - name: web\n      image: nginx:1.27\n"
+          },
+          "outro": "Primero `created` y luego `unchanged`: mismo comando, mismo resultado. Eso es ser idempotente."
+        }
+      ]
+    }
+  ]
+}

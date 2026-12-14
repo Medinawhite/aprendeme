@@ -1,0 +1,21 @@
+{
+  "unit": "kubernetes",
+  "title": "Kubernetes y OpenShift",
+  "description": "De cero a Mid en Kubernetes y OpenShift: desplegar, exponer, diagnosticar, asegurar, escalar y entregar aplicaciones en un clúster.",
+  "levels": {
+    "J": "Despliega, expone, configura y actualiza aplicaciones con kubectl y YAML, y se defiende en OpenShift con oc y Routes.",
+    "J/M": "Diagnostica con método por qué falla un Pod, persiste datos, publica tráfico y adapta imágenes a las SCC.",
+    "M": "Da permisos mínimos, aísla la red, escala y reparte cargas, y entrega con Helm, CI/CD y GitOps."
+  },
+  "mapHeader": "$ kubectl get modules -n aprendeme",
+  "modules": [
+    {
+      "id": "kubernetes.m1",
+      "file": "m1-fundamentos.json"
+    }
+  ],
+  "interviews": {
+    "junior": "interview-junior.json",
+    "mid": "interview-mid.json"
+  }
+}

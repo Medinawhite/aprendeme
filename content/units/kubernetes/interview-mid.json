@@ -1,0 +1,28 @@
+{
+  "id": "kubernetes.interview.mid",
+  "unit": "kubernetes",
+  "level": "M",
+  "title": "Entrevista Mid · Kubernetes y OpenShift",
+  "intro": "Veo «Kubernetes» en tu currículum. Vamos a comprobar si es experiencia o decoración.",
+  "steps": [
+    {
+      "id": "kubernetes.interview.mid.s1",
+      "type": "interview",
+      "prompt": "¿Qué pasa en el clúster desde que lanzas `kubectl apply` con una app nueva hasta que el contenedor está corriendo?",
+      "modelAnswer": "kubectl envía el manifiesto al API server, que autentica, comprueba permisos, valida el objeto y lo guarda en etcd. Los controladores ven el objeto nuevo y crean lo que falte, hasta llegar a los Pods. El scheduler ve un Pod sin nodo, descarta los que no sirven, elige uno y lo anota. El kubelet de ese nodo ve que le toca, pide al runtime que descargue la imagen y arranque el contenedor, y va informando del estado. Nadie da órdenes a nadie: cada pieza observa el API server y reconcilia su parte.",
+      "keyPoints": [
+        "El API server autentica, autoriza y valida",
+        "El estado se guarda en etcd",
+        "Los controladores crean los Pods",
+        "El scheduler asigna nodo",
+        "El kubelet y el runtime arrancan el contenedor",
+        "Todo funciona por observación y reconciliación"
+      ],
+      "relatedLessons": [
+        "kubernetes.m1.l1",
+        "kubernetes.m1.l2"
+      ]
+    }
+  ],
+  "passMark": 70
+}

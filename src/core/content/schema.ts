@@ -152,7 +152,8 @@ export const UnitsFileSchema = z.strictObject({
   ),
 });
 
-export const SimChecksFileSchema = z.strictObject({ checks: z.array(id) });
+/** `cli`: comandos de la unidad y sus grupos (`kubectl rollout …`); los usa `tools/validate_content.py`. */
+export const SimChecksFileSchema = z.strictObject({ checks: z.array(id), cli: z.record(id, z.array(id)).optional() });
 
 // ---------------------------------------------------------------- esquemas ⇄ tipos (comprobación en compilación)
 

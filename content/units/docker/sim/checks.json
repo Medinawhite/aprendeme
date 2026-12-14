@@ -1,1 +1,23 @@
-{"checks": ["container", "image", "network", "volume", "count", "login", "pushed"]}
+{
+  "checks": [
+    "container",
+    "image",
+    "network",
+    "volume",
+    "count",
+    "login",
+    "pushed"
+  ],
+  "cli": {
+    "docker": [
+      "compose",
+      "buildx",
+      "network",
+      "volume",
+      "image",
+      "container",
+      "system",
+      "scout"
+    ]
+  }
+}

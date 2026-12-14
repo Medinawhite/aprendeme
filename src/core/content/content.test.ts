@@ -33,10 +33,11 @@ describe('contenido real', () => {
 
   it('las unidades draft solo aparecen con includeDrafts', () => {
     const r = clone(raw);
-    const units = r.json['units.json'] as { units: { status: string }[] };
-    units.units[0]!.status = 'draft';
-    expect(buildCatalog(r).units).toHaveLength(0);
-    expect(buildCatalog(r, { includeDrafts: true }).units).toHaveLength(1);
+    const units = r.json['units.json'] as { units: { id: string; status: string }[] };
+    const all = units.units.map((u) => u.id);
+    units.units.find((u) => u.id === 'docker')!.status = 'draft';
+    expect(buildCatalog(r).unit('docker')).toBeUndefined();
+    expect(buildCatalog(r, { includeDrafts: true }).units.map((u) => u.entry.id)).toEqual(all);
   });
 });
 
