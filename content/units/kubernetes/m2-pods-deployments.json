@@ -1,0 +1,732 @@
+{
+  "id": "kubernetes.m2",
+  "unit": "kubernetes",
+  "title": "Pods y Deployments",
+  "level": "J",
+  "summary": "Qué es un Pod, cómo se conecta todo con labels y cómo un Deployment mantiene copias, actualiza sin cortes y vuelve atrás.",
+  "lessons": [
+    {
+      "id": "kubernetes.m2.l1",
+      "title": "El Pod",
+      "level": "J",
+      "minutes": 11,
+      "tags": [
+        "pod",
+        "logs",
+        "exec",
+        "describe"
+      ],
+      "context": "Todo lo que corre en Kubernetes corre en un Pod. Si sabes mirar uno por dentro, sabes empezar cualquier diagnóstico.",
+      "steps": [
+        {
+          "id": "kubernetes.m2.l1.s1",
+          "type": "theory",
+          "title": "La unidad más pequeña",
+          "body": "Kubernetes no despliega contenedores sueltos: despliega **Pods**. Un Pod envuelve uno o varios contenedores que:\n\n- Van siempre al **mismo nodo**.\n- Comparten la **misma IP**: entre ellos se hablan por `localhost`.\n- Pueden compartir ficheros mediante volúmenes.\n\nLo normal es **un contenedor por Pod**. Se añade otro solo si tiene que vivir y escalar pegado al principal, como un agente que recoge sus logs (*sidecar*).\n\nUn Pod es **desechable**: si se sustituye por otro, el nuevo tiene otro nombre y otra IP."
+        },
+        {
+          "id": "kubernetes.m2.l1.s2",
+          "type": "mcq",
+          "prompt": "Dos contenedores del mismo Pod necesitan hablar entre sí. ¿Cómo lo hacen?",
+          "options": [
+            "Por la IP pública del nodo",
+            "Por `localhost`, porque comparten la red",
+            "Creando antes una red compartida",
+            "No pueden: cada contenedor está aislado"
+          ],
+          "answer": 1,
+          "explain": "Comparten IP y puertos. Por eso dos contenedores del mismo Pod no pueden escuchar los dos en el 80."
+        },
+        {
+          "id": "kubernetes.m2.l1.s3",
+          "type": "truefalse",
+          "prompt": "Lo recomendable es meter la web y su base de datos en el mismo Pod, para que estén cerca.",
+          "answer": false,
+          "explain": "Escalarían juntas: 5 copias de la web serían también 5 bases de datos. Cada una va en su propio Pod."
+        },
+        {
+          "id": "kubernetes.m2.l1.s4",
+          "type": "theory",
+          "title": "Lanzar uno y leer su estado",
+          "body": "Para una prueba rápida no hace falta YAML: `kubectl run` crea un Pod a partir de una imagen.\n\nAl listarlo verás estas columnas:\n\n- `READY`: contenedores listos / totales. `1/1` es que está todo.\n- `STATUS`: `ContainerCreating` mientras se prepara y `Running` cuando corre.\n- `RESTARTS`: cuántas veces se han reiniciado sus contenedores. Si sube, algo falla.\n\nCon `-o wide` ves además su IP y el nodo en el que ha caído.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl run blog --image=httpd:2.4\nkubectl get pods -o wide"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l1.s5",
+          "type": "mcq",
+          "prompt": "Un Pod aparece con `READY 1/2` y `STATUS Running`. ¿Qué significa?",
+          "options": [
+            "Hay una copia del Pod de las dos que pediste",
+            "El Pod está en el nodo 1 de 2",
+            "Se ha reiniciado una vez de dos",
+            "Uno de sus dos contenedores no está listo"
+          ],
+          "answer": 3,
+          "explain": "`READY` cuenta **contenedores** dentro del Pod, no copias. Las copias se ven en el Deployment, que llega en la lección 3."
+        },
+        {
+          "id": "kubernetes.m2.l1.s6",
+          "type": "theory",
+          "title": "Mirarlo por dentro",
+          "body": "Tres comandos que usarás a diario:\n\n- `kubectl describe pod blog`: su configuración y, al final, los **eventos** (`Events`): a qué nodo fue, si se descargó la imagen, qué falló.\n- `kubectl logs blog`: lo que la app escribe en su salida.\n- `kubectl exec blog -- ls /`: ejecuta un comando dentro. Con `-it` y `sh` abres una terminal.\n\nLos dos guiones `--` separan las opciones de `kubectl` del comando que va al contenedor.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl describe pod blog\nkubectl logs blog\nkubectl exec -it blog -- sh"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l1.s7",
+          "type": "fill",
+          "prompt": "Abre una terminal dentro del Pod `web`:",
+          "template": "kubectl exec -it web ___ sh",
+          "answers": [
+            "--"
+          ],
+          "explain": "Sin `--`, `kubectl` podría quedarse con opciones que eran para tu comando."
+        },
+        {
+          "id": "kubernetes.m2.l1.s8",
+          "type": "mcq",
+          "prompt": "Un Pod no arranca porque no encuentra su imagen. ¿Dónde ves el motivo?",
+          "options": [
+            "En los eventos, al final de `kubectl describe pod`",
+            "En `kubectl logs`",
+            "En una terminal abierta con `kubectl exec`",
+            "En `kubectl get nodes`"
+          ],
+          "answer": 0,
+          "explain": "Si el contenedor no ha llegado a arrancar, no hay logs ni terminal que abrir. Los eventos cuentan lo que pasó antes."
+        },
+        {
+          "id": "kubernetes.m2.l1.s9",
+          "type": "truefalse",
+          "prompt": "Si borras un Pod creado con `kubectl run`, Kubernetes crea otro para sustituirlo.",
+          "answer": false,
+          "explain": "Un Pod suelto no tiene a nadie que declare «quiero uno de estos»: si lo borras, se acabó. Esa es la razón de ser de los Deployments."
+        },
+        {
+          "id": "kubernetes.m2.l1.s10",
+          "type": "lab",
+          "title": "Un Pod suelto",
+          "mode": "guided",
+          "brief": "Lanza un Pod llamado **`web`** con la imagen **`nginx:1.27`**. Mira sus **eventos**, lee desde dentro el fichero `/etc/nginx/conf.d/default.conf` y, por último, **bórralo** y comprueba que no vuelve.",
+          "goals": [
+            {
+              "text": "El Pod `web` corre con `nginx:1.27`",
+              "check": {
+                "pod": {
+                  "name": "web",
+                  "image": "nginx:1.27",
+                  "phase": "Running"
+                }
+              }
+            },
+            {
+              "text": "Mira sus eventos con `describe`",
+              "check": {
+                "ran": "^kubectl describe (pods?|po)[ /]web\\b"
+              }
+            },
+            {
+              "text": "Lee la configuración de nginx desde dentro",
+              "check": {
+                "event": "^fs-read:web:/etc/nginx/conf\\.d/default\\.conf:ok$"
+              }
+            },
+            {
+              "text": "Borra el Pod",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl delete (pods?|po)[ /]web\\b"
+                  },
+                  {
+                    "resource": {
+                      "kind": "Pod",
+                      "name": "web",
+                      "exists": false
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl run <nombre> --image=<imagen>`.",
+            "Para leer un fichero desde dentro: `kubectl exec web -- cat <ruta>`.",
+            "`kubectl delete pod web` y después `kubectl get pods`."
+          ],
+          "solution": [
+            "kubectl run web --image=nginx:1.27",
+            "kubectl get pods -o wide",
+            "kubectl describe pod web",
+            "kubectl exec web -- cat /etc/nginx/conf.d/default.conf",
+            "kubectl delete pod web",
+            "kubectl get pods"
+          ],
+          "outro": "No ha vuelto: nadie había declarado que tuviera que existir. En la lección 3 lo arreglamos."
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m2.l2",
+      "title": "Labels y selectores",
+      "level": "J",
+      "minutes": 8,
+      "tags": [
+        "labels",
+        "selector"
+      ],
+      "context": "Casi todo en Kubernetes se conecta por labels. Una letra mal puesta en un selector es uno de los fallos más comunes.",
+      "steps": [
+        {
+          "id": "kubernetes.m2.l2.s1",
+          "type": "theory",
+          "title": "Etiquetas para encontrar cosas",
+          "body": "Una **label** es un par clave-valor que pegas a un objeto, en `metadata.labels`. Las claves las eliges tú: `app`, `entorno`, `equipo`…\n\n- `kubectl get pods --show-labels` las muestra.\n- `kubectl get pods -l app=blog` filtra. `-l` es la forma corta de `--selector`.\n- Con una coma exiges **las dos** condiciones: `-l app=blog,entorno=prod`.\n\nMuchos objetos pueden llevar la misma label: no identifica a uno, describe a un grupo.",
+          "code": {
+            "lang": "yaml",
+            "text": "metadata:\n  name: blog-1\n  labels:\n    app: blog\n    entorno: prod"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l2.s2",
+          "type": "fill",
+          "prompt": "Lista solo los Pods con la label `app=web`:",
+          "template": "kubectl get pods ___ app=web",
+          "answers": [
+            "-l",
+            "--selector"
+          ],
+          "explain": "Funciona con cualquier tipo de objeto, y también con `delete`, `logs` o `describe`."
+        },
+        {
+          "id": "kubernetes.m2.l2.s3",
+          "type": "mcq",
+          "prompt": "¿Qué devuelve `kubectl get pods -l app=web,entorno=prod`?",
+          "options": [
+            "Los Pods que tienen `app=web` o `entorno=prod`",
+            "Los Pods llamados `web` y `prod`",
+            "Los Pods que tienen las dos labels",
+            "Un error: solo se admite una label"
+          ],
+          "answer": 2,
+          "explain": "La coma es un «y». Para un «o» sobre la misma clave existe `-l 'entorno in (prod,pruebas)'`."
+        },
+        {
+          "id": "kubernetes.m2.l2.s4",
+          "type": "theory",
+          "title": "Selectores: el pegamento",
+          "body": "Los objetos de Kubernetes no se apuntan entre sí por nombre. Usan un **selector**: «me ocupo de los Pods que lleven estas labels».\n\nAsí trabajan dos piezas que verás enseguida: el **Deployment**, que mantiene copias de un Pod, y el **Service**, que les reparte el tráfico.\n\nLa comparación es **exacta**, con mayúsculas incluidas: `app: Blog` y `app: blog` son distintas. Y si nada coincide, no hay error: simplemente no encuentra ningún Pod."
+        },
+        {
+          "id": "kubernetes.m2.l2.s5",
+          "type": "mcq",
+          "prompt": "Un selector busca `app: web`, pero el Pod lleva `app: Web`. ¿Qué pasa?",
+          "options": [
+            "No lo selecciona, y no avisa",
+            "Lo selecciona: no distingue mayúsculas",
+            "Da un error al crear el selector",
+            "Renombra la label del Pod"
+          ],
+          "answer": 0,
+          "explain": "Silencio total: ni error ni aviso. Por eso, cuando algo «no conecta», comparar labels y selector es de lo primero que se hace."
+        },
+        {
+          "id": "kubernetes.m2.l2.s6",
+          "type": "theory",
+          "title": "Cambiar labels al vuelo",
+          "body": "`kubectl label` las modifica sin recrear el objeto:\n\n- Añadir: `kubectl label pod blog-1 equipo=web`\n- Cambiar una que ya existe: hay que añadir `--overwrite`.\n- Quitar: la clave seguida de un guion, `equipo-`.\n\nSi le cambias a un Pod la label que busca un selector, deja de pertenecer al grupo, aunque siga corriendo.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl label pod blog-1 entorno=pruebas --overwrite\nkubectl label pod blog-1 equipo-"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l2.s7",
+          "type": "predict",
+          "prompt": "El Pod `web-2` ya tiene `entorno=pruebas`. ¿Qué responde?",
+          "command": "kubectl label pod web-2 entorno=prod",
+          "options": [
+            "pod/web-2 labeled",
+            "error: 'entorno' already has a value (pruebas), and --overwrite is false",
+            "Error from server (AlreadyExists): label \"entorno\" already exists",
+            "pod/web-2 unchanged"
+          ],
+          "answer": 1,
+          "explain": "Es una protección: cambiar una label puede sacar al Pod de un selector. Con `--overwrite` confirmas que va en serio."
+        },
+        {
+          "id": "kubernetes.m2.l2.s8",
+          "type": "lab",
+          "title": "Pon orden en los Pods",
+          "mode": "guided",
+          "brief": "Hay cuatro Pods de dos apps y dos entornos. Míralos **con sus labels**, lista solo los de **`app=web`** y pasa **`web-2`** al entorno **`prod`**, que está mal etiquetado.",
+          "goals": [
+            {
+              "text": "Muestra las labels de los Pods",
+              "check": {
+                "ran": "^kubectl get (pods?|po)\\b.*--show-labels"
+              }
+            },
+            {
+              "text": "Lista solo los de `app=web`",
+              "check": {
+                "ran": "^kubectl get (pods?|po)\\b.*(-l|--selector)[ =]?.*app=web"
+              }
+            },
+            {
+              "text": "`web-2` tiene `entorno=prod`",
+              "check": {
+                "resource": {
+                  "kind": "Pod",
+                  "name": "web-2",
+                  "match": {
+                    "metadata.labels.entorno": "prod"
+                  }
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`--show-labels` añade una columna a `kubectl get pods`.",
+            "Cambiar una label que ya existe necesita una opción extra.",
+            "`kubectl label pod web-2 entorno=prod --overwrite`"
+          ],
+          "solution": [
+            "kubectl get pods --show-labels",
+            "kubectl get pods -l app=web",
+            "kubectl label pod web-2 entorno=prod --overwrite",
+            "kubectl get pods -l app=web,entorno=prod"
+          ],
+          "outro": "El último comando ya devuelve los dos Pods de `web` en producción.",
+          "setup": {
+            "manifests": [
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web-1\n  labels:\n    app: web\n    entorno: prod\nspec:\n  containers:\n    - name: web-1\n      image: nginx:1.27\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web-2\n  labels:\n    app: web\n    entorno: pruebas\nspec:\n  containers:\n    - name: web-2\n      image: nginx:1.27\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: api-1\n  labels:\n    app: api\n    entorno: prod\nspec:\n  containers:\n    - name: api-1\n      image: ghcr.io/acme/api:1.0\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: api-2\n  labels:\n    app: api\n    entorno: pruebas\nspec:\n  containers:\n    - name: api-2\n      image: ghcr.io/acme/api:1.0\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m2.l3",
+      "title": "Deployment, ReplicaSet y Pod",
+      "level": "J",
+      "minutes": 11,
+      "tags": [
+        "deployment",
+        "replicaset",
+        "replicas"
+      ],
+      "context": "«¿Qué diferencia hay entre un Pod, un ReplicaSet y un Deployment?» Cae en casi todas las entrevistas Junior.",
+      "steps": [
+        {
+          "id": "kubernetes.m2.l3.s1",
+          "type": "theory",
+          "title": "Tres niveles, tres trabajos",
+          "body": "En la práctica casi nunca creas Pods a mano. Creas un **Deployment**, y él se encarga del resto:\n\n- **Deployment**: lo que tú escribes. Gestiona las **versiones** de la app: actualizar y volver atrás.\n- **ReplicaSet**: lo crea el Deployment, uno por versión. Mantiene el **número** de copias.\n- **Pods**: los crea el ReplicaSet. Ejecutan la app.\n\nSi un Pod desaparece, el ReplicaSet ve que falta uno y crea otro.",
+          "diagram": "deployment-rs-pod.svg"
+        },
+        {
+          "id": "kubernetes.m2.l3.s2",
+          "type": "order",
+          "prompt": "Aplicas un Deployment nuevo. Ordena lo que aparece:",
+          "items": [
+            "El Deployment",
+            "Un ReplicaSet para esa versión",
+            "Los Pods",
+            "Los contenedores dentro de cada Pod"
+          ],
+          "explain": "Cada nivel crea el siguiente. Tú solo escribes el primero."
+        },
+        {
+          "id": "kubernetes.m2.l3.s3",
+          "type": "mcq",
+          "prompt": "Se borra uno de los 3 Pods de un Deployment. ¿Quién crea el sustituto?",
+          "options": [
+            "El kubelet del nodo donde estaba",
+            "El scheduler",
+            "El ReplicaSet",
+            "Nadie: hay que volver a aplicar"
+          ],
+          "answer": 2,
+          "explain": "El ReplicaSet cuenta copias. El scheduler solo elige en qué nodo va la nueva, y el kubelet la arranca."
+        },
+        {
+          "id": "kubernetes.m2.l3.s4",
+          "type": "theory",
+          "title": "El manifiesto de un Deployment",
+          "body": "Su `spec` tiene tres partes:\n\n- `replicas`: cuántas copias quieres.\n- `selector.matchLabels`: qué Pods son suyos.\n- `template`: la plantilla del Pod, con sus `metadata.labels` y su `spec`, igual que en un Pod suelto.\n\nLa regla que no puedes romper: las labels de la plantilla tienen que **cumplir el selector**. Si no, el API server rechaza el manifiesto.\n\nFíjate en `apiVersion`: es `apps/v1`, no `v1`.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: blog\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: blog\n  template:\n    metadata:\n      labels:\n        app: blog\n    spec:\n      containers:\n        - name: blog\n          image: httpd:2.4\n"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l3.s5",
+          "type": "spot-bug",
+          "prompt": "Este Deployment es rechazado. ¿Qué línea de la plantilla no cumple el selector?",
+          "lang": "yaml",
+          "code": "spec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: tienda",
+          "answerLine": 9,
+          "explain": "El selector busca `app: web` y los Pods nacerían con `app: tienda`: no los reconocería como suyos. El mensaje es `selector does not match template labels`."
+        },
+        {
+          "id": "kubernetes.m2.l3.s6",
+          "type": "theory",
+          "title": "Leer lo que ha creado",
+          "body": "Puedes pedir varios tipos a la vez, separados por comas. El nombre de cada Pod cuenta su origen:\n\n`blog-6f7d9c5b8-x2k4p` → Deployment `blog`, ReplicaSet `blog-6f7d9c5b8` y un sufijo único.\n\nEn la lista de Deployments, `READY 2/2` sí son **copias**. `UP-TO-DATE` son las que ya tienen la última versión y `AVAILABLE`, las que pueden atender.\n\nPara retirar la app se borra el **Deployment**: con él se van su ReplicaSet y sus Pods.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get deploy,rs,pods\nkubectl delete deployment blog"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l3.s7",
+          "type": "mcq",
+          "prompt": "En el Pod `web-5c8d7f9b6-q7rtz`, ¿qué indica `5c8d7f9b6`?",
+          "options": [
+            "El nodo en el que corre",
+            "El ReplicaSet, es decir, la versión a la que pertenece",
+            "El namespace",
+            "El identificador de la imagen"
+          ],
+          "answer": 1,
+          "explain": "Cambia cuando cambia la plantilla del Pod. Si ves dos valores distintos a la vez, hay una actualización en marcha."
+        },
+        {
+          "id": "kubernetes.m2.l3.s8",
+          "type": "truefalse",
+          "prompt": "Para retirar una app desplegada con un Deployment basta con borrar sus Pods.",
+          "answer": false,
+          "explain": "El ReplicaSet los repondría al momento. Hay que borrar el Deployment."
+        },
+        {
+          "id": "kubernetes.m2.l3.s9",
+          "type": "lab",
+          "title": "Que vuelva solo",
+          "mode": "editor",
+          "brief": "Completa `deployment.yaml` para tener **3 copias** de una app llamada **`web`** con la imagen **`nginx:1.27`**. Aplícalo, mira qué se ha creado y **borra sus Pods** para ver cómo se reponen.",
+          "goals": [
+            {
+              "text": "El Deployment `web` tiene 3 copias listas de `nginx:1.27`",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 3,
+                  "image": "nginx:1.27"
+                }
+              }
+            },
+            {
+              "text": "Lista el Deployment, su ReplicaSet y sus Pods",
+              "check": {
+                "ran": "^kubectl get \\S*(rs|replicasets?)\\b"
+              }
+            },
+            {
+              "text": "Borra Pods y comprueba que vuelven a ser 3",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl delete (pods?|po)\\b"
+                  },
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 3
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Faltan el número de copias, la label de la plantilla y la imagen.",
+            "La label de la plantilla tiene que ser la misma que busca el selector.",
+            "`kubectl delete pod -l app=web` borra todos los que tengan esa label. Después, `kubectl get pods`."
+          ],
+          "solution": [
+            "kubectl apply -f deployment.yaml",
+            "kubectl get deploy,rs,pods",
+            "kubectl delete pod -l app=web",
+            "kubectl get pods"
+          ],
+          "outro": "Nombres nuevos, mismo número. El estado deseado manda.",
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas:\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app:\n    spec:\n      containers:\n        - name: web\n          image:\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m2.l4",
+      "title": "Escalar, actualizar y volver atrás",
+      "level": "J",
+      "minutes": 12,
+      "tags": [
+        "scale",
+        "rollout",
+        "rollback"
+      ],
+      "context": "Desplegar sin cortar el servicio y volver atrás en segundos es justo lo que se espera de ti un viernes por la tarde.",
+      "steps": [
+        {
+          "id": "kubernetes.m2.l4.s1",
+          "type": "theory",
+          "title": "Cambiar el número de copias",
+          "body": "`kubectl scale` cambia las copias de un Deployment al momento:\n\n`kubectl scale deployment blog --replicas=5`\n\nEs cómodo en una urgencia, pero tiene trampa: tu **fichero** sigue diciendo otra cosa. La próxima vez que alguien haga `apply`, las copias volverán a lo que ponga el YAML.\n\nSi el cambio va a quedarse, edita `replicas` en el manifiesto y aplícalo.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl scale deployment blog --replicas=5"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l4.s2",
+          "type": "fill",
+          "prompt": "Escala `web` a 4 copias:",
+          "template": "kubectl scale deployment web ___=4",
+          "answers": [
+            "--replicas"
+          ],
+          "explain": "Escalar a 0 también vale: para la app sin borrar su Deployment."
+        },
+        {
+          "id": "kubernetes.m2.l4.s3",
+          "type": "mcq",
+          "prompt": "El fichero dice `replicas: 3`. Escalas a mano a 6 y mañana un compañero hace `kubectl apply` con ese fichero. ¿Cuántas copias quedan?",
+          "options": [
+            "6: lo último que se escaló a mano tiene prioridad",
+            "9: se suman",
+            "Da error por el conflicto",
+            "3: las que declara el fichero"
+          ],
+          "answer": 3,
+          "explain": "El manifiesto es el estado deseado y pisa tu cambio manual. Por eso los cambios que deben durar van al fichero."
+        },
+        {
+          "id": "kubernetes.m2.l4.s4",
+          "type": "theory",
+          "title": "Actualizar sin cortar",
+          "body": "Cambiar la imagen dispara un **rolling update**. El Deployment crea un ReplicaSet nuevo y va cambiando Pods poco a poco: arranca uno nuevo, espera a que esté **listo** y retira uno viejo. Así hasta el final.\n\nDos límites controlan el ritmo, ambos del 25 % por defecto: `maxSurge` (cuántos Pods de más) y `maxUnavailable` (cuántos de menos).\n\nCon `set image` indicas qué **contenedor** cambia: `contenedor=imagen:tag`.",
+          "diagram": "rolling-update.svg",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl set image deployment/blog blog=httpd:2.4.62"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l4.s5",
+          "type": "order",
+          "prompt": "Ordena una actualización sin cortes:",
+          "items": [
+            "Cambias la imagen del Deployment",
+            "Se crea un ReplicaSet nuevo",
+            "Arranca un Pod nuevo y pasa a estar listo",
+            "Se retira un Pod viejo",
+            "El ReplicaSet viejo queda a 0"
+          ],
+          "explain": "El ReplicaSet viejo no se borra: se queda a 0 copias por si hay que volver a él."
+        },
+        {
+          "id": "kubernetes.m2.l4.s6",
+          "type": "mcq",
+          "prompt": "En `kubectl set image deployment/web app=nginx:1.28`, ¿qué es `app`?",
+          "options": [
+            "El nombre del contenedor dentro del Pod",
+            "Una label del Deployment",
+            "El namespace",
+            "El nombre del nuevo ReplicaSet"
+          ],
+          "answer": 0,
+          "explain": "Un Pod puede tener varios contenedores, así que hay que decir cuál. Si el nombre no existe, el comando falla."
+        },
+        {
+          "id": "kubernetes.m2.l4.s7",
+          "type": "theory",
+          "title": "Seguirlo y deshacerlo",
+          "body": "- `kubectl rollout status deployment/blog`: espera hasta que la actualización termina, y avisa si se atasca.\n- `kubectl rollout history deployment/blog`: las revisiones anteriores.\n- `kubectl rollout undo deployment/blog`: vuelve a la revisión anterior. Con `--to-revision=2`, a una concreta.\n\nSi la versión nueva no llega a arrancar, los Pods viejos **siguen atendiendo**: la actualización se queda a medias, pero el servicio no se cae. Tienes tiempo de mirar con calma y deshacer.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl rollout status deployment/blog\nkubectl rollout undo deployment/blog"
+          }
+        },
+        {
+          "id": "kubernetes.m2.l4.s8",
+          "type": "truefalse",
+          "prompt": "Si la versión nueva no consigue arrancar, un rolling update deja la app sin servicio.",
+          "answer": false,
+          "explain": "Los Pods viejos no se retiran hasta que los nuevos están listos. Como mucho, hay algo menos de capacidad."
+        },
+        {
+          "id": "kubernetes.m2.l4.s9",
+          "type": "fill",
+          "prompt": "Vuelve a la versión anterior:",
+          "template": "kubectl rollout ___ deployment/web",
+          "answers": [
+            "undo"
+          ],
+          "explain": "Es rápido porque el ReplicaSet anterior sigue ahí: solo hay que volver a darle copias."
+        },
+        {
+          "id": "kubernetes.m2.l4.s10",
+          "type": "lab",
+          "title": "Sube, baja y vuelve",
+          "mode": "guided",
+          "brief": "El Deployment **`web`** corre con una sola copia de `nginx:1.27` (el contenedor también se llama `web`). Escálalo a **3**, actualízalo a **`nginx:1.28`**, espera a que termine y, como la nueva versión no convence, **vuelve atrás**.",
+          "goals": [
+            {
+              "text": "`web` tiene 3 copias listas",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 3
+                }
+              }
+            },
+            {
+              "text": "Las 3 copias corren `nginx:1.28`",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 3,
+                  "image": "nginx:1.28"
+                }
+              }
+            },
+            {
+              "text": "Has vuelto a `nginx:1.27`",
+              "check": {
+                "all": [
+                  {
+                    "event": "^undo:web$"
+                  },
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 3,
+                      "image": "nginx:1.27"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Son tres comandos distintos: `scale`, `set image` y `rollout undo`.",
+            "`kubectl set image deployment/web web=nginx:1.28` y después `kubectl rollout status deployment/web`.",
+            "`kubectl rollout undo deployment/web`, y vuelve a mirar el estado."
+          ],
+          "solution": [
+            "kubectl scale deployment web --replicas=3",
+            "kubectl rollout status deployment/web",
+            "kubectl set image deployment/web web=nginx:1.28",
+            "kubectl rollout status deployment/web",
+            "kubectl rollout history deployment/web",
+            "kubectl rollout undo deployment/web",
+            "kubectl rollout status deployment/web"
+          ],
+          "outro": "Dos versiones, cero cortes. Cada paso ha dejado su revisión en el historial.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m2.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: la versión nueva no llega",
+      "level": "J",
+      "minutes": 8,
+      "tags": [
+        "ImagePullBackOff",
+        "rollout"
+      ],
+      "context": "Un despliegue atascado por una errata en el tag. Le ha pasado a todo el mundo, y casi siempre con prisa.",
+      "steps": [
+        {
+          "id": "kubernetes.m2.t1.s1",
+          "type": "lab",
+          "title": "Rollout atascado",
+          "mode": "troubleshoot",
+          "brief": "Un compañero ha desplegado una versión nueva de **`web`** hace diez minutos y el pipeline sigue esperando. Los usuarios aún no han notado nada. Averigua **por qué no avanza** y deja `web` con **3 copias listas** de una versión que funcione.",
+          "goals": [
+            {
+              "text": "Encuentra el motivo en los eventos de un Pod que falla",
+              "check": {
+                "ran": "^kubectl (describe (pods?|po)\\b|get events)"
+              }
+            },
+            {
+              "text": "`web` tiene 3 copias listas con una imagen que existe",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 3,
+                  "image": {
+                    "regex": "^nginx:1\\.2[78]"
+                  }
+                }
+              }
+            },
+            {
+              "text": "No queda ningún Pod con error de imagen",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl (rollout undo|set image|apply)\\b"
+                  },
+                  {
+                    "not": {
+                      "pod": {
+                        "selector": "app=web",
+                        "reason": {
+                          "regex": "ImagePull"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl get pods`: ¿qué Pods no están bien y en qué estado?",
+            "`kubectl describe pod <nombre>` y lee los eventos del final. Mira bien el tag de la imagen.",
+            "Puedes volver atrás con `kubectl rollout undo deployment/web` o poner el tag correcto con `set image`."
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl describe pod -l app=web",
+            "kubectl rollout undo deployment/web",
+            "kubectl rollout status deployment/web",
+            "kubectl get pods"
+          ],
+          "outro": "`nginx:1.72` no existe: era `1.27`. Los Pods viejos han aguantado todo el rato, que para eso está el rolling update.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.72\n"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

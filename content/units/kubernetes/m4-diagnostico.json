@@ -1,0 +1,727 @@
+{
+  "id": "kubernetes.m4",
+  "unit": "kubernetes",
+  "title": "Salud y diagnóstico",
+  "level": "J/M",
+  "summary": "Un método para encontrar por qué falla un Pod, cómo decirle a Kubernetes si tu app está sana y cuántos recursos darle.",
+  "lessons": [
+    {
+      "id": "kubernetes.m4.l1",
+      "title": "Método de diagnóstico",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "describe",
+        "eventos",
+        "logs",
+        "previous"
+      ],
+      "context": "En la entrevista no buscan que adivines el fallo, sino que sigas un orden. En el trabajo, también.",
+      "steps": [
+        {
+          "id": "kubernetes.m4.l1.s1",
+          "type": "theory",
+          "title": "Cuatro pasos, siempre en orden",
+          "body": "Cuando algo falla, ve de fuera adentro. Cada comando responde a una pregunta:\n\n1. `kubectl get pods`: **¿qué** está mal? Mira `STATUS`, `READY` y `RESTARTS`.\n2. `kubectl describe pod`: **¿qué ha intentado** Kubernetes? Los eventos cuentan los problemas de imagen, configuración, nodo o comprobaciones.\n3. `kubectl logs`: **¿qué dice la app?** Solo si el contenedor llegó a arrancar.\n4. `kubectl logs --previous`: **¿qué dijo antes de morir?** Para contenedores que se reinician.\n\nLa pregunta clave es la del medio: **¿ha llegado a arrancar?** Si no, los eventos. Si sí, los logs."
+        },
+        {
+          "id": "kubernetes.m4.l1.s2",
+          "type": "order",
+          "prompt": "Un Pod se reinicia sin parar. Ordena el diagnóstico:",
+          "items": [
+            "`kubectl get pods`: ver el estado y los reinicios",
+            "`kubectl describe pod`: leer los eventos",
+            "`kubectl logs --previous`: leer lo que dijo antes de morir",
+            "Corregir la causa y volver a mirar el estado"
+          ],
+          "explain": "Borrar el Pod «a ver si se arregla» no está en la lista: pierdes las pistas y vuelve a fallar."
+        },
+        {
+          "id": "kubernetes.m4.l1.s3",
+          "type": "mcq",
+          "prompt": "Un Pod lleva 5 minutos en `Pending`. ¿Por qué no te sirve `kubectl logs`?",
+          "options": [
+            "Porque los logs tardan 10 minutos en aparecer",
+            "Porque aún no tiene ningún contenedor en marcha",
+            "Porque necesitas permisos de administrador",
+            "Porque `logs` solo funciona con Deployments"
+          ],
+          "answer": 1,
+          "explain": "Ni siquiera tiene nodo asignado. La explicación está en los eventos de `describe`."
+        },
+        {
+          "id": "kubernetes.m4.l1.s4",
+          "type": "theory",
+          "title": "Eventos de todo el namespace",
+          "body": "Si no sabes qué Pod mirar, pide todos los eventos juntos:\n\n`kubectl get events --sort-by=.lastTimestamp`\n\nSin ordenar salen mezclados. Fíjate en los de tipo `Warning`: los `Normal` cuentan la vida corriente.\n\nDos cosas que conviene saber:\n\n- Son de **un** namespace, como casi todo. Con `-A`, de todos.\n- **Caducan**: por defecto se guardan una hora. Si investigas algo de ayer, ya no están, y hay que ir a los logs y métricas que guarde tu empresa."
+        },
+        {
+          "id": "kubernetes.m4.l1.s5",
+          "type": "truefalse",
+          "prompt": "Los eventos del clúster se conservan para siempre, así que puedes consultar los de la semana pasada.",
+          "answer": false,
+          "explain": "Por defecto duran una hora. Para mirar más atrás hace falta un sistema que los recoja."
+        },
+        {
+          "id": "kubernetes.m4.l1.s6",
+          "type": "theory",
+          "title": "Sacarle partido a los logs",
+          "body": "- `--previous` (`-p`): los del contenedor **anterior**. Imprescindible si se está reiniciando.\n- `-c nombre`: elige contenedor cuando el Pod tiene varios.\n- `--tail=20`: solo las últimas líneas.\n- `-f`: se queda escuchando las nuevas.\n- `-l app=blog`: los de todos los Pods con esa label.\n\nSi una app escribe en un fichero en vez de en su salida estándar, `kubectl logs` no lo ve.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl logs blog --previous\nkubectl logs -l app=blog --tail=20"
+          }
+        },
+        {
+          "id": "kubernetes.m4.l1.s7",
+          "type": "fill",
+          "prompt": "El contenedor acaba de reiniciarse. Lee lo que escribió el anterior:",
+          "template": "kubectl logs api ___",
+          "answers": [
+            "--previous",
+            "-p"
+          ],
+          "explain": "Sin esa opción ves el contenedor actual, que puede no haber escrito nada todavía."
+        },
+        {
+          "id": "kubernetes.m4.l1.s8",
+          "type": "mcq",
+          "prompt": "`kubectl logs api` sale vacío y `RESTARTS` va por 6. ¿Qué haces?",
+          "options": [
+            "Borrar el Pod para que empiece limpio",
+            "Esperar a que se estabilice",
+            "Mirar los logs del contenedor anterior con `--previous`",
+            "Reiniciar el nodo"
+          ],
+          "answer": 2,
+          "explain": "Estás mirando un contenedor recién nacido. El que murió es el que tiene algo que contar."
+        },
+        {
+          "id": "kubernetes.m4.l1.s9",
+          "type": "lab",
+          "title": "Tres Pods, tres problemas",
+          "mode": "guided",
+          "brief": "Hay tres Pods rotos, cada uno por un motivo distinto: **`pagos`**, **`cesta`** y **`correo`**. No hace falta arreglarlos: mira su estado y usa en cada uno **el comando que te dé la causa**. Para `cesta`, que se reinicia, necesitas lo que dijo **antes de morir**.",
+          "goals": [
+            {
+              "text": "Mira la causa de `pagos` en sus eventos",
+              "check": {
+                "ran": "^kubectl describe (pods?|po)[ /](\\S+ )*pagos\\b"
+              }
+            },
+            {
+              "text": "Lee los logs anteriores de `cesta`",
+              "check": {
+                "ran": "^kubectl logs\\b(?=.*\\bcesta\\b)(?=.*(--previous|\\s-p\\b))"
+              }
+            },
+            {
+              "text": "Mira la causa de `correo` en sus eventos",
+              "check": {
+                "ran": "^kubectl describe (pods?|po)[ /](\\S+ )*correo\\b"
+              }
+            }
+          ],
+          "hints": [
+            "Empieza por `kubectl get pods`. ¿Cuáles han llegado a arrancar?",
+            "`pagos` y `correo` no han arrancado: eventos. `cesta` sí, y muere: logs.",
+            "`kubectl logs cesta --previous`"
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl describe pod pagos",
+            "kubectl logs cesta --previous",
+            "kubectl describe pod correo",
+            "kubectl get events --sort-by=.lastTimestamp"
+          ],
+          "outro": "Una imagen que no existe, una variable que falta y un Secret sin crear. Mismo método para los tres.",
+          "setup": {
+            "manifests": [
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: pagos\nspec:\n  containers:\n    - name: pagos\n      image: ghcr.io/acme/pagos:9.9\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: cesta\nspec:\n  containers:\n    - name: cesta\n      image: ghcr.io/acme/api:2.0\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: correo\nspec:\n  containers:\n    - name: correo\n      image: ghcr.io/acme/api:1.0\n      envFrom:\n        - secretRef:\n            name: correo-smtp\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m4.l2",
+      "title": "Estados de un Pod",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "pending",
+        "crashloopbackoff",
+        "init"
+      ],
+      "context": "Leer la columna STATUS y saber ya dónde mirar es lo que separa cinco minutos de una tarde.",
+      "steps": [
+        {
+          "id": "kubernetes.m4.l2.s1",
+          "type": "theory",
+          "title": "El recorrido de un Pod",
+          "body": "Todo Pod pasa por unas **fases**:\n\n- `Pending`: aceptado, pero aún no corre. Le falta nodo o está descargando la imagen.\n- `Running`: ya tiene nodo y al menos un contenedor arrancado.\n- `Succeeded` y `Failed`: ha terminado, bien o mal. Propio de tareas, no de servicios.\n\nLa columna `STATUS` es más detallada que la fase: cuando algo va mal, enseña el **motivo**, como `ImagePullBackOff`. Y cuidado: `Running` significa que el proceso corre, **no** que la app funcione bien.",
+          "diagram": "pod-states.svg"
+        },
+        {
+          "id": "kubernetes.m4.l2.s2",
+          "type": "truefalse",
+          "prompt": "Un Pod en `Running` garantiza que la app responde correctamente.",
+          "answer": false,
+          "explain": "Solo dice que el proceso está en marcha. Para saber si atiende hacen falta comprobaciones de salud, que son la siguiente lección."
+        },
+        {
+          "id": "kubernetes.m4.l2.s3",
+          "type": "theory",
+          "title": "De cada motivo, a su causa",
+          "body": "| STATUS | Suele ser | Mira |\n|---|---|---|\n| `Pending` | No cabe en ningún nodo | Eventos |\n| `ErrImagePull`, `ImagePullBackOff` | Imagen o tag mal escritos, o registro sin permiso | Eventos |\n| `CreateContainerConfigError` | Falta un ConfigMap o un Secret | Eventos |\n| `CrashLoopBackOff` | La app arranca y muere una y otra vez | `logs --previous` |\n| `OOMKilled` | Ha superado su límite de memoria | `describe` |\n| `Completed` | Ha terminado bien | Nada |\n\n`BackOff` quiere decir que Kubernetes **espera** cada vez más entre intentos: 10 segundos, 20, 40… hasta 5 minutos."
+        },
+        {
+          "id": "kubernetes.m4.l2.s4",
+          "type": "mcq",
+          "prompt": "Un Pod está en `CrashLoopBackOff`. ¿Qué sabes seguro?",
+          "options": [
+            "La imagen no se ha podido descargar",
+            "No hay nodos con espacio",
+            "Falta un ConfigMap",
+            "El contenedor llega a arrancar, pero termina una y otra vez"
+          ],
+          "answer": 3,
+          "explain": "Si hay bucle es que arranca. Por eso aquí los logs sí sirven, sobre todo los del contenedor anterior."
+        },
+        {
+          "id": "kubernetes.m4.l2.s5",
+          "type": "predict",
+          "prompt": "¿Cuál de estos Pods tiene un problema de **configuración**?",
+          "command": "kubectl get pods",
+          "options": [
+            "api     0/1   ImagePullBackOff             0             3m",
+            "cesta   0/1   CreateContainerConfigError   0             3m",
+            "pagos   0/1   CrashLoopBackOff             5 (40s ago)   4m",
+            "job-1   0/1   Completed                    0             9m"
+          ],
+          "answer": 1,
+          "explain": "Busca en sus eventos qué ConfigMap o Secret no encuentra. `Completed` con `0/1` es normal: la tarea ya terminó."
+        },
+        {
+          "id": "kubernetes.m4.l2.s6",
+          "type": "mcq",
+          "prompt": "Ves `CrashLoopBackOff` y la app no vuelve a intentarlo hasta dentro de 5 minutos. ¿Por qué?",
+          "options": [
+            "Kubernetes alarga la espera entre reinicios si sigue fallando",
+            "El nodo está sobrecargado",
+            "El Deployment está en pausa",
+            "Se han agotado los reinicios permitidos"
+          ],
+          "answer": 0,
+          "explain": "Así no machaca el nodo ni lo que haya detrás. Cuando corriges la causa, los Pods nuevos empiezan de cero, sin esperar."
+        },
+        {
+          "id": "kubernetes.m4.l2.s7",
+          "type": "theory",
+          "title": "Contenedores que van antes",
+          "body": "Un Pod puede tener **initContainers**: contenedores que se ejecutan **antes** que los normales, **de uno en uno** y en orden. Cada uno tiene que terminar bien para que empiece el siguiente. Sirven para esperar a una dependencia o preparar datos.\n\nMientras tanto, `STATUS` muestra `Init:0/1`: han terminado 0 de 1. Si se queda ahí, el problema está en ese contenedor, no en la app.\n\nPara leer sus logs hay que nombrarlo con `-c`. Su nombre sale en `describe`, en `Init Containers`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl logs blog-6f7d9c5b8-x2k4p -c prepara-datos"
+          }
+        },
+        {
+          "id": "kubernetes.m4.l2.s8",
+          "type": "truefalse",
+          "prompt": "Los initContainers de un Pod arrancan todos a la vez, junto con la app.",
+          "answer": false,
+          "explain": "Van en fila y antes que la app. Si uno no termina, lo demás no empieza."
+        },
+        {
+          "id": "kubernetes.m4.l2.s9",
+          "type": "fill",
+          "prompt": "Lee los logs del initContainer `espera-db` del Pod `web`:",
+          "template": "kubectl logs web ___ espera-db",
+          "answers": [
+            "-c",
+            "--container"
+          ],
+          "explain": "Sin `-c`, en un Pod que aún se está iniciando, verías un aviso de que el contenedor principal está esperando."
+        },
+        {
+          "id": "kubernetes.m4.l2.s10",
+          "type": "lab",
+          "title": "Esperando a Godot",
+          "mode": "guided",
+          "brief": "El Deployment **`web`** no termina de arrancar. Mira en qué **estado** está su Pod, averigua **a qué espera** y desbloquéalo. La base de datos, **`db`**, ya tiene su Deployment y escucha en el **5432**.",
+          "goals": [
+            {
+              "text": "Lee los logs del contenedor que está esperando",
+              "check": {
+                "ran": "^kubectl logs\\b.*(-c|--container)[ =]?espera-db"
+              }
+            },
+            {
+              "text": "Existe lo que esperaba",
+              "check": {
+                "endpoints": {
+                  "service": "db",
+                  "min": 1
+                }
+              }
+            },
+            {
+              "text": "`web` está lista",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 1
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`Init:0/1` apunta a un initContainer. `kubectl describe pod -l app=web` te dice su nombre.",
+            "`kubectl logs -l app=web -c espera-db`: busca un nombre DNS que no existe.",
+            "Hay un Deployment `db`, pero ningún Service. `kubectl expose deployment db --port=5432`."
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl describe pod -l app=web",
+            "kubectl logs -l app=web -c espera-db",
+            "kubectl get services",
+            "kubectl expose deployment db --port=5432",
+            "kubectl get pods"
+          ],
+          "outro": "Nadie tocó `web`: en cuanto el nombre `db` empezó a resolver, siguió sola.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: db\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: db\n  template:\n    metadata:\n      labels:\n        app: db\n    spec:\n      containers:\n        - name: db\n          image: postgres:16\n          env:\n            - name: POSTGRES_PASSWORD\n              value: secreto\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      initContainers:\n        - name: espera-db\n          image: busybox:1.36\n          command: [\"sh\", \"-c\", \"until nslookup db; do echo esperando a db; sleep 2; done\"]\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m4.l3",
+      "title": "Probes",
+      "level": "J/M",
+      "minutes": 12,
+      "tags": [
+        "readiness",
+        "liveness",
+        "startup"
+      ],
+      "context": "La diferencia entre liveness y readiness es la pregunta estrella del nivel Mid. Confundirlas tumba producciones.",
+      "steps": [
+        {
+          "id": "kubernetes.m4.l3.s1",
+          "type": "theory",
+          "title": "Tres preguntas a tu app",
+          "body": "Kubernetes no sabe si tu app funciona: tienes que decirle cómo comprobarlo. Para eso están las **probes**:\n\n- **Readiness**: *¿puedes atender?* Si falla, el Pod **deja de recibir tráfico** de los Services, pero sigue vivo.\n- **Liveness**: *¿sigues vivo?* Si falla, el contenedor **se reinicia**.\n- **Startup**: *¿has terminado de arrancar?* Hasta que responde bien, las otras dos **no empiezan**.\n\nSin readiness, un Pod cuenta como listo en cuanto arranca el proceso, aunque la app tarde un minuto en poder responder.",
+          "diagram": "probes.svg"
+        },
+        {
+          "id": "kubernetes.m4.l3.s2",
+          "type": "mcq",
+          "prompt": "Una app está saturada y durante unos segundos no puede con más peticiones. ¿Qué probe debe fallar?",
+          "options": [
+            "Liveness, para que se reinicie",
+            "Startup, para que vuelva a arrancar",
+            "Readiness, para que deje de recibir tráfico un rato",
+            "Ninguna: es normal"
+          ],
+          "answer": 2,
+          "explain": "Reiniciarla empeora las cosas: pierdes una copia justo cuando falta capacidad. Con readiness se recupera y vuelve a entrar."
+        },
+        {
+          "id": "kubernetes.m4.l3.s3",
+          "type": "mcq",
+          "prompt": "Una app se queda bloqueada para siempre: el proceso vive, pero no responde nunca. ¿Qué probe lo arregla?",
+          "options": [
+            "Liveness",
+            "Readiness",
+            "Startup",
+            "Cualquiera de las tres"
+          ],
+          "answer": 0,
+          "explain": "Readiness la dejaría sin tráfico, pero bloqueada. Solo liveness reinicia el contenedor."
+        },
+        {
+          "id": "kubernetes.m4.l3.s4",
+          "type": "theory",
+          "title": "Configurarlas",
+          "body": "Cada probe puede comprobar una URL (`httpGet`), un puerto (`tcpSocket`) o un comando (`exec`). Se ajustan con:\n\n- `periodSeconds`: cada cuánto pregunta (10 por defecto).\n- `failureThreshold`: cuántos fallos seguidos hacen falta para actuar (3 por defecto).\n\nMultiplica los dos y tendrás el **margen** que das. Con `periodSeconds: 10` y `failureThreshold: 30`, una startup probe espera hasta **300 segundos**.\n\nEl `port` es el de la app **dentro** del contenedor, no el del Service.",
+          "code": {
+            "lang": "yaml",
+            "text": "readinessProbe:\n  httpGet:\n    path: /listo\n    port: 8080\n  periodSeconds: 5\n  failureThreshold: 3"
+          }
+        },
+        {
+          "id": "kubernetes.m4.l3.s5",
+          "type": "mcq",
+          "prompt": "Una app puede tardar hasta 2 minutos en arrancar. ¿Qué startup probe le da margen suficiente?",
+          "options": [
+            "`periodSeconds: 10` y `failureThreshold: 3`",
+            "`periodSeconds: 5` y `failureThreshold: 10`",
+            "`periodSeconds: 2` y `failureThreshold: 30`",
+            "`periodSeconds: 10` y `failureThreshold: 18`"
+          ],
+          "answer": 3,
+          "explain": "10 × 18 = 180 segundos, más que los 120 que necesita. Las otras dan 30, 50 y 60: la reiniciarían antes de terminar."
+        },
+        {
+          "id": "kubernetes.m4.l3.s6",
+          "type": "spot-bug",
+          "prompt": "La app funciona, pero el Pod nunca llega a `1/1`. ¿Qué línea está mal?",
+          "lang": "yaml",
+          "code": "ports:\n  - containerPort: 3000\nreadinessProbe:\n  httpGet:\n    path: /ready\n    port: 80\n  periodSeconds: 5",
+          "answerLine": 6,
+          "explain": "La app escucha en el 3000 y la probe pregunta en el 80, que seguramente es el puerto del Service. En los eventos verás `Readiness probe failed` y `connection refused`."
+        },
+        {
+          "id": "kubernetes.m4.l3.s7",
+          "type": "theory",
+          "title": "Las dos trampas de liveness",
+          "body": "Una liveness mal puesta hace más daño que no tener ninguna:\n\n- **Comprobar dependencias.** Si `/healthz` consulta la base de datos y esta se cae, fallan **todas** las copias a la vez y Kubernetes las reinicia en bucle. Has convertido una caída en dos. Las dependencias, si acaso, en readiness.\n- **Demasiada prisa.** Si la app tarda 40 segundos en arrancar y la liveness se rinde a los 15, la mata siempre antes de empezar. Para eso existe la **startup probe**.\n\nLiveness debe responder a una sola cosa: ¿arreglaría algo un reinicio?"
+        },
+        {
+          "id": "kubernetes.m4.l3.s8",
+          "type": "truefalse",
+          "prompt": "Es buena idea que la liveness probe compruebe también la conexión con la base de datos.",
+          "answer": false,
+          "explain": "Reiniciar tu app no levanta la base de datos. Solo consigues perder todas las copias en el peor momento."
+        },
+        {
+          "id": "kubernetes.m4.l3.s9",
+          "type": "lab",
+          "title": "Dale tiempo a arrancar",
+          "mode": "editor",
+          "brief": "**`catalogo`** tarda unos **40 segundos** en arrancar, y su liveness la mata a los 15. Aplica `deployment.yaml` y mira cómo se reinicia. Después añade una **readiness** en `/ready` y una **startup** en `/healthz`, las dos en el puerto **3000**, con margen suficiente, y vuelve a aplicarlo.",
+          "goals": [
+            {
+              "text": "Tiene readiness en `/ready`",
+              "check": {
+                "resource": {
+                  "kind": "Deployment",
+                  "name": "catalogo",
+                  "match": {
+                    "spec.template.spec.containers.0.readinessProbe.httpGet.path": "/ready"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Tiene startup en `/healthz`",
+              "check": {
+                "resource": {
+                  "kind": "Deployment",
+                  "name": "catalogo",
+                  "match": {
+                    "spec.template.spec.containers.0.startupProbe.httpGet.path": "/healthz"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Las 2 copias están listas con las probes puestas",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "catalogo",
+                      "match": {
+                        "spec.template.spec.containers.0.startupProbe.httpGet.path": "/healthz",
+                        "spec.template.spec.containers.0.readinessProbe.httpGet.path": "/ready"
+                      }
+                    }
+                  },
+                  {
+                    "workload": {
+                      "name": "catalogo",
+                      "ready": 2
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Las probes van dentro del contenedor, al mismo nivel que `livenessProbe`.",
+            "El margen de la startup es `periodSeconds` × `failureThreshold`. Necesitas bastante más de 40 segundos.",
+            "`startupProbe` con `periodSeconds: 5` y `failureThreshold: 30` da 150 segundos. Aplica y sigue el avance con `kubectl rollout status deployment/catalogo`."
+          ],
+          "solution": [
+            "kubectl apply -f deployment.yaml",
+            "kubectl get pods",
+            "kubectl rollout status deployment/catalogo",
+            "kubectl describe pod -l app=catalogo"
+          ],
+          "outro": "La startup le guarda las espaldas mientras arranca. Luego, readiness y liveness hacen cada una lo suyo.",
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: catalogo\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: catalogo\n  template:\n    metadata:\n      labels:\n        app: catalogo\n    spec:\n      containers:\n        - name: catalogo\n          image: ghcr.io/acme/catalogo:1.0\n          ports:\n            - containerPort: 3000\n          livenessProbe:\n            httpGet:\n              path: /healthz\n              port: 3000\n            periodSeconds: 5\n            failureThreshold: 3\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: catalogo\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: catalogo\n  template:\n    metadata:\n      labels:\n        app: catalogo\n    spec:\n      containers:\n        - name: catalogo\n          image: ghcr.io/acme/catalogo:1.0\n          ports:\n            - containerPort: 3000\n          livenessProbe:\n            httpGet:\n              path: /healthz\n              port: 3000\n            periodSeconds: 5\n            failureThreshold: 3\n          readinessProbe:\n            httpGet:\n              path: /ready\n              port: 3000\n            periodSeconds: 5\n          startupProbe:\n            httpGet:\n              path: /healthz\n              port: 3000\n            periodSeconds: 5\n            failureThreshold: 30\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m4.l4",
+      "title": "Requests, limits y OOM",
+      "level": "J/M",
+      "minutes": 11,
+      "tags": [
+        "requests",
+        "limits",
+        "oomkilled",
+        "qos"
+      ],
+      "context": "Sin límites, una app con una fuga de memoria se lleva por delante a sus vecinas. Con límites mal puestos, se mata sola.",
+      "steps": [
+        {
+          "id": "kubernetes.m4.l4.s1",
+          "type": "theory",
+          "title": "Reservar no es limitar",
+          "body": "Cada contenedor puede declarar dos cosas en `resources`:\n\n- `requests`: lo que se le **reserva**. El scheduler solo lo coloca en un nodo con ese hueco libre.\n- `limits`: el **máximo** que puede usar.\n\nLas unidades tienen su miga:\n\n- **CPU**: `1` es un núcleo y `500m`, medio (la `m` es «milésimas»).\n- **Memoria**: `256Mi` o `1Gi`. Ojo, `256m` en memoria serían milésimas de **byte**.\n\nEl scheduler mira las *requests*, no el consumo real: un nodo puede estar «lleno» y aburrido a la vez.",
+          "code": {
+            "lang": "yaml",
+            "text": "resources:\n  requests:\n    cpu: 250m\n    memory: 128Mi\n  limits:\n    memory: 256Mi"
+          }
+        },
+        {
+          "id": "kubernetes.m4.l4.s2",
+          "type": "mcq",
+          "prompt": "¿En qué se fija el scheduler para decidir si un Pod cabe en un nodo?",
+          "options": [
+            "En el consumo real del nodo en ese momento",
+            "En las `requests` de los Pods",
+            "En los `limits` de los Pods",
+            "En el número de Pods de cada nodo"
+          ],
+          "answer": 1,
+          "explain": "Suma las reservas. Si pides mucho más de lo que usas, dejas el clúster lleno de huecos que nadie aprovecha."
+        },
+        {
+          "id": "kubernetes.m4.l4.s3",
+          "type": "spot-bug",
+          "prompt": "El API server rechaza este contenedor: dice que la *request* de memoria es mayor que el límite. ¿En qué línea está la errata?",
+          "lang": "yaml",
+          "code": "resources:\n  requests:\n    cpu: 100m\n    memory: 64Mi\n  limits:\n    cpu: 500m\n    memory: 256m",
+          "answerLine": 7,
+          "explain": "`256m` en memoria son 0,256 bytes: cualquier request es mayor que eso. Quería decir `256Mi`. El mensaje termina en `must be less than or equal to memory limit`."
+        },
+        {
+          "id": "kubernetes.m4.l4.s4",
+          "type": "theory",
+          "title": "Pasarse del límite",
+          "body": "CPU y memoria no se comportan igual:\n\n- **CPU**: el contenedor se **frena** (*throttling*). Va más lento, pero sigue.\n- **Memoria**: no se puede frenar. El kernel **mata** el proceso: `OOMKilled`, código de salida **137**.\n\nKubernetes reinicia el contenedor y, si vuelve a pasar, acabas en `CrashLoopBackOff`. La causa real está en `kubectl describe pod`, en `Last State`: `Reason: OOMKilled`.\n\nLos logs no suelen decir nada: el proceso muere sin poder despedirse."
+        },
+        {
+          "id": "kubernetes.m4.l4.s5",
+          "type": "mcq",
+          "prompt": "Una app supera su límite de **CPU**. ¿Qué le pasa?",
+          "options": [
+            "El kernel la mata",
+            "Se mueve a otro nodo",
+            "Se reinicia",
+            "Va más lenta, pero sigue funcionando"
+          ],
+          "answer": 3,
+          "explain": "La CPU se puede racionar. Si una app va a tirones sin motivo aparente, mira si está chocando con su límite."
+        },
+        {
+          "id": "kubernetes.m4.l4.s6",
+          "type": "mcq",
+          "prompt": "`describe` muestra `Last State: Terminated`, `Reason: OOMKilled`, `Exit Code: 137`. Los logs no dicen nada. ¿Qué ha pasado?",
+          "options": [
+            "Alguien ha borrado el Pod",
+            "Ha superado su límite de memoria",
+            "La liveness probe ha fallado",
+            "La imagen está corrupta"
+          ],
+          "answer": 1,
+          "explain": "Antes de subir el límite, pregúntate si la app lo necesita de verdad o tiene una fuga. Con una fuga, solo tardará más en caer."
+        },
+        {
+          "id": "kubernetes.m4.l4.s7",
+          "type": "theory",
+          "title": "Elegir bien los valores",
+          "body": "`kubectl top pod` muestra el consumo real (necesita *metrics-server* en el clúster). Mídelo con carga y deja margen: requests cerca del uso normal y el límite de memoria algo por encima del pico.\n\n`kubectl set resources` los cambia sin abrir el YAML.\n\nSegún lo que declares, Kubernetes da a cada Pod una clase, que decide **quién cae primero** si el nodo se queda sin memoria:\n\n1. **BestEffort**: no declara nada. El primero en salir.\n2. **Burstable**: declara algo, sin que coincida todo.\n3. **Guaranteed**: requests y limits iguales, en CPU y memoria. El último.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl top pod\nkubectl set resources deployment/blog \\\n  --requests=memory=128Mi --limits=memory=256Mi"
+          }
+        },
+        {
+          "id": "kubernetes.m4.l4.s8",
+          "type": "mcq",
+          "prompt": "Un nodo se queda sin memoria y hay que echar Pods. ¿Cuál cae primero?",
+          "options": [
+            "El que no declara `requests` ni `limits`",
+            "El que tiene `requests` iguales a `limits`",
+            "El que lleva más tiempo corriendo",
+            "El que tiene más copias"
+          ],
+          "answer": 0,
+          "explain": "Es BestEffort: no ha pedido nada, así que no se le debe nada. Declarar al menos las requests es una cuestión de supervivencia."
+        },
+        {
+          "id": "kubernetes.m4.l4.s9",
+          "type": "fill",
+          "prompt": "Mira cuánta CPU y memoria consume cada Pod:",
+          "template": "kubectl ___ pod",
+          "answers": [
+            "top"
+          ],
+          "explain": "Si responde `Metrics API not available`, falta metrics-server en el clúster."
+        },
+        {
+          "id": "kubernetes.m4.l4.s10",
+          "type": "lab",
+          "title": "La app que muere en silencio",
+          "mode": "guided",
+          "brief": "**`informes`** se reinicia sin parar y sus logs no dicen nada. Encuentra el **motivo**, dale memoria suficiente (necesita unos **300 Mi**) con sus requests y limits, y comprueba su **consumo** cuando esté estable.",
+          "goals": [
+            {
+              "text": "Encuentra el motivo del último reinicio",
+              "check": {
+                "ran": "^kubectl (describe (pods?|po)\\b|get (pods?|po)\\b.*-o[ =]?(yaml|json))"
+              }
+            },
+            {
+              "text": "`informes` está lista con un límite de memoria suficiente",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl (set resources|apply|patch)\\b"
+                  },
+                  {
+                    "workload": {
+                      "name": "informes",
+                      "ready": 1
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "informes",
+                      "match": {
+                        "spec.template.spec.containers.0.resources.limits.memory": {
+                          "regex": "^\\d+(Mi|Gi)$"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Mira su consumo real",
+              "check": {
+                "ran": "^kubectl top (pods?|po)\\b"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl describe pod -l app=informes`: busca `Last State`.",
+            "`OOMKilled`: el límite es de 128 Mi y la app necesita unos 300.",
+            "`kubectl set resources deployment/informes --requests=memory=320Mi --limits=memory=512Mi`"
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl describe pod -l app=informes",
+            "kubectl set resources deployment/informes --requests=memory=320Mi --limits=memory=512Mi",
+            "kubectl rollout status deployment/informes",
+            "kubectl top pod"
+          ],
+          "outro": "El 137 siempre significa lo mismo: alguien mató el proceso. Con `OOMKilled` al lado, ya sabes quién.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: informes\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: informes\n  template:\n    metadata:\n      labels:\n        app: informes\n    spec:\n      containers:\n        - name: informes\n          image: ghcr.io/acme/informes:1.0\n          resources:\n            requests:\n              memory: 64Mi\n            limits:\n              memory: 128Mi\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m4.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: CrashLoopBackOff",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "crashloopbackoff",
+        "logs",
+        "set env"
+      ],
+      "context": "El clásico entre los clásicos. Si en la entrevista hay un ejercicio práctico, apuesta por este.",
+      "steps": [
+        {
+          "id": "kubernetes.m4.t1.s1",
+          "type": "lab",
+          "title": "Arranca y muere",
+          "mode": "troubleshoot",
+          "brief": "La versión **2.0** de **`api`** no levanta: sus Pods están en `CrashLoopBackOff`. La base de datos, **`db`**, funciona y tiene Service en el **5432**; la base se llama **`pedidos`**. Encuentra la causa y deja la API con **2 copias listas**.",
+          "goals": [
+            {
+              "text": "Lee por qué muere el contenedor",
+              "check": {
+                "ran": "^kubectl logs\\b"
+              }
+            },
+            {
+              "text": "`api` recibe la configuración que le faltaba",
+              "check": {
+                "workload": {
+                  "name": "api",
+                  "ready": 2,
+                  "env": {
+                    "DATABASE_URL": {
+                      "regex": "^postgres(ql)?://.*\\bdb\\b"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "text": "El Service `api` vuelve a tener 2 endpoints",
+              "check": {
+                "endpoints": {
+                  "service": "api",
+                  "min": 2
+                }
+              }
+            }
+          ],
+          "hints": [
+            "El contenedor arranca y muere, así que tiene algo que decir: `kubectl logs -l app=api --previous`.",
+            "Falta la variable `DATABASE_URL`. Con `kubectl set env` la añades al Deployment.",
+            "`kubectl set env deployment/api DATABASE_URL=postgres://db:5432/pedidos`"
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl logs -l app=api --previous",
+            "kubectl get services",
+            "kubectl set env deployment/api DATABASE_URL=postgres://db:5432/pedidos",
+            "kubectl rollout status deployment/api",
+            "kubectl get endpointslices"
+          ],
+          "outro": "En un caso real, esa URL llevaría contraseña y vendría de un Secret. Lo siguiente sería llevar el cambio al YAML.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: db\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: db\n  template:\n    metadata:\n      labels:\n        app: db\n    spec:\n      containers:\n        - name: db\n          image: postgres:16\n          env:\n            - name: POSTGRES_PASSWORD\n              value: secreto\n",
+              "apiVersion: v1\nkind: Service\nmetadata:\n  name: db\nspec:\n  selector:\n    app: db\n  ports:\n    - port: 5432\n      targetPort: 5432\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:2.0\n",
+              "apiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  selector:\n    app: api\n  ports:\n    - port: 80\n      targetPort: 3000\n"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

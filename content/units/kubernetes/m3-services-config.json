@@ -1,0 +1,864 @@
+{
+  "id": "kubernetes.m3",
+  "unit": "kubernetes",
+  "title": "Services y configuración",
+  "level": "J",
+  "summary": "Cómo se encuentran las apps dentro del clúster, cómo se llega desde fuera y cómo se les pasa configuración y contraseñas.",
+  "lessons": [
+    {
+      "id": "kubernetes.m3.l1",
+      "title": "Service ClusterIP",
+      "level": "J",
+      "minutes": 11,
+      "tags": [
+        "service",
+        "clusterip",
+        "endpointslice"
+      ],
+      "context": "Los Pods cambian de IP cada dos por tres. El Service es lo que permite que el resto no se entere.",
+      "steps": [
+        {
+          "id": "kubernetes.m3.l1.s1",
+          "type": "theory",
+          "title": "Una dirección que no cambia",
+          "body": "Cada Pod tiene su IP, pero dura lo que dura el Pod. Si otra app guardara esa IP, se quedaría hablando sola en la siguiente actualización.\n\nUn **Service** da una dirección estable a un grupo de Pods:\n\n- Un **nombre** y una **IP** fijos, mientras exista el Service.\n- Un **selector** que dice qué Pods hay detrás.\n- **Reparto** del tráfico entre los que están listos.\n\nEl tipo por defecto es **ClusterIP**: solo se llega desde **dentro** del clúster.",
+          "diagram": "service-clusterip.svg"
+        },
+        {
+          "id": "kubernetes.m3.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Por qué la web no debería conectar con la API usando la IP de su Pod?",
+          "options": [
+            "Porque las IP de los Pods no admiten tráfico",
+            "Porque esa IP cambia cada vez que el Pod se sustituye",
+            "Porque cada conexión necesita un puerto nuevo",
+            "Porque solo el plano de control puede usarla"
+          ],
+          "answer": 1,
+          "explain": "Funcionaría… hasta el siguiente despliegue. Y además todo el tráfico iría a una sola copia."
+        },
+        {
+          "id": "kubernetes.m3.l1.s3",
+          "type": "truefalse",
+          "prompt": "A un Service de tipo ClusterIP se puede llegar directamente desde internet.",
+          "answer": false,
+          "explain": "ClusterIP es interno. Para entrar desde fuera hay otros tipos, que ves en la siguiente lección."
+        },
+        {
+          "id": "kubernetes.m3.l1.s4",
+          "type": "theory",
+          "title": "Dos puertos que no hay que confundir",
+          "body": "- `port`: en el que escucha el **Service**. Es el que usan los clientes.\n- `targetPort`: en el que escucha la **app** dentro del Pod.\n\nAsí los clientes llaman siempre al 80, aunque la app escuche en el 8080.\n\nSi la app ya tiene un Deployment, `kubectl expose` crea el Service por ti, copiando su selector:\n\n`kubectl expose deployment blog --port=80 --target-port=8080`",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: v1\nkind: Service\nmetadata:\n  name: blog\nspec:\n  selector:\n    app: blog\n  ports:\n    - port: 80\n      targetPort: 8080\n"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l1.s5",
+          "type": "mcq",
+          "prompt": "Un Service `api` tiene `port: 80` y `targetPort: 3000`. ¿Qué dirección usan los demás Pods?",
+          "options": [
+            "`http://api:3000`",
+            "`http://api:80:3000`",
+            "`http://localhost:3000`",
+            "`http://api`, que es el puerto 80"
+          ],
+          "answer": 3,
+          "explain": "El 3000 es un detalle interno entre el Service y el Pod. Los clientes solo conocen el puerto del Service."
+        },
+        {
+          "id": "kubernetes.m3.l1.s6",
+          "type": "fill",
+          "prompt": "La API escucha en el 3000. Completa:",
+          "template": "kubectl expose deployment api --port=80 ___=3000",
+          "answers": [
+            "--target-port"
+          ],
+          "explain": "Si no lo indicas, se usa el mismo valor que en `--port`. Es una causa habitual de conexiones rechazadas."
+        },
+        {
+          "id": "kubernetes.m3.l1.s7",
+          "type": "theory",
+          "title": "Endpoints: quién hay detrás",
+          "body": "Kubernetes apunta en un **EndpointSlice** las IP de los Pods que cumplen el selector y están listos. Es el mejor sitio para saber si un Service funciona:\n\n`kubectl get endpointslices -l kubernetes.io/service-name=blog`\n\nSi sale **vacío**, o el selector no coincide con ninguna label, o los Pods no están listos. El Service no da error: existe, pero no lleva a ninguna parte. En tutoriales antiguos verás `kubectl get endpoints`, la versión anterior.\n\nComo ClusterIP es interno, se prueba desde un Pod temporal. `--rm` lo borra al terminar y `--restart=Never` evita que se relance.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl run prueba --rm -it --restart=Never \\\n  --image=curlimages/curl -- curl http://blog"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l1.s8",
+          "type": "mcq",
+          "prompt": "Un Service no responde y su EndpointSlice está vacío. Los Pods están `Running` y `1/1`. ¿Qué miras?",
+          "options": [
+            "Que el selector coincida con las labels de los Pods",
+            "Que el plano de control funcione",
+            "Que el Service tenga una IP externa",
+            "Que haya bastantes nodos"
+          ],
+          "answer": 0,
+          "explain": "Pods sanos y lista vacía: el Service no los encuentra. `kubectl describe service` muestra el selector y `--show-labels`, las labels."
+        },
+        {
+          "id": "kubernetes.m3.l1.s9",
+          "type": "truefalse",
+          "prompt": "Si el selector de un Service no coincide con ningún Pod, Kubernetes rechaza el Service.",
+          "answer": false,
+          "explain": "Lo acepta sin avisar: podrías crear los Pods después. Toca a ti comprobar los endpoints."
+        },
+        {
+          "id": "kubernetes.m3.l1.s10",
+          "type": "lab",
+          "title": "Una API con dirección fija",
+          "mode": "guided",
+          "brief": "La API tiene un Deployment, **`api`**, con 2 copias que escuchan en el **3000**. Crea un Service **`api`** que la ofrezca en el puerto **80**, comprueba que tiene **endpoints** y haz una petición desde un Pod temporal.",
+          "goals": [
+            {
+              "text": "El Service `api` lleva del 80 al 3000",
+              "check": {
+                "resource": {
+                  "kind": "Service",
+                  "name": "api",
+                  "match": {
+                    "spec.ports.0.port": 80,
+                    "spec.ports.0.targetPort": 3000
+                  }
+                }
+              }
+            },
+            {
+              "text": "Tiene 2 endpoints y los has mirado",
+              "check": {
+                "all": [
+                  {
+                    "endpoints": {
+                      "service": "api",
+                      "min": 2
+                    }
+                  },
+                  {
+                    "ran": "^kubectl (get endpoint(slice)?s?\\b|describe (services?|svc)\\b)"
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`api` responde desde dentro del clúster",
+              "check": {
+                "event": "^curl:[^>]+>api\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl expose` crea el Service a partir del Deployment.",
+            "`kubectl expose deployment api --port=80 --target-port=3000` y `kubectl get endpointslices`.",
+            "`kubectl run prueba --rm -it --restart=Never --image=curlimages/curl -- curl http://api`"
+          ],
+          "solution": [
+            "kubectl get deployments",
+            "kubectl expose deployment api --port=80 --target-port=3000",
+            "kubectl get services",
+            "kubectl get endpointslices -l kubernetes.io/service-name=api",
+            "kubectl run prueba --rm -it --restart=Never --image=curlimages/curl -- curl http://api"
+          ],
+          "outro": "Dos Pods, una sola dirección. Puedes sustituirlos todos y `http://api` seguirá funcionando.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m3.l2",
+      "title": "NodePort y LoadBalancer",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "nodeport",
+        "loadbalancer",
+        "port-forward"
+      ],
+      "context": "«¿Cómo expones una app fuera del clúster?» Hay varias respuestas, y saber cuándo usar cada una es lo que se valora.",
+      "steps": [
+        {
+          "id": "kubernetes.m3.l2.s1",
+          "type": "theory",
+          "title": "Tres tipos, uno dentro de otro",
+          "body": "El campo `type` del Service decide desde dónde se llega:\n\n- **ClusterIP**: solo desde dentro.\n- **NodePort**: lo anterior, y además abre un puerto (**30000–32767**) en **todos** los nodos. Se entra por `<IP de un nodo>:<puerto>`.\n- **LoadBalancer**: lo anterior, y además pide un balanceador al proveedor de nube, que da una IP pública.\n\nLa IP pública sale en la columna `EXTERNAL-IP`. Si se queda en `<pending>`, es que en ese clúster no hay nadie que sepa crear balanceadores. Es normal en uno local."
+        },
+        {
+          "id": "kubernetes.m3.l2.s2",
+          "type": "mcq",
+          "prompt": "Una base de datos solo la usa la API, dentro del clúster. ¿Qué tipo de Service le pones?",
+          "options": [
+            "LoadBalancer",
+            "NodePort",
+            "ClusterIP",
+            "Ninguno: basta con la IP del Pod"
+          ],
+          "answer": 2,
+          "explain": "Expón lo mínimo. Una base de datos con puerto abierto en todos los nodos es un disgusto esperando su momento."
+        },
+        {
+          "id": "kubernetes.m3.l2.s3",
+          "type": "predict",
+          "prompt": "Creas un Service `LoadBalancer` en un clúster de tu portátil, sin proveedor de nube. ¿Qué muestra?",
+          "command": "kubectl get service web",
+          "options": [
+            "NAME   TYPE           CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE\nweb    LoadBalancer   10.96.14.203   <pending>     80:31380/TCP   5m",
+            "NAME   TYPE           CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE\nweb    LoadBalancer   10.96.14.203   127.0.0.1     80:31380/TCP   5m",
+            "Error from server (Forbidden): LoadBalancer is not available",
+            "No resources found in default namespace."
+          ],
+          "answer": 0,
+          "explain": "Espera para siempre a alguien que no va a venir. Mientras, se puede entrar por el NodePort que ha reservado, el 31380."
+        },
+        {
+          "id": "kubernetes.m3.l2.s4",
+          "type": "theory",
+          "title": "Leer y fijar el puerto",
+          "body": "En la lista de Services, `PORT(S)` junta los dos puertos: `80:30080/TCP` es el **80** del Service y el **30080** de los nodos.\n\nSi no indicas `nodePort`, Kubernetes elige uno libre del rango. Fijarlo es cómodo para pruebas, pero te toca a ti que no choque con otro.\n\nLa IP de los nodos la ves con `kubectl get nodes -o wide`, en `INTERNAL-IP`. Vale **cualquier** nodo, aunque no tenga Pods de esa app.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  type: NodePort\n  selector:\n    app: blog\n  ports:\n    - port: 80\n      targetPort: 80\n      nodePort: 30500"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l2.s5",
+          "type": "mcq",
+          "prompt": "Un Service muestra `PORT(S) 80:30080/TCP`. ¿A qué puerto llamas desde **fuera**, con la IP de un nodo?",
+          "options": [
+            "Al 80",
+            "Al 30080",
+            "A cualquiera de los dos",
+            "Al que escuche la app en el Pod"
+          ],
+          "answer": 1,
+          "explain": "El 80 solo existe en la IP interna del Service. En los nodos se abre el 30080."
+        },
+        {
+          "id": "kubernetes.m3.l2.s6",
+          "type": "truefalse",
+          "prompt": "Solo se puede entrar a un NodePort por el nodo donde está corriendo el Pod.",
+          "answer": false,
+          "explain": "El puerto se abre en todos, y el tráfico se reenvía al Pod esté donde esté."
+        },
+        {
+          "id": "kubernetes.m3.l2.s7",
+          "type": "theory",
+          "title": "Un atajo para desarrollar",
+          "body": "`kubectl port-forward` abre un túnel desde **tu máquina** hasta un Service o un Pod:\n\n`kubectl port-forward service/blog 8080:80`\n\nMientras el comando siga abierto, `localhost:8080` llega al 80 del Service. Va genial para probar algo interno sin publicarlo, como una base de datos o un panel de administración.\n\nNo sirve para dar servicio: depende de tu terminal y de tu sesión, y no reparte la carga."
+        },
+        {
+          "id": "kubernetes.m3.l2.s8",
+          "type": "truefalse",
+          "prompt": "`kubectl port-forward` es una buena forma de publicar una app en producción.",
+          "answer": false,
+          "explain": "Se corta al cerrar la terminal. Es una herramienta de desarrollo y diagnóstico."
+        },
+        {
+          "id": "kubernetes.m3.l2.s9",
+          "type": "fill",
+          "prompt": "Accede desde tu máquina al Service `web`, llevando tu 8080 a su 80:",
+          "template": "kubectl port-forward service/web ___",
+          "answers": [
+            "8080:80"
+          ],
+          "explain": "Primero el puerto local y después el remoto. El mismo orden que en `docker run -p`, si lo conoces."
+        },
+        {
+          "id": "kubernetes.m3.l2.s10",
+          "type": "lab",
+          "title": "Abre una puerta",
+          "mode": "editor",
+          "brief": "El Deployment **`web`** ya está corriendo. Completa `service.yaml` para publicarlo con un **NodePort** en el puerto **30080**, aplícalo y comprueba con `curl` que responde en la IP de un nodo.",
+          "goals": [
+            {
+              "text": "El Service `web` es `NodePort` en el 30080",
+              "check": {
+                "resource": {
+                  "kind": "Service",
+                  "name": "web",
+                  "match": {
+                    "spec.type": "NodePort",
+                    "spec.ports.0.nodePort": 30080
+                  }
+                }
+              }
+            },
+            {
+              "text": "Tiene Pods detrás",
+              "check": {
+                "endpoints": {
+                  "service": "web",
+                  "min": 2
+                }
+              }
+            },
+            {
+              "text": "Responde desde fuera en el 30080",
+              "check": {
+                "event": "^curl:host>\\S+:30080\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "Faltan el tipo, el selector y el puerto del nodo.",
+            "El selector tiene que coincidir con las labels de los Pods: `kubectl get pods --show-labels`.",
+            "Saca la IP de un nodo con `kubectl get nodes -o wide` y prueba `curl 10.0.0.11:30080`."
+          ],
+          "solution": [
+            "kubectl get pods --show-labels",
+            "kubectl apply -f service.yaml",
+            "kubectl get service web",
+            "kubectl get nodes -o wide",
+            "curl 10.0.0.11:30080"
+          ],
+          "outro": "Prueba con la IP del otro nodo: también responde.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+            ]
+          },
+          "files": {
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  type:\n  selector:\n    app:\n  ports:\n    - port: 80\n      targetPort: 80\n      nodePort:\n"
+          },
+          "editable": [
+            "service.yaml"
+          ],
+          "openFile": "service.yaml",
+          "solutionFiles": {
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  type: NodePort\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n      nodePort: 30080\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m3.l3",
+      "title": "DNS interno",
+      "level": "J",
+      "minutes": 8,
+      "tags": [
+        "dns",
+        "coredns",
+        "namespace"
+      ],
+      "context": "«Could not resolve host» y «connection refused» son dos problemas distintos. Distinguirlos te ahorra media hora.",
+      "steps": [
+        {
+          "id": "kubernetes.m3.l3.s1",
+          "type": "theory",
+          "title": "Cada Service tiene nombre",
+          "body": "El clúster lleva su propio DNS (normalmente **CoreDNS**). Al crear un Service, su nombre empieza a resolverse:\n\n- Desde el **mismo** namespace: `carrito`\n- Desde **otro** namespace: `carrito.ventas` (Service, punto, namespace)\n- Nombre completo: `carrito.ventas.svc.cluster.local`\n\nEl nombre corto se busca solo en el namespace del Pod que pregunta. Por eso una app que funciona en un sitio deja de encontrar a otra al moverla de namespace."
+        },
+        {
+          "id": "kubernetes.m3.l3.s2",
+          "type": "fill",
+          "prompt": "Estás en el namespace `tienda` y la API está en `pagos`. Completa la dirección:",
+          "template": "curl http://api.___",
+          "answers": [
+            "pagos",
+            "pagos.svc",
+            "pagos.svc.cluster.local"
+          ],
+          "explain": "El orden es Service y luego namespace. Las tres formas valen, y la corta es la más habitual."
+        },
+        {
+          "id": "kubernetes.m3.l3.s3",
+          "type": "mcq",
+          "prompt": "Mueves la web al namespace `tienda`. Antes llamaba a `http://api` y funcionaba; ahora no resuelve el nombre. ¿Por qué?",
+          "options": [
+            "Los namespaces bloquean la red entre ellos",
+            "El DNS tarda horas en actualizarse",
+            "La API necesita un NodePort",
+            "El nombre corto se busca en `tienda`, y `api` sigue en el otro namespace"
+          ],
+          "answer": 3,
+          "explain": "Usa `api.<namespace>`. Mucha gente configura siempre el nombre con namespace para evitar esta sorpresa."
+        },
+        {
+          "id": "kubernetes.m3.l3.s4",
+          "type": "theory",
+          "title": "Dos errores, dos causas",
+          "body": "Comprueba un nombre desde dentro de un Pod con `nslookup`:\n\n`kubectl exec caja -- nslookup carrito.ventas`\n\nY lee bien el error de la app:\n\n- `Could not resolve host`: el **nombre** está mal. Service inexistente, errata o namespace equivocado.\n- `Connection refused` o tiempo agotado: el nombre **sí** resuelve, pero detrás no contesta nadie. Mira endpoints y puertos.\n\nOjo: un Service **sin** Pods detrás también resuelve. El DNS devuelve la IP del Service, no comprueba que haya alguien.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl exec caja -- nslookup carrito.ventas\nkubectl exec caja -- curl http://carrito.ventas"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l3.s5",
+          "type": "predict",
+          "prompt": "El Service se llama `api-pagos`, pero la web llama a `api`. ¿Qué error sale?",
+          "command": "kubectl exec web -- curl http://api",
+          "options": [
+            "curl: (7) Failed to connect to api port 80: Connection refused",
+            "curl: (52) Empty reply from server",
+            "curl: (6) Could not resolve host: api",
+            "{\"status\":\"ok\"}"
+          ],
+          "answer": 2,
+          "explain": "No existe ningún Service `api` en ese namespace, así que el DNS no encuentra el nombre. No hace falta mirar puertos."
+        },
+        {
+          "id": "kubernetes.m3.l3.s6",
+          "type": "truefalse",
+          "prompt": "Si `nslookup` resuelve el nombre de un Service, seguro que tiene Pods funcionando detrás.",
+          "answer": false,
+          "explain": "Resuelve la IP del Service, que existe aunque no haya endpoints. Para saber si hay alguien, mira el EndpointSlice."
+        },
+        {
+          "id": "kubernetes.m3.l3.s7",
+          "type": "lab",
+          "title": "Llama a otro namespace",
+          "mode": "guided",
+          "brief": "Estás en **`tienda`**, donde tienes un Pod con herramientas llamado **`caja`**. La API de pagos es el Service **`api`** del namespace **`pagos`**. Desde `caja`, comprueba que su nombre **resuelve** y haz una **petición**.",
+          "goals": [
+            {
+              "text": "El nombre resuelve desde `caja`",
+              "check": {
+                "event": "^dns:caja>api\\.pagos\\S*:ok$"
+              }
+            },
+            {
+              "text": "La API responde desde `caja`",
+              "check": {
+                "event": "^curl:caja>api\\.pagos\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl exec caja -- <comando>` ejecuta algo dentro del Pod.",
+            "Con `api` a secas buscarías en tu propio namespace. Añade el suyo.",
+            "`kubectl exec caja -- nslookup api.pagos` y `kubectl exec caja -- curl http://api.pagos`"
+          ],
+          "solution": [
+            "kubectl get services -n pagos",
+            "kubectl exec caja -- nslookup api.pagos",
+            "kubectl exec caja -- curl http://api.pagos"
+          ],
+          "outro": "Prueba también con `api` a secas y mira cómo cambia el error.",
+          "setup": {
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: caja\n  labels:\n    app: caja\nspec:\n  containers:\n    - name: caja\n      image: ghcr.io/acme/herramientas:1.0\n",
+              "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: pagos\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n  namespace: pagos\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\n  namespace: pagos\nspec:\n  selector:\n    app: api\n  ports:\n    - port: 80\n      targetPort: 3000\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m3.l4",
+      "title": "ConfigMaps",
+      "level": "J",
+      "minutes": 11,
+      "tags": [
+        "configmap",
+        "variables",
+        "rollout restart"
+      ],
+      "context": "La misma imagen en pruebas y en producción, con distinta configuración. Es uno de los principios que más se preguntan.",
+      "steps": [
+        {
+          "id": "kubernetes.m3.l4.s1",
+          "type": "theory",
+          "title": "La configuración, fuera de la imagen",
+          "body": "Si metes la URL de la base de datos dentro de la imagen, necesitas una imagen por entorno. Mejor **una imagen y varias configuraciones**.\n\nUn **ConfigMap** guarda pares clave-valor o ficheros enteros, siempre como texto y **sin datos sensibles**. Se crea desde la línea de comandos:\n\n- `--from-literal=CLAVE=valor`, tantas veces como haga falta.\n- `--from-file=app.conf`: la clave es el nombre del fichero.\n\nO con un manifiesto, donde los valores van en `data`. Un número o un `true` necesitan comillas, porque tiene que ser texto.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl create configmap blog-config \\\n  --from-literal=IDIOMA=es --from-literal=NIVEL_LOG=info\nkubectl describe configmap blog-config"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l4.s2",
+          "type": "mcq",
+          "prompt": "¿Qué ganas al sacar la configuración de la imagen?",
+          "options": [
+            "La misma imagen que probaste es la que llega a producción",
+            "La imagen se descarga más rápido",
+            "Los datos quedan cifrados",
+            "Ya no hace falta reiniciar nunca la app"
+          ],
+          "answer": 0,
+          "explain": "Si reconstruyes la imagen para cada entorno, lo que pruebas no es exactamente lo que despliegas."
+        },
+        {
+          "id": "kubernetes.m3.l4.s3",
+          "type": "fill",
+          "prompt": "Crea un ConfigMap con la clave `COLOR`:",
+          "template": "kubectl create configmap web-config ___=COLOR=azul",
+          "answers": [
+            "--from-literal"
+          ],
+          "explain": "Para un fichero entero, como un `nginx.conf`, usa `--from-file`."
+        },
+        {
+          "id": "kubernetes.m3.l4.s4",
+          "type": "theory",
+          "title": "Tres formas de usarlo",
+          "body": "- `envFrom`: **todas** las claves pasan a ser variables de entorno.\n- `env` con `configMapKeyRef`: **una** clave, con el nombre de variable que quieras.\n- Como **volumen**: cada clave aparece como un fichero en una carpeta.\n\nPara una variable suelta también puedes cambiar el Deployment directamente: `kubectl set env deployment/blog NIVEL_LOG=debug`.\n\nComprueba lo que recibe la app con `kubectl exec deploy/blog -- env`: con `deploy/` eliges uno de sus Pods sin copiar el nombre.\n\nSi el ConfigMap **no existe**, el contenedor no arranca y el Pod se queda en `CreateContainerConfigError`.",
+          "code": {
+            "lang": "yaml",
+            "text": "containers:\n  - name: blog\n    image: httpd:2.4\n    envFrom:\n      - configMapRef:\n          name: blog-config"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l4.s5",
+          "type": "mcq",
+          "prompt": "Un Pod está en `CreateContainerConfigError`. ¿Cuál es la causa más probable?",
+          "options": [
+            "La imagen no existe en el registro",
+            "La app falla al arrancar",
+            "Hace referencia a un ConfigMap o a una clave que no existe",
+            "El nodo no tiene memoria"
+          ],
+          "answer": 2,
+          "explain": "El nombre lo dice: no puede crear la configuración del contenedor. Los eventos del Pod indican qué falta exactamente."
+        },
+        {
+          "id": "kubernetes.m3.l4.s6",
+          "type": "theory",
+          "title": "Cambiarlo no basta",
+          "body": "Las variables de entorno se leen **al arrancar** el contenedor. Si cambias el ConfigMap, los Pods que ya corren siguen con los valores viejos.\n\nPara que los cojan, haz que el Deployment sustituya sus Pods, uno a uno y sin cortes: `kubectl rollout restart deployment/blog`.\n\nMontado como volumen, los ficheros sí se actualizan solos al cabo de un rato, pero la app tiene que volver a leerlos.\n\nPara cambiar un valor al vuelo, `kubectl patch` modifica solo los campos que le pasas.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl patch configmap blog-config -p '{\"data\":{\"IDIOMA\":\"en\"}}'\nkubectl rollout restart deployment/blog"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l4.s7",
+          "type": "truefalse",
+          "prompt": "Si cambias un ConfigMap que se usa como variables de entorno, los Pods en marcha ven el valor nuevo al momento.",
+          "answer": false,
+          "explain": "Siguen con el antiguo hasta que se recrean. Es la causa de muchos «he cambiado la configuración y no hace nada»."
+        },
+        {
+          "id": "kubernetes.m3.l4.s8",
+          "type": "fill",
+          "prompt": "Haz que los Pods de `web` cojan la configuración nueva:",
+          "template": "kubectl rollout ___ deployment/web",
+          "answers": [
+            "restart"
+          ],
+          "explain": "Sustituye los Pods poco a poco, como en una actualización, así que no hay corte."
+        },
+        {
+          "id": "kubernetes.m3.l4.s9",
+          "type": "lab",
+          "title": "Cambia el color",
+          "mode": "editor",
+          "brief": "La app **`web`** muestra el color que diga su variable `COLOR`. Crea el ConfigMap **`web-config`** con `COLOR=azul`, completa `deployment.yaml` para que coja **todas** sus claves como variables y aplícalo. Después cambia el color a **`verde`** y haz que los Pods lo cojan.",
+          "goals": [
+            {
+              "text": "Los Pods de `web` tienen `COLOR=azul`",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 2,
+                  "env": {
+                    "COLOR": "azul"
+                  }
+                }
+              }
+            },
+            {
+              "text": "El ConfigMap dice `verde`",
+              "check": {
+                "resource": {
+                  "kind": "ConfigMap",
+                  "name": "web-config",
+                  "match": {
+                    "data.COLOR": "verde"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Los Pods de `web` tienen `COLOR=verde`",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 2,
+                  "env": {
+                    "COLOR": "verde"
+                  }
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Primero el ConfigMap con `--from-literal`. Después, `envFrom` en el contenedor, a la misma altura que `image`.",
+            "`kubectl patch configmap web-config -p '{\"data\":{\"COLOR\":\"verde\"}}'` cambia el valor. ¿Lo ven ya los Pods?",
+            "No: hace falta `kubectl rollout restart deployment/web`. Compruébalo con `kubectl exec deploy/web -- env`."
+          ],
+          "solution": [
+            "kubectl create configmap web-config --from-literal=COLOR=azul",
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/web",
+            "kubectl patch configmap web-config -p '{\"data\":{\"COLOR\":\"verde\"}}'",
+            "kubectl rollout restart deployment/web",
+            "kubectl rollout status deployment/web",
+            "kubectl exec deploy/web -- env"
+          ],
+          "outro": "Misma imagen, dos configuraciones. Y ya sabes por qué el primer cambio no se notó hasta reiniciar.",
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: ghcr.io/acme/colores:1.0\n          # aquí: todas las claves de web-config como variables\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: ghcr.io/acme/colores:1.0\n          envFrom:\n            - configMapRef:\n                name: web-config\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m3.l5",
+      "title": "Secrets",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "secret",
+        "base64",
+        "secretKeyRef"
+      ],
+      "context": "«¿Son seguros los Secrets de Kubernetes?» Es una pregunta trampa. La respuesta correcta empieza por «depende».",
+      "steps": [
+        {
+          "id": "kubernetes.m3.l5.s1",
+          "type": "theory",
+          "title": "Para lo que no debe verse",
+          "body": "Un **Secret** funciona como un ConfigMap, pero para contraseñas, tokens y certificados. Guarda los valores en **base64**.\n\nY base64 **no es cifrar**: es otra forma de escribir lo mismo, y cualquiera lo descodifica. Lo que protege un Secret es otra cosa:\n\n- Se pueden dar **permisos** aparte: quien lee ConfigMaps no tiene por qué leer Secrets.\n- `kubectl describe` no enseña el valor, solo su tamaño.\n- El clúster puede **cifrarlos** al guardarlos en etcd, pero hay que activarlo.\n\nPor eso un manifiesto con un Secret **no se sube a Git** tal cual."
+        },
+        {
+          "id": "kubernetes.m3.l5.s2",
+          "type": "truefalse",
+          "prompt": "El contenido de un Secret está cifrado, porque va en base64.",
+          "answer": false,
+          "explain": "Base64 es una codificación, no un cifrado: `echo c2VjcmV0bw== | base64 -d` devuelve `secreto` sin pedir ninguna clave."
+        },
+        {
+          "id": "kubernetes.m3.l5.s3",
+          "type": "mcq",
+          "prompt": "Quieres guardar todos los manifiestos en Git, incluidas las contraseñas. ¿Qué haces con los Secrets?",
+          "options": [
+            "Subirlos en base64, que no se entiende a simple vista",
+            "Subirlos a un repositorio privado y ya está",
+            "Meter las contraseñas en un ConfigMap",
+            "Dejarlos fuera o guardarlos cifrados con una herramienta"
+          ],
+          "answer": 3,
+          "explain": "Hay herramientas para eso, como Sealed Secrets, SOPS o External Secrets. Lo que entra en Git se queda en el historial, aunque luego lo borres."
+        },
+        {
+          "id": "kubernetes.m3.l5.s4",
+          "type": "theory",
+          "title": "Crearlo y leerlo",
+          "body": "`generic` es el tipo para claves sueltas:\n\n`kubectl create secret generic blog-db --from-literal=password=clave123`\n\nPara leer un valor, saca el campo con `-o jsonpath` y descodifícalo con `base64 -d`.\n\nEn un manifiesto tienes dos campos: `data` espera los valores **ya en base64** y `stringData` los acepta en texto normal. Escribir texto normal en `data` es un error muy común.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get secret blog-db -o jsonpath='{.data.password}' | base64 -d"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l5.s5",
+          "type": "fill",
+          "prompt": "Descodifica el valor:",
+          "template": "kubectl get secret db -o jsonpath='{.data.password}' | base64 ___",
+          "answers": [
+            "-d",
+            "--decode"
+          ],
+          "explain": "Si se te olvida, verás el texto en base64, que suele acabar en `=`."
+        },
+        {
+          "id": "kubernetes.m3.l5.s6",
+          "type": "mcq",
+          "prompt": "Escribes un Secret a mano y quieres poner la contraseña en texto normal. ¿Qué campo usas?",
+          "options": [
+            "`data`",
+            "`stringData`",
+            "`spec`",
+            "`env`"
+          ],
+          "answer": 1,
+          "explain": "Kubernetes lo codifica al guardarlo. Con `data` tendrías que pasar tú el valor por base64."
+        },
+        {
+          "id": "kubernetes.m3.l5.s7",
+          "type": "theory",
+          "title": "Dárselo a la app",
+          "body": "Se usa como un ConfigMap, cambiando las referencias: `secretKeyRef` para una clave y `secretRef` dentro de `envFrom` para todas. También se puede montar como ficheros.\n\n`name` es el nombre del Secret y `key`, la clave dentro de él. El nombre de la variable lo decide la app: la imagen `postgres`, por ejemplo, exige `POSTGRES_PASSWORD` y sin ella no arranca.\n\nSi el Secret o la clave no existen, verás el mismo `CreateContainerConfigError` de antes.",
+          "code": {
+            "lang": "yaml",
+            "text": "env:\n  - name: DB_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        name: blog-db\n        key: password"
+          }
+        },
+        {
+          "id": "kubernetes.m3.l5.s8",
+          "type": "spot-bug",
+          "prompt": "El Secret `db` existe y tiene la clave `password`, pero el Pod se queda en `CreateContainerConfigError`. ¿Qué línea falla?",
+          "lang": "yaml",
+          "code": "env:\n  - name: DB_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        name: db\n        key: DB_PASSWORD",
+          "answerLine": 6,
+          "explain": "`key` es la clave **dentro del Secret**, que se llama `password`. `DB_PASSWORD` es solo el nombre que tendrá la variable en la app."
+        },
+        {
+          "id": "kubernetes.m3.l5.s9",
+          "type": "lab",
+          "title": "Una contraseña bien guardada",
+          "mode": "editor",
+          "brief": "La base de datos **`db`** (`postgres:16`) necesita la variable `POSTGRES_PASSWORD`. Crea el Secret **`db-credenciales`** con la clave **`password`** y el valor `cambiame`, úsalo en `deployment.yaml` **sin escribir la contraseña** y aplícalo. Al final, lee el valor del Secret descodificado.",
+          "goals": [
+            {
+              "text": "El Secret `db-credenciales` tiene la clave `password`",
+              "check": {
+                "resource": {
+                  "kind": "Secret",
+                  "name": "db-credenciales",
+                  "match": {
+                    "data.password": "Y2FtYmlhbWU="
+                  }
+                }
+              }
+            },
+            {
+              "text": "`db` está lista y recibe la contraseña desde el Secret",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "db",
+                      "ready": 1,
+                      "env": {
+                        "POSTGRES_PASSWORD": "cambiame"
+                      }
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "db",
+                      "match": {
+                        "spec.template.spec.containers.0.env.0.valueFrom.secretKeyRef.name": "db-credenciales"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Lee el valor descodificado",
+              "check": {
+                "ran": "^base64 (-d|--decode)"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl create secret generic <nombre> --from-literal=<clave>=<valor>`.",
+            "En el contenedor: `env`, con `valueFrom.secretKeyRef`. `name` es el Secret y `key`, la clave.",
+            "`kubectl get secret db-credenciales -o jsonpath='{.data.password}' | base64 -d`"
+          ],
+          "solution": [
+            "kubectl create secret generic db-credenciales --from-literal=password=cambiame",
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/db",
+            "kubectl get secret db-credenciales -o jsonpath='{.data.password}' | base64 -d"
+          ],
+          "outro": "El YAML se puede subir a Git sin enseñar nada: solo dice de dónde sale la contraseña.",
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: db\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: db\n  template:\n    metadata:\n      labels:\n        app: db\n    spec:\n      containers:\n        - name: db\n          image: postgres:16\n          env:\n            - name: POSTGRES_PASSWORD\n              # aquí: el valor, desde el Secret\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: db\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: db\n  template:\n    metadata:\n      labels:\n        app: db\n    spec:\n      containers:\n        - name: db\n          image: postgres:16\n          env:\n            - name: POSTGRES_PASSWORD\n              valueFrom:\n                secretKeyRef:\n                  name: db-credenciales\n                  key: password\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m3.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: la API no contesta",
+      "level": "J",
+      "minutes": 9,
+      "tags": [
+        "service",
+        "endpoints",
+        "selector"
+      ],
+      "context": "Los Pods están perfectos y aun así nadie llega a la app. Si sabes seguir el camino, tardas dos minutos.",
+      "steps": [
+        {
+          "id": "kubernetes.m3.t1.s1",
+          "type": "lab",
+          "title": "Nadie al otro lado",
+          "mode": "troubleshoot",
+          "brief": "La web no consigue hablar con la API: `http://api` falla desde esta mañana, cuando alguien tocó `service.yaml`. Los Pods de **`api`** están `Running`. Encuentra el corte y deja la API **respondiendo**. Tienes el Pod **`caja`** para probar desde dentro.",
+          "goals": [
+            {
+              "text": "Comprueba qué hay detrás del Service",
+              "check": {
+                "ran": "^kubectl (get endpoint(slice)?s?\\b|describe (services?|svc)\\b)"
+              }
+            },
+            {
+              "text": "El Service `api` tiene 2 endpoints",
+              "check": {
+                "endpoints": {
+                  "service": "api",
+                  "min": 2
+                }
+              }
+            },
+            {
+              "text": "`http://api` responde desde `caja`",
+              "check": {
+                "event": "^curl:caja>api\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "El camino es Service → endpoints → Pods. ¿En qué punto se corta?",
+            "Compara el selector (`kubectl describe service api`) con las labels de los Pods (`kubectl get pods --show-labels`).",
+            "El Service busca `app: api-v1` y los Pods llevan `app: api`. Corrige `service.yaml`, aplícalo y prueba con `kubectl exec caja -- curl http://api`."
+          ],
+          "solution": [
+            "kubectl get pods --show-labels",
+            "kubectl describe service api",
+            "kubectl get endpointslices",
+            "kubectl apply -f service.yaml",
+            "kubectl exec caja -- curl http://api"
+          ],
+          "outro": "El nombre resolvía, el Service existía y los Pods estaban sanos. Solo los endpoints contaban la verdad.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n",
+              "apiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  selector:\n    app: api-v1\n  ports:\n    - port: 80\n      targetPort: 3000\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: caja\n  labels:\n    app: caja\nspec:\n  containers:\n    - name: caja\n      image: ghcr.io/acme/herramientas:1.0\n"
+            ]
+          },
+          "files": {
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  selector:\n    app: api-v1\n  ports:\n    - port: 80\n      targetPort: 3000\n"
+          },
+          "editable": [
+            "service.yaml"
+          ],
+          "openFile": "service.yaml",
+          "solutionFiles": {
+            "service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  selector:\n    app: api\n  ports:\n    - port: 80\n      targetPort: 3000\n"
+          }
+        }
+      ]
+    }
+  ]
+}

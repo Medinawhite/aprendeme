@@ -69,13 +69,13 @@ Formato: objetivo del lab → comandos clave de la solución. Los manifiestos qu
 | m3.l1 | Expón `api` dentro del clúster y mira sus endpoints | `expose deployment`, `get svc`, `get endpointslices`, `run … --rm -it -- curl` |
 | m3.l2 | Publica `web` con NodePort | Service `type: NodePort`, `curl <ip-nodo>:<puerto>` |
 | m3.l3 | Llama a un Service de otro namespace | `exec … -- nslookup`, `curl api.pagos` / `api.pagos.svc.cluster.local` |
-| m3.l4 | Saca la configuración de la imagen | `create configmap --from-literal`, `envFrom`, `rollout restart` |
+| m3.l4 | Configura el color desde un ConfigMap, cámbialo y haz que los Pods lo cojan | `create configmap --from-literal`, `envFrom`, `patch configmap`, `rollout restart` |
 | m3.l5 | Pasa la contraseña de la BD desde un Secret | `create secret generic`, `secretKeyRef`, `get secret -o jsonpath` + `base64 -d` |
 | m3.t1 | `api` no responde: el selector no coincide | `get endpointslices`, `describe svc`, `get pods --show-labels` |
 | m4.l1 | Encuentra la causa de tres Pods rotos distintos | `get pods`, `describe`, `get events --sort-by`, `logs --previous` |
-| m4.l2 | Relaciona el estado con su causa y arregla uno con un initContainer bloqueado | `get pods`, `describe`, `logs -c` |
-| m4.l3 | Añade readiness, liveness y startup a una app lenta | `readinessProbe`, `livenessProbe`, `startupProbe`, `get pods -w` |
-| m4.l4 | Una app muere por OOM: ponle límites correctos | `describe pod` (`OOMKilled`), `resources`, `top pod` |
+| m4.l2 | Un Deployment parado en `Init:0/1`: su initContainer espera a un Service que no existe | `get pods`, `describe`, `logs -c`, `expose` |
+| m4.l3 | Una app lenta que su liveness mata: añade readiness y startup | `readinessProbe`, `startupProbe`, `rollout status` |
+| m4.l4 | Una app muere por OOM: ponle límites correctos | `describe pod` (`OOMKilled`), `set resources`, `top pod` |
 | m4.t1 | `api` en CrashLoopBackOff: falta una variable | `logs --previous`, `describe`, `set env` |
 | m5.l1 | Comparte ficheros entre dos contenedores con `emptyDir` | `volumes`, `volumeMounts`, `exec -c` |
 | m5.l2 | Pide un disco y comprueba que los datos sobreviven | PVC, `get pvc,pv,sc`, `delete pod` |
@@ -197,11 +197,15 @@ Los Events de Kubernetes son objetos del almacén. `events` (en minúscula) son 
 | `git` | `{"https://git.example.com/tienda.git": "…yaml…"}` | Repositorio que observa una Application de GitOps. |
 | `fault` | `{"image": "api:2.0", "missingEnv": "DATABASE_URL"}` | Ajusta el comportamiento de una imagen solo en ese lab. |
 
-Nodos por defecto: `control-plane` (con taint `node-role.kubernetes.io/control-plane:NoSchedule`), `worker-1` y `worker-2` (4 CPU, 8 Gi).
+Nodos por defecto: `control-plane` (con taint `node-role.kubernetes.io/control-plane:NoSchedule`), `worker-1` y `worker-2` (4 CPU, 8 Gi), con `INTERNAL-IP` `10.0.0.10`, `10.0.0.11` y `10.0.0.12`. Los labs citan esas IP. `setup.manifests` se aplica en orden: dos versiones del mismo Deployment dejan dos revisiones, y la segunda queda a medias si no arranca (m2.t1).
 
 ### 4.4 Catálogo de imágenes (`sim/images.json`)
 
 Por `ref`: `port`, `logs`, `http` (ruta → respuesta), `requiredEnv` (variable → líneas de error), `dependsOn` (variable con la URL de la que depende), `memoryMB` (consumo), `startupDelay`, `user` (UID por defecto), `writesTo` (rutas en las que escribe), `groupWritable`, `shell`, `tools`, `health` (ruta → código), `oneshot` (salida y código) y `builder` (imágenes S2I).
+
+Imágenes que piden M1–M4: `nginx:1.27` y `1.28`, `httpd:2.4`, `busybox:1.36`, `postgres:16` (exige `POSTGRES_PASSWORD`), `curlimages/curl`, y en `ghcr.io/acme/`: `api:1.0` (puerto 3000), `api:2.0` (puerto 3000, exige `DATABASE_URL`), `herramientas:1.0` (`curl`, `nslookup`, `nc`; se queda en marcha), `colores:1.0` (variable `COLOR`), `catalogo:1.0` (puerto 3000, tarda 40 s, `/healthz` y `/ready`) e `informes:1.0` (consume 300 Mi, sin logs al morir).
+
+Un initContainer con `until nslookup <nombre>; do …; done` espera hasta que ese nombre resuelva y escribe el `echo` del bucle en sus logs (m4.l2).
 
 Una `ref` ausente del catálogo produce `ErrImagePull` y después `ImagePullBackOff`, con el mensaje de *manifest unknown* en los eventos del Pod.
 
@@ -286,6 +290,8 @@ El contenido los cita y un test los fija. Antes de implementar cada bloque se co
 | Reinicios | `Back-off restarting failed container` |
 | Sin nodo | `0/3 nodes are available: 2 Insufficient cpu, 1 node(s) had untolerated taint…` |
 | Readiness | `Readiness probe failed: HTTP probe failed with statuscode: 503` |
+| Límite menor que la request | `must be less than or equal to memory limit` |
+| Label repetida | `error: 'entorno' already has a value (pruebas), and --overwrite is false` |
 | Root prohibido | `container has runAsNonRoot and image will run as root` |
 | Pod Security | `violates PodSecurity "restricted:latest": …` |
 | PDB | `Cannot evict pod as it would violate the pod's disruption budget.` |

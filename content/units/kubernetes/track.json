@@ -12,6 +12,18 @@
     {
       "id": "kubernetes.m1",
       "file": "m1-fundamentos.json"
+    },
+    {
+      "id": "kubernetes.m2",
+      "file": "m2-pods-deployments.json"
+    },
+    {
+      "id": "kubernetes.m3",
+      "file": "m3-services-config.json"
+    },
+    {
+      "id": "kubernetes.m4",
+      "file": "m4-diagnostico.json"
     }
   ],
   "interviews": {
