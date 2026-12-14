@@ -290,7 +290,7 @@ describe('mensajes literales que cita el contenido', () => {
     expect(sh('kubectl label pod web-2 entorno=prod')).toBe("error: 'entorno' already has a value (pruebas), and --overwrite is false");
   });
   it('lo que aún no está se dice, no se finge', () => {
-    expect(lab().sh('kubectl get hpa')).toMatch(/^\(simulación\)/);
+    expect(lab().sh('kubectl cp a b')).toMatch(/^\(simulación\)/);
     expect(lab().sh('kubectl edit deploy web')).toMatch(/^\(simulación\)/);
   });
 });

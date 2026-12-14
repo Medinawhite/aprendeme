@@ -1,8 +1,8 @@
 /** StatefulSet, DaemonSet, Job y CronJob (kubernetes-spec §4.5). */
 import type { NodeDef } from './data';
-import { createPod, podView } from './kubelet';
+import { podView, spawnPod } from './kubelet';
 import { podReady } from './net';
-import { addObj, byUid, clone, EPOCH, find, list, ownedBy, record, removeObj, suffix, templateHash, type Json, type K8sState, type Obj } from './state';
+import { addObj, byUid, clone, EPOCH, find, list, ownedBy, record, removeObj, templateHash, type Json, type K8sState, type Obj } from './state';
 import { defaultClaim } from './storage';
 
 const REV = 'controller-revision-hash';
@@ -16,7 +16,7 @@ export const ownPods = (s: K8sState, o: Obj): Obj[] => ownedBy(s, o.metadata.uid
 const ordinal = (pod: Obj): number => Number(/-(\d+)$/.exec(pod.metadata.name)![1]);
 
 /** Crea el Pod número `i`, con su nombre fijo y un PVC por plantilla. Los PVC no tienen dueño: sobreviven. */
-function createMember(s: K8sState, o: Obj, i: number): void {
+function createMember(s: K8sState, o: Obj, i: number): boolean {
   const { name, namespace } = o.metadata;
   const podName = `${name}-${i}`;
   const templates = (o.spec.volumeClaimTemplates ?? []) as Json[];
@@ -29,12 +29,14 @@ function createMember(s: K8sState, o: Obj, i: number): void {
   const spec = clone(o.spec.template.spec);
   const own = templates.map((t) => t.metadata.name);
   if (own.length) spec.volumes = [...templates.map((t) => ({ name: t.metadata.name, persistentVolumeClaim: { claimName: `${t.metadata.name}-${podName}` } })), ...((spec.volumes ?? []) as Json[]).filter((v) => !own.includes(v.name))];
-  createPod(s, {
-    name: podName, namespace: namespace!, owner: o.metadata.uid, annotations: clone(o.spec.template.metadata?.annotations),
+  const pod = spawnPod(s, o, {
+    prefix: podName, name: podName, annotations: clone(o.spec.template.metadata?.annotations),
     labels: { ...o.spec.template.metadata?.labels, 'apps.kubernetes.io/pod-index': String(i), [REV]: revisionName(o), 'statefulset.kubernetes.io/pod-name': podName },
     spec: { ...spec, hostname: podName, ...(o.spec.serviceName ? { subdomain: o.spec.serviceName } : {}) },
-  });
+  }, 'statefulset-controller');
+  if (!pod) return false;
   record(s, o, 'Normal', 'SuccessfulCreate', `create Pod ${podName} in StatefulSet ${name} successful`, 'statefulset-controller');
+  return true;
 }
 
 function dropMember(s: K8sState, o: Obj, pod: Obj): void {
@@ -53,10 +55,11 @@ export function statefulSets(s: K8sState): boolean {
     for (let i = 0; i < n && !blocked; i++) {
       const pod = pods.get(i);
       if (!pod) {
-        createMember(s, o, i);
-        changed = true;
+        const created = createMember(s, o, i);
+        changed = created || changed;
+        if (!created) blocked = true;
       }
-      if (!parallel) blocked = !pod || !podReady(s, pod);
+      if (!parallel && !blocked) blocked = !pod || !podReady(s, pod);
     }
     if (blocked) continue;
     const extra = [...pods.keys()].filter((i) => i >= n).sort((a, b) => b - a);
@@ -111,7 +114,8 @@ export function daemonSets(s: K8sState): boolean {
     }
     const covered = ownPods(s, o).map(pinOf);
     for (const node of nodes.filter((n) => !covered.includes(n))) {
-      const pod = createPod(s, { name: `${o.metadata.name}-${suffix(s.rng, 5)}`, namespace: o.metadata.namespace!, owner: o.metadata.uid, annotations: clone(o.spec.template.metadata?.annotations), labels: { ...o.spec.template.metadata?.labels, [REV]: revisionName(o), 'pod-template-generation': String(o.metadata.generation) }, spec: clone(o.spec.template.spec) });
+      const pod = spawnPod(s, o, { prefix: `${o.metadata.name}-`, annotations: clone(o.spec.template.metadata?.annotations), labels: { ...o.spec.template.metadata?.labels, [REV]: revisionName(o), 'pod-template-generation': String(o.metadata.generation) }, spec: clone(o.spec.template.spec) }, 'daemonset-controller');
+      if (!pod) break;
       s.rt[pod.metadata.uid]!.pin = node;
       record(s, o, 'Normal', 'SuccessfulCreate', `Created pod: ${pod.metadata.name}`, 'daemonset-controller');
       changed = true;
@@ -179,7 +183,8 @@ export function jobs(s: K8sState): boolean {
       if (failed && s.clock < lastFail + Math.min(360, 10 * 2 ** (failed - 1))) continue;
       const { uid, name } = o.metadata;
       for (let i = active; i < Math.min(o.spec.parallelism ?? 1, completions - succeeded); i++) {
-        const pod = createPod(s, { name: `${name}-${suffix(s.rng, 5)}`, namespace: o.metadata.namespace!, owner: uid, annotations: clone(o.spec.template.metadata?.annotations), labels: { ...o.spec.template.metadata?.labels, 'batch.kubernetes.io/controller-uid': uid, 'batch.kubernetes.io/job-name': name, 'controller-uid': uid, 'job-name': name }, spec: clone(o.spec.template.spec) });
+        const pod = spawnPod(s, o, { prefix: `${name}-`, annotations: clone(o.spec.template.metadata?.annotations), labels: { ...o.spec.template.metadata?.labels, 'batch.kubernetes.io/controller-uid': uid, 'batch.kubernetes.io/job-name': name, 'controller-uid': uid, 'job-name': name }, spec: clone(o.spec.template.spec) }, 'job-controller');
+        if (!pod) break;
         record(s, o, 'Normal', 'SuccessfulCreate', `Created pod: ${pod.metadata.name}`, 'job-controller');
         changed = true;
       }

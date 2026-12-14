@@ -7,12 +7,14 @@ import type { UnitPlugin } from '@core/units';
 import { applyObject, checkManifest, parseManifest } from './api';
 import { kubernetesChecks } from './checks';
 import { contextFor, leaveHint, sessionPrompt } from './commands/container';
+import { helmCommands } from './commands/helm';
 import { endSession, kubectlCommands, sessionLine } from './commands/kubectl';
 import { hostCommands, runLine } from './commands/shell';
 import { advance, settle } from './controllers';
+import { addRepo } from './gitops';
 import { clusters, kinds, type NodeDef } from './data';
 import { newContainer } from './kubelet';
-import { addObj, clone, find, list, type K8sState } from './state';
+import { addNamespace, addObj, clone, find, list, type K8sState } from './state';
 import { createClasses } from './storage';
 
 const PROMPT = 'dev@aprendeme:~/lab$ ';
@@ -22,6 +24,12 @@ interface Setup {
   namespace?: string;
   manifests?: string[];
   nodes?: Partial<NodeDef>[];
+  /** Uso de CPU de cada Deployment, en % del request de sus Pods. */
+  load?: Record<string, number>;
+  /** Repositorio Git → carpeta del lab que es su copia de trabajo. */
+  git?: Record<string, string>;
+  /** Comandos ya ejecutados, después de los manifiestos: releases de Helm instaladas, builds… */
+  commands?: string[];
 }
 
 /** Segundos entre un manifiesto del `setup` y el siguiente, y los que pasan antes de empezar. */
@@ -34,27 +42,37 @@ function createState(setup: unknown, files: Record<string, string>): K8sState {
   const cluster = clusters[kind];
   if (!cluster) throw new Error(`simulador: no existe el clúster "${kind}"`);
   const s: K8sState = {
-    kind, cluster, nodes: clone(cluster.nodes), objs: [], rt: {}, applied: {}, disks: {}, jobs: {}, cronRuns: {}, files: Object.fromEntries(Object.entries(files).map(([p, t]) => [normalizePath(p), t])),
+    kind, cluster, nodes: clone(cluster.nodes), objs: [], rt: {}, applied: {}, disks: {}, jobs: {}, cronRuns: {}, hits: 0, load: {}, hpa: {}, releases: [], git: {}, apps: {}, files: Object.fromEntries(Object.entries(files).map(([p, t]) => [normalizePath(p), t])),
     namespace: cfg.namespace ?? 'default', contexts: [{ ...cluster.context, ...(cfg.namespace ? { namespace: cfg.namespace } : {}) }], currentContext: cluster.context.name,
     clusterEvents: [], forwards: [], session: null, clock: -cluster.ageDays * 86400, rng: createRng(JSON.stringify({ setup, files: Object.keys(files).sort() })), ipCount: 0, history: [], emitted: [],
   };
   if (cfg.nodes) s.nodes = cfg.nodes.map((n, i) => ({ ...clone(cluster.nodes[Math.min(i + 1, cluster.nodes.length - 1)]!), ip: `10.0.0.${11 + i}`, ...n, labels: { 'kubernetes.io/hostname': n.name ?? `worker-${i + 1}`, 'kubernetes.io/os': 'linux', ...n.labels }, taints: n.taints ?? [] }));
-  for (const name of cluster.namespaces) addObj(s, { apiVersion: 'v1', kind: 'Namespace', metadata: { name, labels: { 'kubernetes.io/metadata.name': name } } });
+  for (const name of cluster.namespaces) addNamespace(s, name);
   addObj(s, { apiVersion: 'v1', kind: 'Service', metadata: { name: 'kubernetes', namespace: 'default' }, spec: { type: 'ClusterIP', clusterIP: '10.96.0.1', ports: [{ name: 'https', port: 443, protocol: 'TCP', targetPort: 6443 }] } });
   for (const p of cluster.systemPods.filter((x) => s.nodes.some((n) => n.name === x.node))) {
     const name = p.image.split('/').pop()!.split(':')[0]!;
-    const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: p.name, namespace: 'kube-system', labels: { 'k8s-app': name } }, spec: { containers: [{ name, image: p.image }], nodeName: p.node } });
+    const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: p.name, namespace: 'kube-system', labels: { 'k8s-app': name === 'coredns' ? 'kube-dns' : name } }, spec: { containers: [{ name, image: p.image }], nodeName: p.node } });
     s.rt[pod.metadata.uid] = { fixed: true, scheduledAt: s.clock, ip: s.nodes.find((n) => n.name === p.node)!.ip, containers: [{ ...newContainer(name, false), state: 'running', startedAt: s.clock, started: true }] };
   }
   createClasses(s);
+  for (const o of cluster.objects) addObj(s, clone(o));
   s.clock = 0;
-  if (cfg.namespace && !find(s, 'Namespace', undefined, cfg.namespace)) addObj(s, { apiVersion: 'v1', kind: 'Namespace', metadata: { name: cfg.namespace, labels: { 'kubernetes.io/metadata.name': cfg.namespace } } });
+  if (cfg.namespace && !find(s, 'Namespace', undefined, cfg.namespace)) addNamespace(s, cfg.namespace);
+  for (const [url, dir] of Object.entries(cfg.git ?? {})) addRepo(s, url, dir);
   cfg.manifests?.forEach((text, i) => {
     if (i) advance(s, SETUP_GAP);
     for (const doc of parseManifest(text, 'setup')) applyObject(s, checkManifest(doc, 'setup'), s.namespace, 'setup');
     settle(s);
   });
-  if (cfg.manifests?.length) advance(s, SETUP_AGE);
+  for (const line of cfg.commands ?? []) {
+    runLine(s, line);
+    advance(s, SETUP_GAP);
+  }
+  if (cfg.manifests?.length || cfg.commands?.length) advance(s, SETUP_AGE);
+  for (const [key, pct] of Object.entries(cfg.load ?? {})) {
+    const [ns, name] = key.includes('/') ? (key.split('/') as [string, string]) : [s.namespace, key];
+    s.load[`${ns}/${name}`] = pct * (find(s, 'Deployment', ns, name)?.spec.replicas ?? 1);
+  }
   s.emitted = [];
   return s;
 }
@@ -79,9 +97,11 @@ function run(s: K8sState, line: string): SimResult {
 
 const SUBS: Record<string, string[]> = {
   create: ['namespace', 'deployment', 'configmap', 'secret', 'service', 'job', 'cronjob'], rollout: ['status', 'history', 'undo', 'restart'], set: ['image', 'env', 'resources'],
-  config: ['get-contexts', 'current-context', 'use-context', 'set-context', 'view'], top: ['pod', 'node'],
+  config: ['get-contexts', 'current-context', 'use-context', 'set-context', 'view'], top: ['pod', 'node'], auth: ['can-i', 'whoami'],
 };
 const FLAGS = ['--namespace=', '--all-namespaces', '--show-labels', '--selector=', '--image=', '--replicas=', '--previous', '--from-literal=', '--port=', '--target-port=', '--overwrite', '--sort-by=.lastTimestamp', '--dry-run=client', '--restart=Never', '--schedule=', '--from=', '--for=condition='];
+
+const HELM_FLAGS = ['--namespace', '--create-namespace', '--set', '--values', '--wait', '--timeout', '--install', '--rollback-on-failure', '--dry-run', '--revision'];
 
 function complete(s: K8sState, partial: string): string[] {
   const words = partial.split(/\s+/);
@@ -90,7 +110,8 @@ function complete(s: K8sState, partial: string): string[] {
   let pool: string[];
   if (s.session) pool = ['ls', 'cat', 'echo', 'touch', 'mkdir', 'rm', 'df', 'env', 'curl', 'wget', 'nslookup', 'nc', 'whoami', 'id', 'exit'];
   else if (words.length === 1) pool = hostCommands;
-  else if (!['kubectl', 'k'].includes(words[0]!)) pool = Object.keys(s.files);
+  else if (words[0] === 'helm') pool = words.length === 2 ? helmCommands : last.startsWith('-') ? HELM_FLAGS : [...s.releases.map((r) => r.name), ...Object.keys(s.files).filter((f) => f.endsWith('Chart.yaml')).map((f) => `./${f.slice(0, -11)}`), ...Object.keys(s.files)];
+  else if (!['kubectl', 'k', 'oc'].includes(words[0]!)) pool = Object.keys(s.files);
   else if (words.length === 2) pool = kubectlCommands;
   else if (last.startsWith('--')) pool = FLAGS;
   else if (['-n', '--namespace'].includes(words.at(-2)!)) pool = list(s, 'Namespace').map((o) => o.metadata.name);

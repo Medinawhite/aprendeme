@@ -23,7 +23,11 @@
         "/docker-entrypoint.sh: Configuration complete; ready for start up",
         "[notice] 1#1: nginx/1.27.0",
         "[notice] 1#1: start worker processes"
-      ]
+      ],
+      "writesTo": [
+        "/var/cache/nginx/client_temp"
+      ],
+      "writeError": "nginx: [emerg] mkdir() \"${path}\" failed (${reason})"
     },
     {
       "ref": "nginx:1.28",
@@ -48,7 +52,11 @@
         "/docker-entrypoint.sh: Configuration complete; ready for start up",
         "[notice] 1#1: nginx/1.28.0",
         "[notice] 1#1: start worker processes"
-      ]
+      ],
+      "writesTo": [
+        "/var/cache/nginx/client_temp"
+      ],
+      "writeError": "nginx: [emerg] mkdir() \"${path}\" failed (${reason})"
     },
     {
       "ref": "nginx:1.27-alpine",
@@ -73,7 +81,11 @@
         "/docker-entrypoint.sh: Configuration complete; ready for start up",
         "[notice] 1#1: nginx/1.27-alpine.0",
         "[notice] 1#1: start worker processes"
-      ]
+      ],
+      "writesTo": [
+        "/var/cache/nginx/client_temp"
+      ],
+      "writeError": "nginx: [emerg] mkdir() \"${path}\" failed (${reason})"
     },
     {
       "ref": "httpd:2.4",
@@ -132,7 +144,11 @@
         "PostgreSQL init process complete; ready for start up.",
         "LOG:  listening on IPv4 address \"0.0.0.0\", port 5432",
         "LOG:  database system is ready to accept connections"
-      ]
+      ],
+      "writesTo": [
+        "/var/lib/postgresql/data"
+      ],
+      "writeError": "mkdir: cannot create directory \"${path}\": ${reason}"
     },
     {
       "ref": "busybox:1.36",
@@ -345,6 +361,136 @@
           "Copia completada"
         ]
       }
+    },
+    {
+      "ref": "nginxinc/nginx-unprivileged:1.27",
+      "port": 8080,
+      "memoryMB": 8,
+      "cpuM": 1,
+      "os": "debian",
+      "uid": 101,
+      "shell": "bash",
+      "tools": [
+        "curl"
+      ],
+      "docRoot": "/usr/share/nginx/html",
+      "http": {
+        "/": "<h1>Welcome to nginx!</h1>"
+      },
+      "files": {
+        "/etc/nginx/conf.d/default.conf": "server {\n    listen       8080;\n    server_name  localhost;\n\n    location / {\n        root   /usr/share/nginx/html;\n        index  index.html index.htm;\n    }\n}\n",
+        "/usr/share/nginx/html/index.html": "<h1>Welcome to nginx!</h1>\n"
+      },
+      "logs": [
+        "/docker-entrypoint.sh: Configuration complete; ready for start up",
+        "[notice] 1#1: nginx/1.27.0",
+        "[notice] 1#1: start worker processes"
+      ],
+      "writesTo": [
+        "/tmp/nginx.pid"
+      ],
+      "writeError": "nginx: [emerg] open() \"${path}\" failed (${reason})",
+      "groupWritable": true
+    },
+    {
+      "ref": "ghcr.io/acme/pedidos:1.0",
+      "port": 3000,
+      "memoryMB": 48,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/api": "{\"servicio\":\"pedidos\"}",
+        "/api/pedidos": "[{\"id\":1,\"total\":42}]",
+        "/healthz": "ok"
+      },
+      "logs": [
+        "Pedidos escuchando en :3000"
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/vigia:1.0",
+      "port": null,
+      "memoryMB": 12,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": null,
+      "logs": [
+        "Vigilando los Pods de ${NAMESPACE}"
+      ],
+      "startLogs": [
+        "Conectando con el API server..."
+      ],
+      "needs": [
+        {
+          "verb": "list",
+          "resource": "pods",
+          "group": ""
+        }
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/desplegador:1.0",
+      "port": null,
+      "memoryMB": 20,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": null,
+      "logs": [
+        "Escuchando en :3000"
+      ],
+      "startLogs": [
+        "Actualizando el Deployment web..."
+      ],
+      "oneshot": {
+        "seconds": 3,
+        "code": 0,
+        "logs": [
+          "deployment.apps/web patched",
+          "Despliegue terminado"
+        ]
+      },
+      "needs": [
+        {
+          "verb": "patch",
+          "resource": "deployments",
+          "group": "apps"
+        }
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/api:1.1",
+      "port": 3000,
+      "memoryMB": 48,
+      "cpuM": 3,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": {
+        "/": "{\"status\":\"ok\",\"version\":\"1.1\"}",
+        "/healthz": "ok",
+        "/ready": "ok"
+      },
+      "logs": [
+        "API 1.1 escuchando en :3000"
+      ]
     }
   ]
 }

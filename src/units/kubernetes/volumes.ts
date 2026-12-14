@@ -1,6 +1,7 @@
 /** Ficheros y volúmenes de un contenedor: qué se ve en cada ruta, quién lo guarda y cuánto dura. */
 import { normalizePath } from '@core/sim';
 import { findImage } from './data';
+import { identity } from './security';
 import { decode64, find, type ContainerRt, type Json, type K8sState, type Obj } from './state';
 
 export const specOf = (pod: Obj, c: ContainerRt): Json =>
@@ -99,6 +100,11 @@ export function writeFile(s: K8sState, pod: Obj, c: ContainerRt, path: string, t
     disk.files[keyIn(m, path)] = full;
     disk.writers[keyIn(m, path)] = pod.metadata.uid;
   } else {
+    const spec = specOf(pod, c);
+    if (spec.securityContext?.readOnlyRootFilesystem) return 'Read-only file system';
+    const img = findImage(spec.image);
+    const { uid, gid } = identity(pod.spec, spec, img);
+    if (uid !== 0 && !(gid === 0 && img?.groupWritable) && !/^\/(tmp|var\/tmp|home|data|dev)\//.test(path)) return 'Permission denied';
     c.fs[path] = full;
     c.removed = c.removed.filter((p) => p !== path);
   }
@@ -113,6 +119,21 @@ export function removeFile(s: K8sState, pod: Obj, c: ContainerRt, path: string):
   else {
     delete c.fs[path];
     c.removed.push(path);
+  }
+  return undefined;
+}
+
+/** Primera ruta en la que la imagen necesita escribir y no puede: disco de solo lectura o falta de permisos. */
+export function writeProblem(s: K8sState, pod: Obj, c: ContainerRt): { path: string; reason: string } | undefined {
+  const spec = specOf(pod, c);
+  const img = findImage(spec.image);
+  const { uid, gid } = identity(pod.spec, spec, img);
+  const mounts = mountsOf(s, pod, c);
+  for (const path of img?.writesTo ?? []) {
+    const m = mountFor(mounts, path);
+    if (m && !m.readOnly) continue;
+    if (m?.readOnly || spec.securityContext?.readOnlyRootFilesystem) return { path, reason: '30: Read-only file system' };
+    if (uid !== 0 && uid !== img!.uid && !(gid === 0 && img!.groupWritable) && !path.startsWith('/tmp')) return { path, reason: '13: Permission denied' };
   }
   return undefined;
 }

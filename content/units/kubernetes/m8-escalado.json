@@ -1,0 +1,800 @@
+{
+  "id": "kubernetes.m8",
+  "unit": "kubernetes",
+  "title": "Escalado y scheduling",
+  "level": "M",
+  "summary": "Ajustar las copias a la carga, decidir en qué nodo corre cada cosa y hacer mantenimiento sin cortar el servicio.",
+  "lessons": [
+    {
+      "id": "kubernetes.m8.l1",
+      "title": "HPA",
+      "level": "M",
+      "minutes": 12,
+      "tags": [
+        "hpa",
+        "autoscaling",
+        "requests"
+      ],
+      "context": "Pagar diez copias toda la noche por si acaso, o que la web se caiga el día de la oferta. El HPA es la salida de ese dilema.",
+      "steps": [
+        {
+          "id": "kubernetes.m8.l1.s1",
+          "type": "theory",
+          "title": "Más carga, más copias",
+          "body": "El **HorizontalPodAutoscaler** (HPA) cambia el número de réplicas de un Deployment según una métrica, normalmente la CPU. Cada 15 segundos mide y calcula:\n\n`réplicas = réplicas actuales × uso actual / uso objetivo`, redondeando hacia arriba.\n\nCon 2 copias al 120 % y un objetivo del 60 %: 2 × 120 / 60 = **4**.\n\nSiempre respeta un **mínimo** y un **máximo**. El máximo te protege de una factura sorpresa, y el mínimo, de quedarte con una sola copia.",
+          "diagram": "hpa-loop.svg"
+        },
+        {
+          "id": "kubernetes.m8.l1.s2",
+          "type": "mcq",
+          "prompt": "Hay 3 réplicas al 90 % de CPU y el objetivo es el 60 %. ¿Cuántas pondrá el HPA?",
+          "options": [
+            "4",
+            "5",
+            "6",
+            "3: todavía caben"
+          ],
+          "answer": 1,
+          "explain": "3 × 90 / 60 = 4,5, y redondea hacia arriba. Si el máximo fuera 4, se quedaría en 4."
+        },
+        {
+          "id": "kubernetes.m8.l1.s3",
+          "type": "theory",
+          "title": "El porcentaje es sobre la request",
+          "body": "¿El 60 % de **qué**? De la **request** de CPU de cada contenedor. Sin request no hay porcentaje: el HPA muestra `<unknown>` y **no escala**. Es el fallo más frecuente.\n\nTambién necesita **Metrics Server**, el mismo componente que usa `kubectl top`.\n\nSe crea con `kubectl autoscale`. En guías anteriores a 2025 verás `--cpu-percent=60`, la forma antigua de `--cpu=60%`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl autoscale deployment blog --cpu=60% --min=2 --max=8\nkubectl get hpa blog"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l1.s4",
+          "type": "predict",
+          "prompt": "Creas un HPA para un Deployment cuyos contenedores no tienen requests de CPU. ¿Qué ves al rato?",
+          "command": "kubectl get hpa web",
+          "options": [
+            "NAME   REFERENCE        TARGETS              MINPODS   MAXPODS   REPLICAS   AGE\nweb    Deployment/web   cpu: 0%/60%          2         8         2          3m",
+            "NAME   REFERENCE        TARGETS              MINPODS   MAXPODS   REPLICAS   AGE\nweb    Deployment/web   cpu: 100%/60%        2         8         8          3m",
+            "Error from server (NotFound): horizontalpodautoscalers.autoscaling \"web\" not found",
+            "NAME   REFERENCE        TARGETS              MINPODS   MAXPODS   REPLICAS   AGE\nweb    Deployment/web   cpu: <unknown>/60%   2         8         2          3m"
+          ],
+          "answer": 3,
+          "explain": "No sabe calcular el porcentaje. `kubectl describe hpa` lo dice claro: `missing request for cpu`."
+        },
+        {
+          "id": "kubernetes.m8.l1.s5",
+          "type": "fill",
+          "prompt": "Crea un HPA para `web`, entre 2 y 6 copias, con objetivo del 70 %:",
+          "template": "kubectl autoscale deployment web --cpu=70% --min=2 ___=6",
+          "answers": [
+            "--max"
+          ],
+          "explain": "`--max` es obligatorio. Sin un techo, un pico o un ataque te llenarían el clúster."
+        },
+        {
+          "id": "kubernetes.m8.l1.s6",
+          "type": "theory",
+          "title": "Sube rápido, baja despacio",
+          "body": "Al **crecer**, el HPA actúa enseguida. Para **encoger** espera 5 minutos con la carga baja, y así no quita copias que va a volver a necesitar al momento.\n\nDos cosas que conviene tener claras:\n\n- Con un HPA, quita `replicas` del manifiesto. Si no, cada `apply` deshace lo que el HPA había decidido.\n- Más copias no arreglan cualquier cosa. Si el cuello de botella es la base de datos, solo la ahogas antes.\n\nCuando no quedan nodos con sitio, los Pods nuevos se quedan en `Pending`. Añadir **nodos** es trabajo de otro: el *cluster autoscaler*."
+        },
+        {
+          "id": "kubernetes.m8.l1.s7",
+          "type": "truefalse",
+          "prompt": "Si la carga baja de golpe, el HPA elimina las copias sobrantes en pocos segundos.",
+          "answer": false,
+          "explain": "Espera 5 minutos por defecto. Se puede ajustar en `behavior`, pero el margen tiene su motivo."
+        },
+        {
+          "id": "kubernetes.m8.l1.s8",
+          "type": "mcq",
+          "prompt": "Tienes un HPA entre 2 y 10, y `replicas: 2` en el YAML. Cada despliegue hay un bajón de rendimiento. ¿Por qué?",
+          "options": [
+            "El `apply` vuelve a poner 2 copias y el HPA tiene que escalar otra vez",
+            "El HPA se borra en cada despliegue",
+            "Metrics Server se reinicia",
+            "La imagen nueva pesa más"
+          ],
+          "answer": 0,
+          "explain": "Dos dueños para el mismo campo. Quita `replicas` del manifiesto y que mande el HPA."
+        },
+        {
+          "id": "kubernetes.m8.l1.s9",
+          "type": "lab",
+          "title": "Que escale sola",
+          "mode": "guided",
+          "brief": "**`api`** tiene una sola copia y va muy forzada. Mira su consumo con `kubectl top` y crea un HPA que la mantenga al **60 %** de CPU, entre **1** y **5** copias. Espera a que reaccione.",
+          "goals": [
+            {
+              "text": "Mira cuánta CPU consume",
+              "check": {
+                "ran": "^kubectl top (pods?|po)\\b"
+              }
+            },
+            {
+              "text": "Hay un HPA para `api` con objetivo del 60 %, entre 1 y 5",
+              "check": {
+                "resource": {
+                  "kind": "HorizontalPodAutoscaler",
+                  "match": {
+                    "spec.scaleTargetRef.name": "api",
+                    "spec.maxReplicas": 5,
+                    "spec.metrics.0.resource.target.averageUtilization": 60
+                  }
+                }
+              }
+            },
+            {
+              "text": "`api` llega a 3 copias listas",
+              "check": {
+                "workload": {
+                  "name": "api",
+                  "ready": 3
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl top pod` mide en milicores; `kubectl describe deploy api` te dice cuánto reserva cada copia.",
+            "`kubectl autoscale deployment api --cpu=60% --min=1 --max=5`",
+            "`kubectl get hpa -w` enseña cómo baja el porcentaje según llegan copias."
+          ],
+          "solution": [
+            "kubectl top pod",
+            "kubectl autoscale deployment api --cpu=60% --min=1 --max=5",
+            "kubectl get hpa -w",
+            "kubectl get pods"
+          ],
+          "outro": "Una copia al 180 % son tres al 60 %. La cuenta de la primera tarjeta, hecha por el clúster.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n          resources:\n            requests:\n              cpu: 100m\n              memory: 64Mi\n"
+            ],
+            "load": {
+              "api": 180
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m8.l2",
+      "title": "Cómo elige nodo el scheduler",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "scheduler",
+        "nodeSelector",
+        "requests"
+      ],
+      "context": "«¿Por qué ha caído en ese nodo?» Siempre hay un motivo, y casi siempre está en una línea de los eventos.",
+      "steps": [
+        {
+          "id": "kubernetes.m8.l2.s1",
+          "type": "theory",
+          "title": "Descartar y puntuar",
+          "body": "Cuando aparece un Pod sin nodo, el **scheduler** decide en dos pasos:\n\n1. **Filtrar**: descarta los nodos que no sirven. Sin CPU o memoria libre, sin la label pedida, con un taint…\n2. **Puntuar**: entre los que quedan, elige el mejor, procurando repartir.\n\nLo que mira es la suma de las **requests**, no el consumo real. Un nodo puede estar al 10 % de uso y «lleno» porque sus Pods han reservado todo.\n\nUna vez colocado, el Pod **no se mueve**. Si luego aparece un nodo mejor, se queda donde está."
+        },
+        {
+          "id": "kubernetes.m8.l2.s2",
+          "type": "mcq",
+          "prompt": "Un nodo tiene 4 CPU y consume 0,5. Sus Pods reservan en total 3,8. ¿Cabe un Pod que pide `cpu: 500m`?",
+          "options": [
+            "Sí, sobran 3,5 CPU",
+            "Sí, pero irá más lento",
+            "No: solo quedan 0,2 CPU sin reservar",
+            "Depende de la memoria que use"
+          ],
+          "answer": 2,
+          "explain": "Cuentan las reservas. Requests infladas dejan nodos vacíos que nadie puede usar."
+        },
+        {
+          "id": "kubernetes.m8.l2.s3",
+          "type": "truefalse",
+          "prompt": "Si añades un nodo nuevo, Kubernetes mueve a él parte de los Pods para equilibrar.",
+          "answer": false,
+          "explain": "Los que ya corren no se mueven. El nodo se irá llenando con los Pods que se creen a partir de entonces."
+        },
+        {
+          "id": "kubernetes.m8.l2.s4",
+          "type": "theory",
+          "title": "Elegir con labels",
+          "body": "La forma más sencilla de pedir un nodo concreto es **`nodeSelector`**: el Pod solo irá a nodos que tengan esa label.\n\nPrimero etiquetas el nodo y después lo pides en el `spec` del Pod:\n\n`kubectl label node nodo-3 gpu=si`\n\nEs un requisito, no una preferencia: si ningún nodo la tiene, el Pod se queda en `Pending`.\n\nEvita usar `nodeName`, que fija el nodo por su nombre y se salta al scheduler: ni comprueba si cabe.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  nodeSelector:\n    gpu: si\n  containers:\n    - name: modelo\n      image: registro.example.com/modelo:2.0"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l2.s5",
+          "type": "spot-bug",
+          "prompt": "El nodo tiene la label `disco=ssd`, pero el Pod no se programa. ¿Qué línea falla?",
+          "lang": "yaml",
+          "code": "spec:\n  nodeSelector:\n    disk: ssd\n  containers:\n    - name: db\n      image: postgres:16",
+          "answerLine": 3,
+          "explain": "La clave es `disco`, no `disk`. Como siempre con las labels, nadie te avisa de la errata: solo ves `Pending`."
+        },
+        {
+          "id": "kubernetes.m8.l2.s6",
+          "type": "theory",
+          "title": "Leer un Pending",
+          "body": "El scheduler explica por qué ha descartado **cada** nodo, en los eventos del Pod:\n\n`0/3 nodes are available: 1 node(s) had untolerated taint(s), 2 Insufficient cpu`\n\nLéelo como una suma: de 3 nodos, uno tiene un taint y a dos les falta CPU. Los motivos más habituales:\n\n- `Insufficient cpu` o `memory`: no queda sitio sin reservar.\n- `didn't match Pod's node affinity/selector`: ningún nodo con esa label.\n- `untolerated taint(s)`: el nodo rechaza ese Pod.\n\n`kubectl describe node` enseña, al final, cuánto hay reservado.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl describe pod -l app=blog\nkubectl describe node nodo-1"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l2.s7",
+          "type": "mcq",
+          "prompt": "El evento dice `0/4 nodes are available: 1 node(s) had untolerated taint(s), 3 node(s) didn't match Pod's node affinity/selector`. ¿Qué revisas?",
+          "options": [
+            "La CPU libre de los nodos",
+            "Las labels de los nodos y el `nodeSelector`",
+            "La imagen del contenedor",
+            "El Service"
+          ],
+          "answer": 1,
+          "explain": "Tres de cuatro se descartan por la label. `kubectl get nodes --show-labels` y a comparar."
+        },
+        {
+          "id": "kubernetes.m8.l2.s8",
+          "type": "lab",
+          "title": "Un disco rápido para la caché",
+          "mode": "editor",
+          "brief": "**`worker-2`** tiene un disco SSD, pero el clúster no lo sabe. Etiquétalo con **`disco=ssd`**, completa `deployment.yaml` para que **`cache`** solo vaya a nodos con esa label y comprueba dónde ha caído.",
+          "goals": [
+            {
+              "text": "`worker-2` tiene la label `disco=ssd`",
+              "check": {
+                "resource": {
+                  "kind": "Node",
+                  "name": "worker-2",
+                  "match": {
+                    "metadata.labels.disco": "ssd"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`cache` lo pide con `nodeSelector`",
+              "check": {
+                "resource": {
+                  "kind": "Deployment",
+                  "name": "cache",
+                  "match": {
+                    "spec.template.spec.nodeSelector.disco": "ssd"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Corre en `worker-2`",
+              "check": {
+                "all": [
+                  {
+                    "pod": {
+                      "selector": "app=cache",
+                      "node": "worker-2",
+                      "ready": true
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "cache",
+                      "match": {
+                        "spec.template.spec.nodeSelector.disco": "ssd"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Las labels de un nodo se ponen igual que las de un Pod: `kubectl label node …`.",
+            "`nodeSelector` va en el `spec` del Pod, a la altura de `containers`.",
+            "`kubectl get pods -o wide` enseña el nodo."
+          ],
+          "solution": [
+            "kubectl label node worker-2 disco=ssd",
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/cache",
+            "kubectl get pods -o wide"
+          ],
+          "outro": "Prueba a quitar la label con `kubectl label node worker-2 disco-`: el Pod sigue donde está. Solo se comprueba al colocarlo.",
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cache\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: cache\n  template:\n    metadata:\n      labels:\n        app: cache\n    spec:\n      # aquí: solo en nodos con la label disco=ssd\n      containers:\n        - name: cache\n          image: redis:7\n          resources:\n            requests:\n              cpu: 100m\n              memory: 64Mi\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cache\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: cache\n  template:\n    metadata:\n      labels:\n        app: cache\n    spec:\n      nodeSelector:\n        disco: ssd\n      containers:\n        - name: cache\n          image: redis:7\n          resources:\n            requests:\n              cpu: 100m\n              memory: 64Mi\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m8.l3",
+      "title": "Taints, tolerations y affinity",
+      "level": "M",
+      "minutes": 12,
+      "tags": [
+        "taint",
+        "toleration",
+        "affinity"
+      ],
+      "context": "Una máquina cara con GPU llena de webs que no la usan. Hay que saber echar a unos y atraer a otros.",
+      "steps": [
+        {
+          "id": "kubernetes.m8.l3.s1",
+          "type": "theory",
+          "title": "El nodo también elige",
+          "body": "Con `nodeSelector`, el Pod escoge nodo. Los **taints** son lo contrario: el **nodo** rechaza Pods.\n\n- Un **taint** en el nodo dice «aquí no entra nadie».\n- Una **toleration** en el Pod dice «a mí eso no me importa».\n\nEl efecto marca la dureza:\n\n- `NoSchedule`: no entran Pods nuevos. Los que ya estaban, siguen.\n- `PreferNoSchedule`: mejor que no, pero si no hay otro sitio, vale.\n- `NoExecute`: además **expulsa** a los que ya estaban.\n\nEs lo que usa Kubernetes para proteger el plano de control.",
+          "diagram": "taints-affinity.svg",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl taint nodes nodo-3 gpu=si:NoSchedule\n\n# en el spec del Pod\ntolerations:\n  - key: gpu\n    operator: Equal\n    value: \"si\"\n    effect: NoSchedule"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l3.s2",
+          "type": "mcq",
+          "prompt": "Pones el taint `gpu=si:NoSchedule` en un nodo que ya tiene 4 Pods sin toleration. ¿Qué pasa con ellos?",
+          "options": [
+            "Siguen corriendo en el nodo",
+            "Se expulsan en 30 segundos",
+            "Pasan a `Pending`",
+            "Se mueven a otro nodo"
+          ],
+          "answer": 0,
+          "explain": "`NoSchedule` solo afecta a los nuevos. Para vaciarlo haría falta `NoExecute`, o un `drain`."
+        },
+        {
+          "id": "kubernetes.m8.l3.s3",
+          "type": "truefalse",
+          "prompt": "Un Pod con la toleration de un nodo reservado irá siempre a ese nodo.",
+          "answer": false,
+          "explain": "La toleration solo **permite** entrar. Para que vaya allí, añade también `nodeSelector` o affinity. Un nodo dedicado necesita las dos cosas."
+        },
+        {
+          "id": "kubernetes.m8.l3.s4",
+          "type": "fill",
+          "prompt": "Quita el taint `gpu=si:NoSchedule` del nodo:",
+          "template": "kubectl taint nodes nodo-3 gpu=si:NoSchedule___",
+          "answers": [
+            "-"
+          ],
+          "explain": "Un guion al final, igual que para quitar una label."
+        },
+        {
+          "id": "kubernetes.m8.l3.s5",
+          "type": "theory",
+          "title": "Juntos o separados",
+          "body": "La **affinity** es un `nodeSelector` con más posibilidades, y también sirve para relacionar Pods entre sí:\n\n- `nodeAffinity`: qué nodos. Admite varios valores.\n- `podAffinity`: **cerca** de otros Pods, como una API junto a su caché.\n- `podAntiAffinity`: **lejos** de otros. Lo normal es separar las copias de una misma app, para que la caída de un nodo no se las lleve todas.\n\n`topologyKey` define qué es «el mismo sitio»: `kubernetes.io/hostname` es el nodo y `topology.kubernetes.io/zone`, la zona.",
+          "code": {
+            "lang": "yaml",
+            "text": "affinity:\n  podAntiAffinity:\n    requiredDuringSchedulingIgnoredDuringExecution:\n      - labelSelector:\n          matchLabels:\n            app: blog\n        topologyKey: kubernetes.io/hostname"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l3.s6",
+          "type": "theory",
+          "title": "Obligatorio o preferible",
+          "body": "Los nombres largos dicen exactamente lo que hacen:\n\n- `requiredDuringScheduling…`: **obligatorio**. Si no se cumple, el Pod espera en `Pending`.\n- `preferredDuringScheduling…`: **se intenta**. Si no se puede, va a donde haya sitio.\n- `…IgnoredDuringExecution`: solo se mira al colocarlo.\n\nCuidado con lo obligatorio: con 5 copias, antiaffinity por nodo y 3 nodos, dos copias **no arrancarán nunca**.\n\nSi solo quieres repartir de forma pareja, es más flexible **`topologySpreadConstraints`**, que limita la diferencia entre nodos o zonas sin prohibir repetir."
+        },
+        {
+          "id": "kubernetes.m8.l3.s7",
+          "type": "mcq",
+          "prompt": "Un Deployment de 4 copias tiene antiaffinity **obligatoria** por nodo y hay 3 nodos disponibles. ¿Qué ves?",
+          "options": [
+            "4 copias, con dos en el mismo nodo",
+            "Ninguna: el Deployment se rechaza",
+            "3 copias en marcha y una en `Pending`",
+            "4 copias, porque crea otro nodo"
+          ],
+          "answer": 2,
+          "explain": "Cumple a rajatabla. Con `preferred` habría puesto la cuarta donde pudiera."
+        },
+        {
+          "id": "kubernetes.m8.l3.s8",
+          "type": "lab",
+          "title": "Un nodo con reserva",
+          "mode": "editor",
+          "brief": "**`worker-3`** es una máquina grande comprada para los informes. Ponle el taint **`uso=informes:NoSchedule`**, completa `informes.yaml` con la **toleration** y despliega **`informes`** en él. Después completa `web.yaml` para que las dos copias de **`web`** estén siempre en **nodos distintos**.",
+          "goals": [
+            {
+              "text": "`worker-3` rechaza lo que no sea de informes",
+              "check": {
+                "resource": {
+                  "kind": "Node",
+                  "name": "worker-3",
+                  "match": {
+                    "spec.taints.0.key": "uso",
+                    "spec.taints.0.value": "informes",
+                    "spec.taints.0.effect": "NoSchedule"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`informes` corre en `worker-3`",
+              "check": {
+                "all": [
+                  {
+                    "pod": {
+                      "selector": "app=informes",
+                      "node": "worker-3",
+                      "ready": true
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Node",
+                      "name": "worker-3",
+                      "match": {
+                        "spec.taints.0.key": "uso"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`web` tiene antiaffinity y una copia en cada nodo libre",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "web",
+                      "match": {
+                        "spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution.0.topologyKey": "kubernetes.io/hostname"
+                      }
+                    }
+                  },
+                  {
+                    "pod": {
+                      "selector": "app=web",
+                      "node": "worker-1",
+                      "ready": true
+                    }
+                  },
+                  {
+                    "pod": {
+                      "selector": "app=web",
+                      "node": "worker-2",
+                      "ready": true
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl taint nodes worker-3 uso=informes:NoSchedule`",
+            "La toleration repite la clave, el valor y el efecto del taint. `informes.yaml` ya trae el `nodeSelector`.",
+            "En `web.yaml`, el `labelSelector` de la antiaffinity apunta a la propia `web`: `app: web`, con `topologyKey: kubernetes.io/hostname`."
+          ],
+          "solution": [
+            "kubectl taint nodes worker-3 uso=informes:NoSchedule",
+            "kubectl apply -f informes.yaml",
+            "kubectl apply -f web.yaml",
+            "kubectl rollout status deployment/web",
+            "kubectl get pods -o wide"
+          ],
+          "outro": "Taint para echar, toleration para permitir, selector para atraer. Con una sola de las tres no basta.",
+          "setup": {
+            "nodes": [
+              {
+                "name": "worker-1"
+              },
+              {
+                "name": "worker-2"
+              },
+              {
+                "name": "worker-3",
+                "labels": {
+                  "uso": "informes"
+                }
+              }
+            ]
+          },
+          "files": {
+            "informes.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: informes\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: informes\n  template:\n    metadata:\n      labels:\n        app: informes\n    spec:\n      nodeSelector:\n        uso: informes\n      # aquí: la toleration para el taint de worker-3\n      containers:\n        - name: informes\n          image: ghcr.io/acme/informes:1.0\n          resources:\n            requests:\n              cpu: 500m\n              memory: 400Mi\n",
+            "web.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      # aquí: podAntiAffinity, para que no caigan dos copias en el mismo nodo\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+          },
+          "editable": [
+            "informes.yaml",
+            "web.yaml"
+          ],
+          "openFile": "informes.yaml",
+          "solutionFiles": {
+            "informes.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: informes\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: informes\n  template:\n    metadata:\n      labels:\n        app: informes\n    spec:\n      nodeSelector:\n        uso: informes\n      tolerations:\n        - key: uso\n          operator: Equal\n          value: informes\n          effect: NoSchedule\n      containers:\n        - name: informes\n          image: ghcr.io/acme/informes:1.0\n          resources:\n            requests:\n              cpu: 500m\n              memory: 400Mi\n",
+            "web.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            - labelSelector:\n                matchLabels:\n                  app: web\n              topologyKey: kubernetes.io/hostname\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m8.l4",
+      "title": "Vaciar un nodo sin cortes",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "pdb",
+        "drain",
+        "cordon"
+      ],
+      "context": "Los nodos hay que actualizarlos y reiniciarlos. La gracia está en que nadie se entere.",
+      "steps": [
+        {
+          "id": "kubernetes.m8.l4.s1",
+          "type": "theory",
+          "title": "Cerrar y vaciar",
+          "body": "Antes de tocar un nodo hay que sacar de él los Pods:\n\n- `kubectl cordon`: no entran Pods nuevos. Los que hay siguen.\n- `kubectl drain`: hace el `cordon` y después **desaloja** los Pods. Sus controladores los recrean en otros nodos.\n- `kubectl uncordon`: vuelve a abrirlo.\n\n`drain` es prudente y se para si algo no le cuadra. Los Pods de un DaemonSet volverían al mismo nodo, así que pide `--ignore-daemonsets`. Y si algún Pod usa `emptyDir`, te pide aceptar la pérdida con `--delete-emptydir-data`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl drain nodo-2 --ignore-daemonsets\n# mantenimiento y reinicio\nkubectl uncordon nodo-2"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l4.s2",
+          "type": "order",
+          "prompt": "Vas a actualizar el sistema de un nodo. Ordena los pasos:",
+          "items": [
+            "`kubectl drain` con `--ignore-daemonsets`",
+            "Actualizar y reiniciar la máquina",
+            "Comprobar que el nodo vuelve a `Ready`",
+            "`kubectl uncordon`"
+          ],
+          "explain": "El `uncordon` es el que se olvida. El nodo queda en `Ready,SchedulingDisabled` y nadie entiende por qué está vacío."
+        },
+        {
+          "id": "kubernetes.m8.l4.s3",
+          "type": "truefalse",
+          "prompt": "Tras `kubectl uncordon`, los Pods desalojados vuelven al nodo.",
+          "answer": false,
+          "explain": "Se quedan donde están ahora. El nodo se irá llenando con los Pods nuevos."
+        },
+        {
+          "id": "kubernetes.m8.l4.s4",
+          "type": "theory",
+          "title": "El presupuesto de interrupciones",
+          "body": "Un `drain` puede desalojar a la vez todas las copias de una app si están en el mismo nodo. Un **PodDisruptionBudget** (PDB) lo impide: fija cuántas tienen que seguir **listas** durante un mantenimiento.\n\n- `minAvailable: 2`: que queden al menos 2.\n- `maxUnavailable: 1`: que falte como mucho 1. Suele ser la mejor opción, porque vale para cualquier número de copias.\n\nSolo protege de interrupciones **voluntarias**, como un `drain` o una actualización del clúster. Si el nodo se quema, el PDB no puede hacer nada.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: blog\nspec:\n  maxUnavailable: 1\n  selector:\n    matchLabels:\n      app: blog"
+          }
+        },
+        {
+          "id": "kubernetes.m8.l4.s5",
+          "type": "mcq",
+          "prompt": "¿De cuál de estas situaciones protege un PDB?",
+          "options": [
+            "De un nodo que se apaga de golpe",
+            "De un Pod que supera su límite de memoria",
+            "De un fallo en la aplicación",
+            "De vaciar un nodo para actualizarlo"
+          ],
+          "answer": 3,
+          "explain": "Es la única planificada. Para las demás, lo que cuenta es tener varias copias repartidas."
+        },
+        {
+          "id": "kubernetes.m8.l4.s6",
+          "type": "theory",
+          "title": "Cuando el drain se queda esperando",
+          "body": "Si desalojar un Pod rompe el presupuesto, `drain` lo reintenta cada 5 segundos:\n\n`Cannot evict pod as it would violate the pod's disruption budget.`\n\nLo normal es que avance solo cuando la copia nueva esté lista en otro nodo. Se **atasca para siempre** si el PDB no deja margen: 1 copia con `minAvailable: 1`, o 3 copias con `minAvailable: 3`.\n\nLa columna `ALLOWED DISRUPTIONS` de `kubectl get pdb` te lo adelanta: si marca **0** con todo sano, ese `drain` no va a terminar."
+        },
+        {
+          "id": "kubernetes.m8.l4.s7",
+          "type": "mcq",
+          "prompt": "`web` tiene 2 copias y un PDB con `minAvailable: 2`. Alguien lanza un `drain` en el nodo de una de ellas. ¿Qué pasa?",
+          "options": [
+            "Se desaloja igual, porque hay 2 copias",
+            "Se queda reintentando: no puede quitar ninguna",
+            "El PDB se borra",
+            "Se crea una tercera copia primero"
+          ],
+          "answer": 1,
+          "explain": "No hay margen. Sube a 3 copias o cambia el PDB a `maxUnavailable: 1`."
+        },
+        {
+          "id": "kubernetes.m8.l4.s8",
+          "type": "lab",
+          "title": "Mantenimiento sin cortes",
+          "mode": "editor",
+          "brief": "Hay que reiniciar **`worker-1`**. Antes, protege **`web`** (2 copias) completando `pdb.yaml` para que quede siempre al menos **1** en marcha, y aplícalo. Después **vacía** el nodo y, cuando termine, **vuelve a abrirlo**.",
+          "goals": [
+            {
+              "text": "El PDB `web` garantiza al menos 1 copia",
+              "check": {
+                "resource": {
+                  "kind": "PodDisruptionBudget",
+                  "name": "web",
+                  "match": {
+                    "spec.minAvailable": 1,
+                    "status.disruptionsAllowed": 1
+                  }
+                }
+              }
+            },
+            {
+              "text": "`worker-1` se ha vaciado con el PDB puesto",
+              "check": {
+                "all": [
+                  {
+                    "event": "^drained:worker-1$"
+                  },
+                  {
+                    "resource": {
+                      "kind": "PodDisruptionBudget",
+                      "name": "web"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`worker-1` vuelve a admitir Pods",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl uncordon "
+                  },
+                  {
+                    "not": {
+                      "resource": {
+                        "kind": "Node",
+                        "name": "worker-1",
+                        "match": {
+                          "spec.unschedulable": true
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "El PDB selecciona los Pods por su label, como un Service.",
+            "Si `drain` se queja de los DaemonSets, te dice la opción que falta: `--ignore-daemonsets`.",
+            "`kubectl drain worker-1 --ignore-daemonsets` y después `kubectl uncordon worker-1`."
+          ],
+          "solution": [
+            "kubectl apply -f pdb.yaml",
+            "kubectl get pdb",
+            "kubectl drain worker-1 --ignore-daemonsets",
+            "kubectl get pods -o wide",
+            "kubectl uncordon worker-1",
+            "kubectl get nodes"
+          ],
+          "outro": "Durante todo el proceso ha habido una copia atendiendo. Así se actualiza un clúster en horario de oficina.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n"
+            ]
+          },
+          "files": {
+            "pdb.yaml": "apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: web\nspec:\n  minAvailable:\n  selector:\n    matchLabels:\n      app:\n"
+          },
+          "editable": [
+            "pdb.yaml"
+          ],
+          "openFile": "pdb.yaml",
+          "solutionFiles": {
+            "pdb.yaml": "apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: web\nspec:\n  minAvailable: 1\n  selector:\n    matchLabels:\n      app: web\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m8.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: Pods sin nodo",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "scheduler",
+        "pending",
+        "taints"
+      ],
+      "context": "Dos apps en `Pending` a la vez y la tentación de comprar otro nodo. Antes, lee lo que dice el scheduler.",
+      "steps": [
+        {
+          "id": "kubernetes.m8.t1.s1",
+          "type": "lab",
+          "title": "Nadie encuentra sitio",
+          "mode": "troubleshoot",
+          "brief": "**`web`** e **`informes`** llevan un rato en `Pending`, y cada una por un motivo distinto. `informes` necesita de verdad **6 CPU** y hay una máquina reservada para ella: **`worker-2`**. A `web` le sobra con una fracción de CPU. Corrige `web.yaml` e `informes.yaml` hasta que las dos estén listas.",
+          "goals": [
+            {
+              "text": "Lee por qué el scheduler descarta los nodos",
+              "check": {
+                "ran": "^kubectl (describe (pods?|po)\\b|get (events?|ev)\\b|events\\b)"
+              }
+            },
+            {
+              "text": "`web` tiene sus 2 copias listas",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "ready": 2
+                }
+              }
+            },
+            {
+              "text": "`informes` corre en `worker-2`",
+              "check": {
+                "pod": {
+                  "selector": "app=informes",
+                  "node": "worker-2",
+                  "ready": true
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Los eventos de cada Pod cuentan el motivo por nodo. `kubectl describe node worker-2` enseña su taint y su tamaño.",
+            "`web` pide 40 CPU por copia: alguien quiso escribir otra cosa. ¿Cuántas tiene un nodo?",
+            "En `web.yaml`, `cpu: 400m`. En `informes.yaml`, una toleration con `key: uso`, `value: informes` y `effect: NoSchedule`. Los 6 de CPU están bien."
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl describe pod -l app=web",
+            "kubectl describe pod -l app=informes",
+            "kubectl describe node worker-2",
+            "kubectl apply -f web.yaml",
+            "kubectl apply -f informes.yaml",
+            "kubectl rollout status deployment/web",
+            "kubectl rollout status deployment/informes",
+            "kubectl get pods -o wide"
+          ],
+          "outro": "El mismo `Pending`, dos causas. Y ninguna era que faltaran nodos.",
+          "setup": {
+            "nodes": [
+              {
+                "name": "worker-1"
+              },
+              {
+                "name": "worker-2",
+                "cpu": "8",
+                "memory": "16Gi",
+                "labels": {
+                  "uso": "informes"
+                },
+                "taints": [
+                  {
+                    "key": "uso",
+                    "value": "informes",
+                    "effect": "NoSchedule"
+                  }
+                ]
+              }
+            ],
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n          resources:\n            requests:\n              cpu: \"40\"\n              memory: 64Mi\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: informes\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: informes\n  template:\n    metadata:\n      labels:\n        app: informes\n    spec:\n      containers:\n        - name: informes\n          image: ghcr.io/acme/informes:1.0\n          resources:\n            requests:\n              cpu: \"6\"\n              memory: 400Mi\n"
+            ]
+          },
+          "files": {
+            "web.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n          resources:\n            requests:\n              cpu: \"40\"\n              memory: 64Mi\n",
+            "informes.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: informes\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: informes\n  template:\n    metadata:\n      labels:\n        app: informes\n    spec:\n      containers:\n        - name: informes\n          image: ghcr.io/acme/informes:1.0\n          resources:\n            requests:\n              cpu: \"6\"\n              memory: 400Mi\n"
+          },
+          "editable": [
+            "web.yaml",
+            "informes.yaml"
+          ],
+          "openFile": "web.yaml",
+          "solutionFiles": {
+            "web.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n          resources:\n            requests:\n              cpu: 400m\n              memory: 64Mi\n",
+            "informes.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: informes\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: informes\n  template:\n    metadata:\n      labels:\n        app: informes\n    spec:\n      tolerations:\n        - key: uso\n          operator: Equal\n          value: informes\n          effect: NoSchedule\n      containers:\n        - name: informes\n          image: ghcr.io/acme/informes:1.0\n          resources:\n            requests:\n              cpu: \"6\"\n              memory: 400Mi\n"
+          }
+        }
+      ]
+    }
+  ]
+}

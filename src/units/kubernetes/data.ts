@@ -24,6 +24,13 @@ export interface ImageDef {
   logs?: string[];
   startupDelay?: number;
   requiredEnv?: Record<string, string[]>;
+  /** Rutas en las que necesita escribir al arrancar, y cómo lo cuenta si no puede. */
+  writesTo?: string[];
+  writeError?: string;
+  /** Sus carpetas dan al grupo 0 los permisos del dueño: vale con cualquier UID. */
+  groupWritable?: boolean;
+  /** Lo que pide al API server con su ServiceAccount. Sin permiso, no arranca. */
+  needs?: { verb: string; resource: string; group: string }[];
   /** Variable con la URL de un servicio sin el que no arranca. */
   dependsOn?: string;
 }
@@ -36,6 +43,8 @@ export interface NodeDef {
   roles: string[];
   labels: Record<string, string>;
   taints: { key: string; value?: string; effect: string }[];
+  /** Marcado con `cordon`: no admite Pods nuevos. */
+  unschedulable?: boolean;
 }
 
 export interface ClusterDef {
@@ -51,6 +60,11 @@ export interface ClusterDef {
   systemPods: { name: string; node: string; image: string }[];
   storageClasses: { name: string; default: boolean; provisioner: string; reclaimPolicy: string; volumeBindingMode: string; allowVolumeExpansion: boolean }[];
   provisioners: Record<string, { accessModes: string[]; error: string }>;
+  /** IP por las que entra el tráfico y dominio de las Routes. */
+  entry: { ingress: string; gateway: string; domain?: string };
+  /** Objetos que trae de serie. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  objects: any[];
   /** Ficheros de cada nodo, para `hostPath`. */
   hostFiles: Record<string, string>;
 }
@@ -63,6 +77,8 @@ export interface KindDef {
   group: string;
   version: string;
   namespaced: boolean;
+  /** Solo existe en ese tipo de clúster. */
+  only?: string;
 }
 
 const images = new Map((rawImages.images as ImageDef[]).map((i) => [i.ref, i]));

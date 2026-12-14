@@ -1,25 +1,30 @@
 /** Cómo se ven los objetos: YAML/JSON con su `status`, tablas de `get` y texto de `describe`. */
 import { formatTable } from '@core/sim';
-import { currentRs, nodeUsage, podsOf, replicaSetsOf, REVISION, rolloutStatus } from './controllers';
-import { normalizeImage, type KindDef } from './data';
+import { currentRs, nodeUsage, podsOf, replicaSetsOf, rolloutStatus } from './controllers';
+import { normalizeImage, type KindDef, type NodeDef } from './data';
 import { podView, type PodView } from './kubelet';
 import { containerReady, endpointsOf, podReady } from './net';
 import { age, byUid, find, list, quantity, timestamp, type ContainerRt, type Json, type K8sState, type Obj } from './state';
 import { claimNames, isDefaultClass, usersOf, volumeOf, volumePhase } from './storage';
+import { gitopsViews } from './gitops';
+import { scalingViews } from './scaling';
+import { entryViews } from './views-m6';
+import { eventLines, mapLines, pad, REVISION, selectorText, since, type KindView } from './viewkit';
 import { specOf } from './volumes';
 import { activeJobs, jobStatus, lastSchedule, memberStatus, ownPods, revisionName } from './workloads';
 
 export const viewPod = (s: K8sState, pod: Obj): PodView => podView(s, pod, (c) => containerReady(pod, c));
-const since = (s: K8sState, o: Obj): string => age(s.clock - o.metadata.created);
 
 // ------------------------------------------------------------------ objetos que no se guardan
+
+const nodeTaints = (n: NodeDef): NodeDef['taints'] => [...n.taints, ...(n.unschedulable ? [{ key: 'node.kubernetes.io/unschedulable', effect: 'NoSchedule' }] : [])];
 
 /** Nodos, eventos y endpoints se calculan al leerlos: así nunca se quedan viejos. */
 export function virtualObjects(s: K8sState, kind: string, namespace?: string): Obj[] | undefined {
   if (kind === 'Node')
     return s.nodes.map((n) => ({
       apiVersion: 'v1', kind, metadata: { name: n.name, labels: n.labels, uid: n.name, created: -s.cluster.ageDays * 86400, generation: 1 },
-      spec: n.taints.length ? { taints: n.taints } : {},
+      spec: { ...(n.unschedulable ? { unschedulable: true } : {}), ...(nodeTaints(n).length ? { taints: nodeTaints(n) } : {}) },
       status: { addresses: [{ type: 'InternalIP', address: n.ip }, { type: 'Hostname', address: n.name }], capacity: { cpu: n.cpu, memory: n.memory }, allocatable: { cpu: n.cpu, memory: n.memory }, conditions: [{ type: 'Ready', status: 'True', reason: 'KubeletReady' }], nodeInfo: { kubeletVersion: s.cluster.version, containerRuntimeVersion: s.cluster.runtime, osImage: s.cluster.osImage, architecture: 'amd64' } },
     }));
   if (kind === 'EndpointSlice' || kind === 'Endpoints')
@@ -99,7 +104,7 @@ export function statusOf(s: K8sState, o: Obj): Json {
   if (o.kind === 'PersistentVolume') return { phase: volumePhase(s, o) };
   if (o.kind === 'Namespace') return { phase: 'Active' };
   if (o.kind === 'Service') return { loadBalancer: {} };
-  return o.status;
+  return EXTRA[o.kind]?.status?.(s, o) ?? o.status;
 }
 
 export function qosOf(pod: Obj): string {
@@ -128,8 +133,6 @@ export function render(s: K8sState, o: Obj): Json {
 
 // ------------------------------------------------------------------ tablas
 
-const selectorText = (sel: Record<string, string> | undefined) => (sel && Object.keys(sel).length ? Object.entries(sel).map(([k, v]) => `${k}=${v}`).join(',') : '<none>');
-
 function portText(svc: Obj): string {
   return ((svc.spec.ports ?? []) as Json[]).map((p) => `${p.port}${p.nodePort ? `:${p.nodePort}` : ''}/${p.protocol ?? 'TCP'}`).join(',') || '<none>';
 }
@@ -144,6 +147,9 @@ function jobDuration(s: K8sState, o: Obj): string {
   const { rt } = jobStatus(s, o);
   return age((rt.outcome === 'Complete' ? rt.end! : s.clock) - rt.start);
 }
+
+/** Tipos que se enseñan desde otros ficheros. */
+const EXTRA: Record<string, KindView> = { ...entryViews, ...scalingViews, ...gitopsViews };
 
 const COLUMNS: Record<string, { head: string[]; wide?: string[]; row(s: K8sState, o: Obj, wide: boolean): string[] }> = {
   Pod: {
@@ -232,7 +238,7 @@ const COLUMNS: Record<string, { head: string[]; wide?: string[]; row(s: K8sState
     wide: ['INTERNAL-IP', 'EXTERNAL-IP', 'OS-IMAGE', 'KERNEL-VERSION', 'CONTAINER-RUNTIME'],
     row(s, o, wide) {
       const n = s.nodes.find((x) => x.name === o.metadata.name)!;
-      return [n.name, 'Ready', n.roles.join(',') || '<none>', since(s, o), s.cluster.version, ...(wide ? [n.ip, '<none>', s.cluster.osImage, s.cluster.kernel, s.cluster.runtime] : [])];
+      return [n.name, n.unschedulable ? 'Ready,SchedulingDisabled' : 'Ready', n.roles.join(',') || '<none>', since(s, o), s.cluster.version, ...(wide ? [n.ip, '<none>', s.cluster.osImage, s.cluster.kernel, s.cluster.runtime] : [])];
     },
   },
   Namespace: { head: ['NAME', 'STATUS', 'AGE'], row: (s, o) => [o.metadata.name, 'Active', since(s, o)] },
@@ -270,7 +276,7 @@ export interface TableOptions {
 }
 
 export function table(s: K8sState, k: KindDef, objs: Obj[], o: TableOptions): string[] {
-  const col = COLUMNS[k.kind]!;
+  const col = EXTRA[k.kind] ?? COLUMNS[k.kind]!;
   const head = [...(o.allNamespaces && k.namespaced ? ['NAMESPACE'] : []), ...col.head, ...(o.wide ? (col.wide ?? []) : []), ...(o.showLabels ? ['LABELS'] : [])];
   const rows = objs.map((x) => {
     const row = col.row(s, x, Boolean(o.wide && col.wide));
@@ -281,20 +287,6 @@ export function table(s: K8sState, k: KindDef, objs: Obj[], o: TableOptions): st
 }
 
 // ------------------------------------------------------------------ describe
-
-const pad = (k: string, w = 18): string => `${k}:`.padEnd(w);
-function mapLines(title: string, m: Record<string, string> | undefined, w = 18): string[] {
-  const e = Object.entries(m ?? {}).filter(([k]) => k !== REVISION);
-  return e.length ? e.map(([k, v], i) => `${i ? ' '.repeat(w) : pad(title, w)}${k}${title === 'Labels' ? '=' : ': '}${v}`) : [`${pad(title, w)}<none>`];
-}
-
-function eventLines(s: K8sState, o: Obj): string[] {
-  const ev = s.clusterEvents.filter((e) => e.uid === o.metadata.uid).sort((a, b) => a.first - b.first);
-  if (!ev.length) return ['Events:            <none>'];
-  const rows = ev.map((e) => [`  ${e.type}`, e.reason, e.count > 1 ? `${age(s.clock - e.last)} (x${e.count} over ${age(s.clock - e.first)})` : age(s.clock - e.first), e.from, e.message]);
-  const t = formatTable(['  Type', 'Reason', 'Age', 'From', 'Message'], [['  ----', '------', '----', '----', '-------'], ...rows], 2);
-  return ['Events:', ...t];
-}
 
 function probeText(p: Json): string {
   const what = p.httpGet ? `http-get http://:${p.httpGet.port}${p.httpGet.path ?? '/'}` : p.tcpSocket ? `tcp-socket :${p.tcpSocket.port}` : 'exec';
@@ -366,7 +358,7 @@ const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
     const owner = byUid(s, o.metadata.owner);
     const init = rt.containers.filter((c) => c.init);
     return [
-      `${pad('Name')}${o.metadata.name}`, `${pad('Namespace')}${o.metadata.namespace}`, `${pad('Node')}${node ? `${node.name}/${node.ip}` : '<none>'}`,
+      `${pad('Name')}${o.metadata.name}`, `${pad('Namespace')}${o.metadata.namespace}`, ...(o.spec.serviceAccountName ? [`${pad('Service Account')}${o.spec.serviceAccountName}`] : []), `${pad('Node')}${node ? `${node.name}/${node.ip}` : '<none>'}`,
       ...mapLines('Labels', o.metadata.labels), ...mapLines('Annotations', o.metadata.annotations), `${pad('Status')}${v.phase}`, `${pad('IP')}${rt.ip ?? ''}`,
       ...(owner ? [`${pad('Controlled By')}${owner.kind}/${owner.metadata.name}`] : []),
       ...(init.length ? ['Init Containers:', ...init.flatMap((c) => describeContainer(o, c))] : []),
@@ -401,13 +393,13 @@ const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
   },
   ConfigMap: (s, o) => [`${pad('Name', 14)}${o.metadata.name}`, `${pad('Namespace', 14)}${o.metadata.namespace}`, ...mapLines('Labels', o.metadata.labels, 14), '', 'Data', '====', ...Object.entries(o.data ?? {}).flatMap(([k, v]) => [`${k}:`, '----', ...v.replace(/\n$/, '').split('\n'), '']), ...eventLines(s, o)],
   Secret: (_s, o) => [`${pad('Name', 14)}${o.metadata.name}`, `${pad('Namespace', 14)}${o.metadata.namespace}`, ...mapLines('Labels', o.metadata.labels, 14), '', `Type:  ${o.type ?? 'Opaque'}`, '', 'Data', '====', ...Object.entries(o.data ?? {}).map(([k, v]) => `${k}:  ${atob(v).length} bytes`)],
-  Namespace: (_s, o) => [`${pad('Name', 14)}${o.metadata.name}`, ...mapLines('Labels', o.metadata.labels, 14), `${pad('Status', 14)}Active`, '', 'No resource quota.', '', 'No LimitRange resource.'],
+  Namespace: (_s, o) => [`${pad('Name', 14)}${o.metadata.name}`, ...mapLines('Labels', o.metadata.labels, 14), ...mapLines('Annotations', o.metadata.annotations, 14), `${pad('Status', 14)}Active`, '', 'No resource quota.', '', 'No LimitRange resource.'],
   Node(s, o) {
     const n = s.nodes.find((x) => x.name === o.metadata.name)!;
     const u = nodeUsage(s, n.name);
     const mi = (b: number) => `${Math.round(b / 1024 ** 2)}Mi`;
     return [
-      `${pad('Name', 20)}${n.name}`, `${pad('Roles', 20)}${n.roles.join(',') || '<none>'}`, ...mapLines('Labels', n.labels, 20), `${pad('Taints', 20)}${n.taints.map((t) => `${t.key}${t.value ? `=${t.value}` : ''}:${t.effect}`).join(', ') || '<none>'}`, 'Conditions:', '  Type    Status  Reason', '  Ready   True    KubeletReady', 'Capacity:', `  cpu:     ${n.cpu}`, `  memory:  ${n.memory}`,
+      `${pad('Name', 20)}${n.name}`, `${pad('Roles', 20)}${n.roles.join(',') || '<none>'}`, ...mapLines('Labels', n.labels, 20), `${pad('Taints', 20)}${nodeTaints(n).map((t) => `${t.key}${t.value ? `=${t.value}` : ''}:${t.effect}`).join(', ') || '<none>'}`, `${pad('Unschedulable', 20)}${Boolean(n.unschedulable)}`, 'Conditions:', '  Type    Status  Reason', '  Ready   True    KubeletReady', 'Capacity:', `  cpu:     ${n.cpu}`, `  memory:  ${n.memory}`,
       `Non-terminated Pods:  (${u.pods.length} in total)`, ...formatTable(['  Namespace', 'Name'], u.pods.map((p) => [`  ${p.metadata.namespace}`, p.metadata.name])),
       'Allocated resources:', ...formatTable(['  Resource', 'Requests'], [['  cpu', `${Math.round(u.cpu * 1000)}m (${Math.round((u.cpu / quantity(n.cpu)!) * 100)}%)`], ['  memory', `${mi(u.memory)} (${Math.round((u.memory / quantity(n.memory)!) * 100)}%)`]]),
     ];
@@ -470,7 +462,7 @@ const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
 };
 
 export function describe(s: K8sState, o: Obj): string[] {
-  const fn = DESCRIBE[o.kind];
+  const fn = EXTRA[o.kind]?.describe ?? DESCRIBE[o.kind];
   return fn ? fn(s, o) : [`Name:  ${o.metadata.name}`];
 }
 

@@ -1,5 +1,5 @@
 /** PVC, PV y StorageClass (kubernetes-spec §4.5): provisión dinámica, espera al primer Pod y borrado. */
-import { addObj, clone, find, list, quantity, record, removeObj, type EventRec, type Json, type K8sState, type Obj } from './state';
+import { addObj, clone, find, list, quantity, record, recordEvery, removeObj, type EventRec, type Json, type K8sState, type Obj } from './state';
 
 const DEFAULT_CLASS = 'storageclass.kubernetes.io/is-default-class';
 const CONTROLLER = 'persistentvolume-controller';
@@ -26,11 +26,7 @@ const claimOf = (s: K8sState, pv: Obj): Obj | undefined => s.objs.find((o) => o.
 
 export const volumePhase = (s: K8sState, pv: Obj): string => (!pv.spec.claimRef ? 'Available' : claimOf(s, pv) ? 'Bound' : 'Released');
 
-/** Repite un evento como mucho cada 15 segundos, como hace el controlador. */
-function repeat(s: K8sState, o: Obj, type: EventRec['type'], reason: string, message: string, from = CONTROLLER): void {
-  const prev = s.clusterEvents.find((e) => e.uid === o.metadata.uid && e.message === message);
-  if (!prev || s.clock - prev.last >= 15) record(s, o, type, reason, message, from);
-}
+const repeat = (s: K8sState, o: Obj, type: EventRec['type'], reason: string, message: string, from = CONTROLLER): void => recordEvery(s, o, type, reason, message, from);
 
 function bind(claim: Obj, pv: Obj): void {
   claim.spec.volumeName = pv.metadata.name;

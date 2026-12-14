@@ -191,20 +191,152 @@
       "group": "storage.k8s.io",
       "version": "v1",
       "namespaced": false
+    },
+    {
+      "kind": "Ingress",
+      "plural": "ingresses",
+      "singular": "ingress",
+      "short": [
+        "ing"
+      ],
+      "group": "networking.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "IngressClass",
+      "plural": "ingressclasses",
+      "singular": "ingressclass",
+      "short": [],
+      "group": "networking.k8s.io",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "NetworkPolicy",
+      "plural": "networkpolicies",
+      "singular": "networkpolicy",
+      "short": [
+        "netpol"
+      ],
+      "group": "networking.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "GatewayClass",
+      "plural": "gatewayclasses",
+      "singular": "gatewayclass",
+      "short": [
+        "gc"
+      ],
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "Gateway",
+      "plural": "gateways",
+      "singular": "gateway",
+      "short": [
+        "gtw"
+      ],
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "HTTPRoute",
+      "plural": "httproutes",
+      "singular": "httproute",
+      "short": [],
+      "group": "gateway.networking.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "ServiceAccount",
+      "plural": "serviceaccounts",
+      "singular": "serviceaccount",
+      "short": [
+        "sa"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Role",
+      "plural": "roles",
+      "singular": "role",
+      "short": [],
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "RoleBinding",
+      "plural": "rolebindings",
+      "singular": "rolebinding",
+      "short": [],
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "ClusterRole",
+      "plural": "clusterroles",
+      "singular": "clusterrole",
+      "short": [],
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "ClusterRoleBinding",
+      "plural": "clusterrolebindings",
+      "singular": "clusterrolebinding",
+      "short": [],
+      "group": "rbac.authorization.k8s.io",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "HorizontalPodAutoscaler",
+      "plural": "horizontalpodautoscalers",
+      "singular": "horizontalpodautoscaler",
+      "short": [
+        "hpa"
+      ],
+      "group": "autoscaling",
+      "version": "v2",
+      "namespaced": true
+    },
+    {
+      "kind": "PodDisruptionBudget",
+      "plural": "poddisruptionbudgets",
+      "singular": "poddisruptionbudget",
+      "short": [
+        "pdb"
+      ],
+      "group": "policy",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Application",
+      "plural": "applications",
+      "singular": "application",
+      "short": [
+        "app",
+        "apps"
+      ],
+      "group": "argoproj.io",
+      "version": "v1alpha1",
+      "namespaced": true
     }
   ],
   "later": {
-    "ingresses": "ing",
-    "networkpolicies": "netpol",
-    "serviceaccounts": "sa",
-    "roles": "role",
-    "rolebindings": "rolebinding",
-    "clusterroles": "clusterrole",
-    "clusterrolebindings": "clusterrolebinding",
-    "horizontalpodautoscalers": "hpa",
-    "poddisruptionbudgets": "pdb",
-    "gateways": "gateway",
-    "httproutes": "httproute",
     "routes": "route"
   },
   "types": {
@@ -569,6 +701,225 @@
       "name": "string Nombre. Obligatorio si hay varios.",
       "protocol": "string TCP (por defecto), UDP o SCTP.",
       "appProtocol": "string Protocolo de aplicación."
+    },
+    "Ingress": {
+      "_": "Reglas para llevar tráfico HTTP de fuera a los Services.",
+      "spec": "IngressSpec Reglas."
+    },
+    "IngressSpec": {
+      "_": "Reglas de un Ingress.",
+      "ingressClassName": "string Controlador que lo atiende.",
+      "rules": "[]IngressRule Reglas por dominio.",
+      "tls": "[]IngressTLS Certificados por dominio.",
+      "defaultBackend": "IngressBackend Destino si nada coincide."
+    },
+    "IngressRule": {
+      "_": "Reglas de un dominio.",
+      "host": "string Dominio. Sin él, vale para todos.",
+      "http": "HTTPIngressRuleValue Rutas."
+    },
+    "HTTPIngressRuleValue": {
+      "_": "Rutas de un dominio.",
+      "paths": "[]HTTPIngressPath! Lista de rutas."
+    },
+    "HTTPIngressPath": {
+      "_": "Una ruta y su destino.",
+      "path": "string Ruta, desde la raíz.",
+      "pathType": "string Exact, Prefix o ImplementationSpecific.",
+      "backend": "IngressBackend! Destino."
+    },
+    "IngressBackend": {
+      "_": "Destino del tráfico.",
+      "service": "IngressServiceBackend Service de destino.",
+      "resource": "any Otro tipo de destino."
+    },
+    "IngressServiceBackend": {
+      "_": "Service y puerto.",
+      "name": "string! Nombre del Service, en el mismo namespace.",
+      "port": "ServiceBackendPort Puerto del Service."
+    },
+    "ServiceBackendPort": {
+      "_": "Puerto de un Service.",
+      "number": "integer Número.",
+      "name": "string Nombre del puerto."
+    },
+    "IngressTLS": {
+      "_": "Certificado para unos dominios.",
+      "hosts": "[]string Dominios.",
+      "secretName": "string Secret con tls.crt y tls.key."
+    },
+    "IngressClass": {
+      "_": "Un controlador de Ingress disponible.",
+      "spec": "any Controlador."
+    },
+    "GatewayClass": {
+      "_": "Tipo de Gateway que ofrece la plataforma.",
+      "spec": "any Controlador."
+    },
+    "Gateway": {
+      "_": "Punto de entrada: puertos y dominios en los que se escucha.",
+      "spec": "GatewaySpec Estado deseado."
+    },
+    "GatewaySpec": {
+      "_": "Estado deseado de un Gateway.",
+      "gatewayClassName": "string! GatewayClass que lo implementa.",
+      "listeners": "[]Listener! Puertos en los que escucha.",
+      "addresses": "any IP pedidas."
+    },
+    "Listener": {
+      "_": "Un puerto de entrada.",
+      "name": "string! Nombre.",
+      "port": "integer! Puerto.",
+      "protocol": "string! HTTP, HTTPS, TLS o TCP.",
+      "hostname": "string Dominio que acepta.",
+      "tls": "any Certificado.",
+      "allowedRoutes": "any Desde qué namespaces se pueden enganchar rutas."
+    },
+    "HTTPRoute": {
+      "_": "Reglas para repartir tráfico HTTP entre Services.",
+      "spec": "HTTPRouteSpec Reglas."
+    },
+    "HTTPRouteSpec": {
+      "_": "Reglas de una ruta.",
+      "parentRefs": "[]ParentRef Gateways a los que se engancha.",
+      "hostnames": "[]string Dominios.",
+      "rules": "[]HTTPRouteRule Reglas."
+    },
+    "ParentRef": {
+      "_": "Gateway al que se engancha.",
+      "name": "string! Nombre del Gateway.",
+      "namespace": "string Namespace del Gateway.",
+      "sectionName": "string Listener concreto.",
+      "port": "integer Puerto.",
+      "kind": "string Gateway.",
+      "group": "string Grupo."
+    },
+    "HTTPRouteRule": {
+      "_": "Condiciones y destinos.",
+      "matches": "any Rutas o cabeceras que deben coincidir.",
+      "filters": "any Cambios en la petición.",
+      "backendRefs": "[]BackendRef Services de destino, con su peso.",
+      "timeouts": "any Tiempos máximos.",
+      "name": "string Nombre."
+    },
+    "BackendRef": {
+      "_": "Service de destino.",
+      "name": "string! Nombre del Service.",
+      "port": "integer Puerto del Service.",
+      "weight": "integer Parte del tráfico, en proporción al total. Por defecto, 1.",
+      "namespace": "string Namespace.",
+      "kind": "string Service.",
+      "group": "string Grupo.",
+      "filters": "any Cambios en la petición."
+    },
+    "NetworkPolicy": {
+      "_": "Qué tráfico se permite hacia y desde unos Pods.",
+      "spec": "NetworkPolicySpec Reglas."
+    },
+    "NetworkPolicySpec": {
+      "_": "Reglas de una política.",
+      "podSelector": "LabelSelector Pods a los que se aplica. Vacío, todos los del namespace.",
+      "ingress": "[]NetworkPolicyIngressRule Entrada permitida.",
+      "egress": "[]NetworkPolicyEgressRule Salida permitida.",
+      "policyTypes": "[]string Ingress, Egress o los dos."
+    },
+    "NetworkPolicyIngressRule": {
+      "_": "Entrada permitida.",
+      "from": "any Orígenes. Sin ellos, cualquiera.",
+      "ports": "any Puertos. Sin ellos, todos."
+    },
+    "NetworkPolicyEgressRule": {
+      "_": "Salida permitida.",
+      "to": "any Destinos. Sin ellos, cualquiera.",
+      "ports": "any Puertos. Sin ellos, todos."
+    },
+    "ServiceAccount": {
+      "_": "Identidad de una aplicación dentro del clúster.",
+      "automountServiceAccountToken": "boolean Monta su token en los Pods.",
+      "imagePullSecrets": "any Credenciales de registro.",
+      "secrets": "any Secrets asociados."
+    },
+    "Role": {
+      "_": "Permisos dentro de un namespace.",
+      "rules": "[]PolicyRule Lista de permisos."
+    },
+    "ClusterRole": {
+      "_": "Permisos en todo el clúster, o reutilizables en varios namespaces.",
+      "rules": "[]PolicyRule Lista de permisos.",
+      "aggregationRule": "any Suma otros ClusterRoles."
+    },
+    "PolicyRule": {
+      "_": "Un permiso: verbos sobre recursos.",
+      "apiGroups": "[]string Grupos de la API. \"\" es el grupo principal.",
+      "resources": "[]string Recursos, en plural: pods, pods/log.",
+      "verbs": "[]string! get, list, watch, create, update, patch, delete.",
+      "resourceNames": "[]string Solo para esos nombres.",
+      "nonResourceURLs": "[]string Rutas que no son recursos."
+    },
+    "RoleBinding": {
+      "_": "Da un Role a unos sujetos, en un namespace.",
+      "roleRef": "RoleRef! Role o ClusterRole que se da.",
+      "subjects": "[]Subject A quién."
+    },
+    "ClusterRoleBinding": {
+      "_": "Da un ClusterRole en todo el clúster.",
+      "roleRef": "RoleRef! ClusterRole que se da.",
+      "subjects": "[]Subject A quién."
+    },
+    "RoleRef": {
+      "_": "Role al que apunta.",
+      "apiGroup": "string rbac.authorization.k8s.io.",
+      "kind": "string! Role o ClusterRole.",
+      "name": "string! Nombre."
+    },
+    "Subject": {
+      "_": "A quién se da el permiso.",
+      "kind": "string! User, Group o ServiceAccount.",
+      "name": "string! Nombre.",
+      "namespace": "string Namespace de la ServiceAccount.",
+      "apiGroup": "string Grupo."
+    },
+    "HorizontalPodAutoscaler": {
+      "_": "Ajusta el número de réplicas según una métrica.",
+      "spec": "HorizontalPodAutoscalerSpec Estado deseado."
+    },
+    "HorizontalPodAutoscalerSpec": {
+      "_": "Qué escalar, entre qué límites y con qué métrica.",
+      "scaleTargetRef": "CrossVersionObjectReference! Objeto que se escala.",
+      "minReplicas": "integer Mínimo de réplicas. Por defecto, 1.",
+      "maxReplicas": "integer! Máximo de réplicas.",
+      "metrics": "any Métricas y objetivos.",
+      "behavior": "any Ritmo al crecer y al encoger."
+    },
+    "CrossVersionObjectReference": {
+      "_": "Objeto al que apunta.",
+      "apiVersion": "string Versión.",
+      "kind": "string! Tipo.",
+      "name": "string! Nombre."
+    },
+    "PodDisruptionBudget": {
+      "_": "Cuántos Pods tienen que seguir en marcha durante un mantenimiento.",
+      "spec": "PodDisruptionBudgetSpec Límites."
+    },
+    "PodDisruptionBudgetSpec": {
+      "_": "Límites de desalojo.",
+      "minAvailable": "intstr Pods que deben quedar, en número o porcentaje.",
+      "maxUnavailable": "intstr Pods que pueden faltar.",
+      "selector": "LabelSelector Pods a los que se aplica.",
+      "unhealthyPodEvictionPolicy": "string Qué hacer con los que no están listos."
+    },
+    "Application": {
+      "_": "Una app que Argo CD mantiene igual que un repositorio Git.",
+      "spec": "ApplicationSpec Origen, destino y política."
+    },
+    "ApplicationSpec": {
+      "_": "Origen, destino y política de sincronización.",
+      "project": "string Proyecto de Argo CD.",
+      "source": "any Repositorio, carpeta y revisión.",
+      "destination": "any Clúster y namespace.",
+      "syncPolicy": "any Sincronización automática, selfHeal y prune.",
+      "sources": "any Varios orígenes.",
+      "ignoreDifferences": "any Campos que se ignoran."
     }
   }
 }

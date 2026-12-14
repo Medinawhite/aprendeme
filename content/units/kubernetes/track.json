@@ -28,6 +28,22 @@
     {
       "id": "kubernetes.m5",
       "file": "m5-datos-workloads.json"
+    },
+    {
+      "id": "kubernetes.m6",
+      "file": "m6-entrada.json"
+    },
+    {
+      "id": "kubernetes.m7",
+      "file": "m7-seguridad.json"
+    },
+    {
+      "id": "kubernetes.m8",
+      "file": "m8-escalado.json"
+    },
+    {
+      "id": "kubernetes.m9",
+      "file": "m9-entrega.json"
     }
   ]
 }

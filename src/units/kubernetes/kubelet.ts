@@ -4,8 +4,9 @@
  */
 import { findImage, type ImageDef } from './data';
 import { lookup, podResponse, readyEndpoints } from './net';
-import { addObj, decode64, find, quantity, record, type ContainerRt, type Json, type K8sState, type Obj, type PodRt, type ProbeKind } from './state';
-import { specOf } from './volumes';
+import { addObj, decode64, find, quantity, record, recordEvery, suffix, type ContainerRt, type Json, type K8sState, type Obj, type PodRt, type ProbeKind } from './state';
+import { admitPod, can, forbidden, runAsRootError, serviceAccountUser } from './security';
+import { specOf, writeProblem } from './volumes';
 
 export function newContainer(name: string, init: boolean): ContainerRt {
   return {
@@ -27,6 +28,17 @@ export function createPod(s: K8sState, o: { name: string; namespace: string; lab
   const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: o.name, namespace: o.namespace, ...(o.labels ? { labels: o.labels } : {}), ...(o.annotations ? { annotations: o.annotations } : {}), ...(o.owner ? { owner: o.owner } : {}) }, spec: o.spec });
   s.rt[pod.metadata.uid] = newPodRt(pod);
   return pod;
+}
+
+/** Crea un Pod en nombre de un controlador. Si la admisión lo rechaza, queda un evento en el dueño. */
+export function spawnPod(s: K8sState, owner: Obj, o: { prefix: string; name?: string; labels?: Record<string, string>; annotations?: Record<string, string>; spec: Json }, from: string): Obj | undefined {
+  const ns = owner.metadata.namespace!;
+  const a = admitPod(s, ns, o.spec);
+  if (a.error) {
+    recordEvery(s, owner, 'Warning', 'FailedCreate', `Error creating: pods "${o.name ?? `${o.prefix}${suffix({ seed: owner.metadata.created }, 5)}`}" is forbidden: ${a.error}`, from, 20);
+    return undefined;
+  }
+  return createPod(s, { name: o.name ?? `${o.prefix}${suffix(s.rng, 5)}`, namespace: ns, owner: owner.metadata.uid, spec: a.spec, ...(o.labels ? { labels: o.labels } : {}), ...(o.annotations || a.annotations ? { annotations: { ...o.annotations, ...a.annotations } } : {}) });
 }
 
 /** Espera antes de volver a arrancar: la primera vez nada; luego 10 s, 20 s, 40 s… hasta 5 minutos. */
@@ -162,6 +174,18 @@ function start(s: K8sState, pod: Obj, c: ContainerRt, spec: Json, img: ImageDef,
     c.death = { at: s.clock + 1, code: 1, reason: 'Error', logs: missing[1] };
     return;
   }
+  const blocked = writeProblem(s, pod, c);
+  if (blocked) {
+    c.death = { at: s.clock + 1, code: 1, reason: 'Error', logs: [(img.writeError ?? 'Error: cannot write ${path}: ${reason}').replace('${path}', blocked.path).replace('${reason}', blocked.reason)] };
+    return;
+  }
+  const me = serviceAccountUser(pod.metadata.namespace!, pod.spec.serviceAccountName ?? 'default');
+  const denied = img.needs?.map((n) => ({ ...n, namespace: pod.metadata.namespace! })).find((q) => !can(s, me, q));
+  if (denied) {
+    c.death = { at: s.clock + 2, code: 1, reason: 'Error', logs: [...fill(img.startLogs, env), `Error from server (Forbidden): ${forbidden(me, denied)}`] };
+    return;
+  }
+  Object.assign(env, { ...(img.needs ? { NAMESPACE: pod.metadata.namespace! } : {}) });
   c.logs.push(...fill(img.startLogs, env));
   const limit = quantity(spec.resources?.limits?.memory);
   if (limit !== undefined && img.memoryMB * 1024 ** 2 > limit) {
@@ -200,7 +224,8 @@ function pullOrStart(s: K8sState, pod: Obj, c: ContainerRt): void {
     }
     return;
   }
-  const { env, error } = resolveEnv(s, pod, spec);
+  const { env, error: envError } = resolveEnv(s, pod, spec);
+  const error = envError ?? runAsRootError(pod, spec, img);
   if (error) {
     if (c.reason !== 'CreateContainerConfigError' || (s.clock - c.since) % 12 === 0) record(s, pod, 'Warning', 'Failed', `Error: ${error}`, 'kubelet');
     if (c.reason !== 'CreateContainerConfigError') Object.assign(c, { reason: 'CreateContainerConfigError', since: s.clock });

@@ -1,0 +1,546 @@
+{
+  "id": "kubernetes.m6",
+  "unit": "kubernetes",
+  "title": "Entrada de tráfico",
+  "level": "J/M",
+  "summary": "Publicar varias apps en un dominio con Ingress, servirlas por HTTPS y repartir tráfico entre versiones con Gateway API.",
+  "lessons": [
+    {
+      "id": "kubernetes.m6.l1",
+      "title": "Ingress",
+      "level": "J/M",
+      "minutes": 12,
+      "tags": [
+        "ingress",
+        "ingressClassName",
+        "pathType"
+      ],
+      "context": "Con un NodePort por app acabas repartiendo puertos raros. Ingress pone orden: un dominio, una entrada y muchas apps detrás.",
+      "steps": [
+        {
+          "id": "kubernetes.m6.l1.s1",
+          "type": "theory",
+          "title": "Una puerta para todas las apps",
+          "body": "Un balanceador por cada Service sale caro, y un NodePort no es una dirección que puedas dar a nadie. **Ingress** resuelve la entrada HTTP: un solo punto de acceso que reparte según el **dominio** y la **ruta**.\n\nTiene dos piezas, y confundirlas es el primer tropiezo:\n\n- El **recurso** Ingress: tus reglas, en YAML.\n- El **controlador**: el programa que las lee y mueve el tráfico. HAProxy, Traefik, NGINX…\n\nKubernetes no trae controlador de serie. Sin él, tus reglas se guardan sin error y **no hacen nada**.",
+          "diagram": "ingress.svg"
+        },
+        {
+          "id": "kubernetes.m6.l1.s2",
+          "type": "truefalse",
+          "prompt": "Si aplicas un Ingress en un clúster sin controlador, Kubernetes devuelve un error.",
+          "answer": false,
+          "explain": "Se guarda tan tranquilo. La pista está en `kubectl get ingress`: la columna `ADDRESS` se queda vacía."
+        },
+        {
+          "id": "kubernetes.m6.l1.s3",
+          "type": "theory",
+          "title": "Las reglas",
+          "body": "Cada regla dice: para este `host` y este `path`, envía a este Service.\n\n- `ingressClassName`: qué controlador la atiende. Los disponibles salen con `kubectl get ingressclass`.\n- `pathType: Prefix`: vale esa ruta y lo que cuelgue de ella. `Exact` exige que sea idéntica.\n- `backend`: el Service y **su** puerto, no el del Pod.\n\nSi varias reglas coinciden, gana la ruta **más larga**. Y la ruta llega entera a la app: una petición a `/tienda/pan` se recibe como `/tienda/pan`, no como `/pan`.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: blog\nspec:\n  ingressClassName: haproxy\n  rules:\n    - host: blog.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: blog\n                port:\n                  number: 80\n          - path: /comentarios\n            pathType: Prefix\n            backend:\n              service:\n                name: comentarios\n                port:\n                  number: 80\n"
+          }
+        },
+        {
+          "id": "kubernetes.m6.l1.s4",
+          "type": "mcq",
+          "prompt": "Un Ingress tiene `/` hacia `web` y `/api` hacia `api`, las dos con `Prefix`. ¿A dónde va una petición a `/api/users`?",
+          "options": [
+            "A `web`, porque `/` está primero",
+            "A `api`, porque su ruta es más larga",
+            "A los dos, repartida",
+            "A ninguno: haría falta `Exact`"
+          ],
+          "answer": 1,
+          "explain": "El orden en el fichero da igual. Gana la coincidencia más específica."
+        },
+        {
+          "id": "kubernetes.m6.l1.s5",
+          "type": "spot-bug",
+          "prompt": "El Service `api` ofrece el puerto 80 y sus Pods escuchan en el 3000. El dominio devuelve 503. ¿Qué línea corriges?",
+          "lang": "yaml",
+          "code": "- path: /api\n  pathType: Prefix\n  backend:\n    service:\n      name: api\n      port:\n        number: 3000",
+          "answerLine": 7,
+          "explain": "El Ingress habla con el **Service**, así que va su puerto: el 80. El 3000 es cosa del Service y del Pod."
+        },
+        {
+          "id": "kubernetes.m6.l1.s6",
+          "type": "theory",
+          "title": "Probarlo sin tocar el DNS",
+          "body": "El controlador decide por el **dominio** que llega en la petición, en la cabecera `Host`. Si todavía no has apuntado el DNS, llama a la IP del controlador y pon la cabecera a mano con `curl -H`:\n\nLa IP sale en la columna `ADDRESS`. El código que recibes ya te orienta:\n\n- **404**: ninguna regla coincide con ese dominio o esa ruta.\n- **503**: hay regla, pero detrás no hay nadie listo.\n\n`kubectl describe ingress` enseña, junto a cada ruta, las IP de los Pods que hay detrás.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get ingress\ncurl -H \"Host: blog.example.com\" http://10.0.0.50/"
+          }
+        },
+        {
+          "id": "kubernetes.m6.l1.s7",
+          "type": "fill",
+          "prompt": "Pide la página de `tienda.example.com` al controlador, sin DNS:",
+          "template": "curl ___ \"Host: tienda.example.com\" http://10.0.0.50",
+          "answers": [
+            "-H",
+            "--header"
+          ],
+          "explain": "Sin la cabecera, el controlador recibe la petición para `10.0.0.50`, no reconoce el dominio y responde 404."
+        },
+        {
+          "id": "kubernetes.m6.l1.s8",
+          "type": "mcq",
+          "prompt": "Llamas al dominio y responde **404**, pero los Pods están listos. ¿Qué miras primero?",
+          "options": [
+            "Que el Service tenga endpoints",
+            "Que el nodo tenga memoria",
+            "Que el `host` y el `path` de las reglas coincidan con lo que pides",
+            "Que la imagen exista"
+          ],
+          "answer": 2,
+          "explain": "Con un 404 la petición no ha encontrado regla. Si fuera problema de endpoints, verías un 503."
+        },
+        {
+          "id": "kubernetes.m6.l1.s9",
+          "type": "lab",
+          "title": "Dos apps, un dominio",
+          "mode": "editor",
+          "brief": "Las apps **`web`** y **`pedidos`** ya tienen su Service, las dos en el puerto **80**. Completa `ingress.yaml` para que **`tienda.example.com/`** lleve a `web` y **`tienda.example.com/api`** a `pedidos`. Usa el controlador que ofrece el clúster y compruébalo con `curl`.",
+          "goals": [
+            {
+              "text": "El Ingress `tienda` usa el controlador del clúster",
+              "check": {
+                "resource": {
+                  "kind": "Ingress",
+                  "name": "tienda",
+                  "match": {
+                    "spec.ingressClassName": "haproxy"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`/` lleva a `web`",
+              "check": {
+                "event": "^curl:host>(tienda\\.example\\.com|10\\.0\\.0\\.50):200$"
+              }
+            },
+            {
+              "text": "`/api` lleva a `pedidos`",
+              "check": {
+                "event": "^curl:host>tienda\\.example\\.com/api\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl get ingressclass` te dice el nombre del controlador.",
+            "La regla de `/api` es igual que la de `/`, cambiando la ruta y el nombre del Service. Las dos van bajo `paths`.",
+            "`curl http://tienda.example.com/` y `curl http://tienda.example.com/api`. Si sale 404, revisa `ingressClassName`."
+          ],
+          "solution": [
+            "kubectl get ingressclass",
+            "kubectl apply -f ingress.yaml",
+            "kubectl get ingress",
+            "kubectl describe ingress tienda",
+            "curl http://tienda.example.com/",
+            "curl http://tienda.example.com/api"
+          ],
+          "outro": "Una entrada, dos apps. Para añadir la tercera, otra regla y listo.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: pedidos\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: pedidos\n  template:\n    metadata:\n      labels:\n        app: pedidos\n    spec:\n      containers:\n        - name: pedidos\n          image: ghcr.io/acme/pedidos:1.0\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: pedidos\nspec:\n  selector:\n    app: pedidos\n  ports:\n    - port: 80\n      targetPort: 3000\n"
+            ]
+          },
+          "files": {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName:\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n          # aquí: la ruta /api hacia el Service pedidos\n"
+          },
+          "editable": [
+            "ingress.yaml"
+          ],
+          "openFile": "ingress.yaml",
+          "solutionFiles": {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n          - path: /api\n            pathType: Prefix\n            backend:\n              service:\n                name: pedidos\n                port:\n                  number: 80\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m6.l2",
+      "title": "HTTPS en Ingress",
+      "level": "J/M",
+      "minutes": 8,
+      "tags": [
+        "tls",
+        "secret tls",
+        "cert-manager"
+      ],
+      "context": "El candado del navegador se configura en un solo sitio, y caduca. Las dos cosas hay que saberlas.",
+      "steps": [
+        {
+          "id": "kubernetes.m6.l2.s1",
+          "type": "theory",
+          "title": "Dónde se descifra",
+          "body": "Con HTTPS, el tráfico viaja cifrado hasta el **controlador de Ingress**. Allí se descifra y sigue en HTTP normal hasta los Pods. Se llama **terminación TLS**, y tiene una ventaja clara: el certificado está en un único lugar y las apps no se enteran.\n\nEl certificado y su clave se guardan en un Secret de tipo `tls`:\n\n`kubectl create secret tls blog-tls --cert=blog.crt --key=blog.key`\n\nCrea las claves `tls.crt` y `tls.key`, que son los nombres que busca el controlador. El Secret tiene que estar en el **mismo namespace** que el Ingress."
+        },
+        {
+          "id": "kubernetes.m6.l2.s2",
+          "type": "mcq",
+          "prompt": "Tu app escucha en HTTP, en el 3000. Quieres servirla por HTTPS con Ingress. ¿Qué cambias en la app?",
+          "options": [
+            "Nada: el cifrado lo quita el controlador",
+            "El puerto, que pasa a ser el 443",
+            "Hay que meter el certificado en la imagen",
+            "Hay que montar el Secret en el Pod"
+          ],
+          "answer": 0,
+          "explain": "La app sigue recibiendo HTTP. Si una norma exige cifrado hasta el Pod, entonces sí hay que configurarlo también dentro."
+        },
+        {
+          "id": "kubernetes.m6.l2.s3",
+          "type": "theory",
+          "title": "Decírselo al Ingress",
+          "body": "Falta el bloque `tls`, a la altura de `rules`, con los dominios y el Secret. Los `hosts` tienen que coincidir con los de las reglas.\n\nAl probarlo con un certificado de pruebas, `curl` se queja con razón: `SSL certificate problem: self-signed certificate`. No hay ninguna autoridad que responda por él. La opción `-k` le dice que siga sin comprobarlo. Úsala **solo para pruebas**: en producción esconde problemas de verdad.\n\nSi el Secret no existe, el controlador suele servir un certificado propio y el navegador avisa.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  ingressClassName: haproxy\n  tls:\n    - hosts:\n        - blog.example.com\n      secretName: blog-tls\n  rules:\n    - host: blog.example.com"
+          }
+        },
+        {
+          "id": "kubernetes.m6.l2.s4",
+          "type": "fill",
+          "prompt": "Prueba un sitio con certificado autofirmado:",
+          "template": "curl ___ https://tienda.example.com",
+          "answers": [
+            "-k",
+            "--insecure"
+          ],
+          "explain": "Si te ves poniendo `-k` en un script de producción, el problema es el certificado."
+        },
+        {
+          "id": "kubernetes.m6.l2.s5",
+          "type": "spot-bug",
+          "prompt": "Los certificados están bien y el Secret existe, pero `tienda.example.com` avisa de certificado no válido. ¿Qué línea falla?",
+          "lang": "yaml",
+          "code": "spec:\n  tls:\n    - hosts:\n        - www.example.com\n      secretName: tienda-tls\n  rules:\n    - host: tienda.example.com",
+          "answerLine": 4,
+          "explain": "El certificado está declarado para otro dominio. `hosts` y `host` tienen que decir lo mismo."
+        },
+        {
+          "id": "kubernetes.m6.l2.s6",
+          "type": "theory",
+          "title": "Renovar sin despertarse",
+          "body": "Los certificados gratuitos de **Let's Encrypt** duran **90 días**, y la tendencia es a menos. Renovarlos a mano es garantía de que algún día se te pase.\n\n**cert-manager** es el Operator que se usa casi siempre: pide el certificado, demuestra que el dominio es tuyo, guarda el Secret y lo **renueva solo** antes de que caduque. Tú solo añades una anotación al Ingress.\n\nAun así, vigila la caducidad. Cuando la renovación falla, falla en silencio."
+        },
+        {
+          "id": "kubernetes.m6.l2.s7",
+          "type": "truefalse",
+          "prompt": "Con cert-manager ya no hace falta vigilar cuándo caducan los certificados.",
+          "answer": false,
+          "explain": "La renovación puede fallar por un DNS cambiado o un límite alcanzado. Una alerta a 15 días de la caducidad te salva."
+        },
+        {
+          "id": "kubernetes.m6.l2.s8",
+          "type": "lab",
+          "title": "El candado de la tienda",
+          "mode": "editor",
+          "brief": "**`tienda.example.com`** funciona por HTTP. Tienes el certificado en `tls.crt` y `tls.key`. Crea con ellos el Secret **`tienda-tls`**, úsalo en `ingress.yaml` y comprueba que responde por **HTTPS**.",
+          "goals": [
+            {
+              "text": "El Secret `tienda-tls` es de tipo TLS",
+              "check": {
+                "resource": {
+                  "kind": "Secret",
+                  "name": "tienda-tls",
+                  "match": {
+                    "type": "kubernetes.io/tls"
+                  }
+                }
+              }
+            },
+            {
+              "text": "El Ingress lo usa para `tienda.example.com`",
+              "check": {
+                "resource": {
+                  "kind": "Ingress",
+                  "name": "tienda",
+                  "match": {
+                    "spec.tls.0.secretName": "tienda-tls",
+                    "spec.tls.0.hosts.0": "tienda.example.com"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Responde por HTTPS",
+              "check": {
+                "event": "^curl:host>tienda\\.example\\.com:443\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl create secret tls <nombre> --cert=… --key=…`",
+            "El bloque `tls` va dentro de `spec`, a la misma altura que `rules`.",
+            "Aplica el Ingress y prueba `curl -k https://tienda.example.com/`."
+          ],
+          "solution": [
+            "kubectl create secret tls tienda-tls --cert=tls.crt --key=tls.key",
+            "kubectl apply -f ingress.yaml",
+            "kubectl get ingress",
+            "curl -k https://tienda.example.com/"
+          ],
+          "outro": "La columna `PORTS` ahora dice `80, 443`, y la app ni se ha enterado.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n",
+              "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n"
+            ]
+          },
+          "files": {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  # aquí: el bloque tls\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n",
+            "tls.crt": "-----BEGIN CERTIFICATE-----\n(certificado de ejemplo para tienda.example.com)\n-----END CERTIFICATE-----\n",
+            "tls.key": "-----BEGIN EXAMPLE KEY-----\n(clave de ejemplo, no sirve fuera del lab)\n-----END EXAMPLE KEY-----\n"
+          },
+          "editable": [
+            "ingress.yaml"
+          ],
+          "openFile": "ingress.yaml",
+          "solutionFiles": {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  tls:\n    - hosts:\n        - tienda.example.com\n      secretName: tienda-tls\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m6.l3",
+      "title": "Gateway API",
+      "level": "J/M",
+      "minutes": 11,
+      "tags": [
+        "gateway",
+        "httproute",
+        "canary"
+      ],
+      "context": "Ingress se quedó corto y su controlador más popular, ingress-nginx, se retiró en 2026. Gateway API es hacia donde va todo.",
+      "steps": [
+        {
+          "id": "kubernetes.m6.l3.s1",
+          "type": "theory",
+          "title": "Por qué existe otra forma",
+          "body": "Ingress solo sabe de dominios y rutas. Para lo demás (repartir por porcentaje, mirar cabeceras…) cada controlador inventó sus **anotaciones**, y cambiar de controlador es volver a empezar.\n\n**Gateway API** es su sucesora. Trae todo eso de serie y separa el trabajo en tres piezas, cada una con su responsable:\n\n- **GatewayClass**: qué tecnología hay detrás. La pone la plataforma.\n- **Gateway**: la entrada, con puertos y certificados. La gestiona quien administra el clúster.\n- **HTTPRoute**: las rutas de una app. La escribe **cada equipo**.\n\nIngress sigue funcionando y lo verás muchos años, pero ya no recibe novedades.",
+          "diagram": "gateway-api.svg"
+        },
+        {
+          "id": "kubernetes.m6.l3.s2",
+          "type": "mcq",
+          "prompt": "Tu equipo despliega una app en un clúster compartido con Gateway API. ¿Qué objeto te toca escribir?",
+          "options": [
+            "Una GatewayClass",
+            "Un Gateway con su IP",
+            "Un Ingress con anotaciones",
+            "Una HTTPRoute"
+          ],
+          "answer": 3,
+          "explain": "Las otras dos piezas son de la plataforma. Esa separación permite dar permisos a cada equipo solo sobre sus rutas."
+        },
+        {
+          "id": "kubernetes.m6.l3.s3",
+          "type": "theory",
+          "title": "Enganchar una ruta",
+          "body": "La HTTPRoute se conecta al Gateway con `parentRefs`, igual que un PVC se pide por su nombre. Dentro:\n\n- `hostnames`: los dominios.\n- `rules`: cada una con condiciones (`matches`) y destinos (`backendRefs`).\n\n`kubectl describe httproute` dice si todo encaja: `Accepted` significa que el Gateway la ha aceptado y `ResolvedRefs`, que los Services existen. Si una ruta «no hace nada», empieza por ahí.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: blog\nspec:\n  parentRefs:\n    - name: publico\n  hostnames:\n    - blog.example.com\n  rules:\n    - matches:\n        - path:\n            type: PathPrefix\n            value: /\n      backendRefs:\n        - name: blog\n          port: 80"
+          }
+        },
+        {
+          "id": "kubernetes.m6.l3.s4",
+          "type": "fill",
+          "prompt": "¿Qué campo conecta una HTTPRoute con su Gateway?",
+          "template": "spec:\n  ___:\n    - name: publico",
+          "answers": [
+            "parentRefs"
+          ],
+          "explain": "Es una lista: una misma ruta puede colgar de varios Gateways, por ejemplo uno público y otro interno."
+        },
+        {
+          "id": "kubernetes.m6.l3.s5",
+          "type": "theory",
+          "title": "Una versión nueva para unos pocos",
+          "body": "Un **canary** es enviar una parte pequeña del tráfico a la versión nueva y ver qué pasa antes de dársela a todos. Con `weight` repartes entre varios Services:\n\n- Los pesos son **proporciones**, no porcentajes: 9 y 1 hacen lo mismo que 90 y 10.\n- Un peso de `0` deja el destino preparado pero sin tráfico.\n\n¿En qué se diferencia de un `rolling update`? Allí el reparto depende de cuántos Pods hay de cada versión y avanza solo. Aquí el porcentaje lo decides tú y se queda quieto hasta que quieras.",
+          "code": {
+            "lang": "yaml",
+            "text": "backendRefs:\n  - name: blog-v1\n    port: 80\n    weight: 95\n  - name: blog-v2\n    port: 80\n    weight: 5"
+          }
+        },
+        {
+          "id": "kubernetes.m6.l3.s6",
+          "type": "mcq",
+          "prompt": "Una HTTPRoute tiene `weight: 3` hacia `v1` y `weight: 1` hacia `v2`. ¿Cuánto tráfico recibe `v2`?",
+          "options": [
+            "Un 1 %",
+            "Un 25 %",
+            "Un 33 %",
+            "Un 10 %"
+          ],
+          "answer": 1,
+          "explain": "Uno de cada cuatro: se divide entre la suma de los pesos."
+        },
+        {
+          "id": "kubernetes.m6.l3.s7",
+          "type": "truefalse",
+          "prompt": "Para volver atrás en un canary hay que desplegar de nuevo la versión anterior.",
+          "answer": false,
+          "explain": "La versión anterior sigue corriendo. Basta con poner a `0` el peso de la nueva y aplicar."
+        },
+        {
+          "id": "kubernetes.m6.l3.s8",
+          "type": "lab",
+          "title": "Un 10 % para la versión nueva",
+          "mode": "editor",
+          "brief": "**`web-v1`** (azul) y **`web-v2`** (verde) ya están desplegadas, cada una con su Service en el puerto **80**. El Gateway **`entrada`** también existe. Completa `ruta.yaml` para que **`web.example.com`** envíe el **90 %** a `web-v1` y el **10 %** a `web-v2`. Pide la página varias veces hasta que te toque el verde.",
+          "goals": [
+            {
+              "text": "La ruta `web` cuelga del Gateway `entrada`",
+              "check": {
+                "resource": {
+                  "kind": "HTTPRoute",
+                  "name": "web",
+                  "match": {
+                    "spec.parentRefs.0.name": "entrada"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Reparte 90 y 10",
+              "check": {
+                "resource": {
+                  "kind": "HTTPRoute",
+                  "name": "web",
+                  "match": {
+                    "spec.rules.0.backendRefs.0.weight": 90,
+                    "spec.rules.0.backendRefs.1.name": "web-v2",
+                    "spec.rules.0.backendRefs.1.weight": 10
+                  }
+                }
+              }
+            },
+            {
+              "text": "`web.example.com` responde",
+              "check": {
+                "event": "^curl:host>web\\.example\\.com:200$"
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl get gateway` te da el nombre que va en `parentRefs`.",
+            "Añade `web-v2` como segundo elemento de `backendRefs`, con `port: 80` y `weight: 10`. El primero lleva 90.",
+            "`curl http://web.example.com` y pulsa ↑ para repetirlo. De cada diez, una es verde."
+          ],
+          "solution": [
+            "kubectl get gateway",
+            "kubectl apply -f ruta.yaml",
+            "kubectl describe httproute web",
+            "curl http://web.example.com",
+            "curl http://web.example.com",
+            "curl http://web.example.com",
+            "curl http://web.example.com"
+          ],
+          "outro": "Si la versión verde falla, pones su peso a 0 y solo lo habrá notado uno de cada diez.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-v1\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web-v1\n  template:\n    metadata:\n      labels:\n        app: web-v1\n    spec:\n      containers:\n        - name: web\n          image: ghcr.io/acme/colores:1.0\n          env:\n            - name: COLOR\n              value: azul\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-v1\nspec:\n  selector:\n    app: web-v1\n  ports:\n    - port: 80\n      targetPort: 8080\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-v2\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web-v2\n  template:\n    metadata:\n      labels:\n        app: web-v2\n    spec:\n      containers:\n        - name: web\n          image: ghcr.io/acme/colores:1.0\n          env:\n            - name: COLOR\n              value: verde\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-v2\nspec:\n  selector:\n    app: web-v2\n  ports:\n    - port: 80\n      targetPort: 8080\n",
+              "apiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: entrada\nspec:\n  gatewayClassName: envoy\n  listeners:\n    - name: http\n      port: 80\n      protocol: HTTP\n"
+            ]
+          },
+          "files": {
+            "ruta.yaml": "apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: web\nspec:\n  parentRefs:\n    - name:\n  hostnames:\n    - web.example.com\n  rules:\n    - backendRefs:\n        - name: web-v1\n          port: 80\n          weight: 1\n        # aquí: web-v2, con su parte del tráfico\n"
+          },
+          "editable": [
+            "ruta.yaml"
+          ],
+          "openFile": "ruta.yaml",
+          "solutionFiles": {
+            "ruta.yaml": "apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: web\nspec:\n  parentRefs:\n    - name: entrada\n  hostnames:\n    - web.example.com\n  rules:\n    - backendRefs:\n        - name: web-v1\n          port: 80\n          weight: 90\n        - name: web-v2\n          port: 80\n          weight: 10\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m6.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: el dominio devuelve 503",
+      "level": "J/M",
+      "minutes": 9,
+      "tags": [
+        "ingress",
+        "503",
+        "service"
+      ],
+      "context": "La portada funciona y los pedidos no. Un 503 ya te dice mucho: solo hay que saber leerlo.",
+      "steps": [
+        {
+          "id": "kubernetes.m6.t1.s1",
+          "type": "lab",
+          "title": "Solo falla una ruta",
+          "mode": "troubleshoot",
+          "brief": "**`tienda.example.com`** carga bien, pero **`tienda.example.com/api`** devuelve **503** desde el último cambio en `ingress.yaml`. Los Pods de `pedidos` están perfectos. Encuentra dónde se corta y deja la API respondiendo.",
+          "goals": [
+            {
+              "text": "Mira qué hay detrás de cada ruta",
+              "check": {
+                "ran": "^kubectl describe (ingress(es)?|ing)\\b"
+              }
+            },
+            {
+              "text": "La ruta `/api` apunta a un puerto que existe en el Service",
+              "check": {
+                "http": {
+                  "host": "tienda.example.com",
+                  "path": "/api",
+                  "status": 200
+                }
+              }
+            },
+            {
+              "text": "`/api` responde",
+              "check": {
+                "event": "^curl:host>tienda\\.example\\.com/api\\S*:200$"
+              }
+            }
+          ],
+          "hints": [
+            "Un 503 significa que hay regla, pero nadie detrás. `kubectl describe ingress tienda` enseña las IP de cada ruta.",
+            "Compara el puerto del Ingress con el del Service: `kubectl get service pedidos`.",
+            "El Ingress usa el 3000, que es el puerto del Pod. El Service ofrece el **80**. Corrígelo, aplica y prueba `curl http://tienda.example.com/api`."
+          ],
+          "solution": [
+            "curl http://tienda.example.com/api",
+            "kubectl describe ingress tienda",
+            "kubectl get service pedidos",
+            "kubectl get endpointslices",
+            "kubectl apply -f ingress.yaml",
+            "curl http://tienda.example.com/api"
+          ],
+          "outro": "Entre paréntesis no había ninguna IP: ahí estaba el corte. El Ingress habla con el Service, nunca con el puerto del Pod.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: pedidos\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: pedidos\n  template:\n    metadata:\n      labels:\n        app: pedidos\n    spec:\n      containers:\n        - name: pedidos\n          image: ghcr.io/acme/pedidos:1.0\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: pedidos\nspec:\n  selector:\n    app: pedidos\n  ports:\n    - port: 80\n      targetPort: 3000\n",
+              "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n          - path: /api\n            pathType: Prefix\n            backend:\n              service:\n                name: pedidos\n                port:\n                  number: 3000\n"
+            ]
+          },
+          "files": {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n          - path: /api\n            pathType: Prefix\n            backend:\n              service:\n                name: pedidos\n                port:\n                  number: 3000\n"
+          },
+          "editable": [
+            "ingress.yaml"
+          ],
+          "openFile": "ingress.yaml",
+          "solutionFiles": {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: tienda\nspec:\n  ingressClassName: haproxy\n  rules:\n    - host: tienda.example.com\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: web\n                port:\n                  number: 80\n          - path: /api\n            pathType: Prefix\n            backend:\n              service:\n                name: pedidos\n                port:\n                  number: 80\n"
+          }
+        }
+      ]
+    }
+  ]
+}

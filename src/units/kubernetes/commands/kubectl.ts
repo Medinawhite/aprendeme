@@ -1,97 +1,20 @@
 /** `kubectl` simulado (kubernetes-spec §4.6). */
 import { stringify } from 'yaml';
 import { formatTable, normalizePath, type TermLine } from '@core/sim';
-import { applyObject, checkManifest, createObject, deleteObject, KubeError, mutate, notFound, parseManifest, podSpecPath, SimError, type Checked } from '../api';
-import { advance, advanceUntil, currentRs, podsOf, replicaSetsOf, revisionOf, rolloutStatus, templateOf } from '../controllers';
+import { applyObject, checkManifest, createObject, deleteObject, KubeError, mutate, notFound, parseManifest, podSpecPath, podWarning, SimError, strategicMerge, type Checked } from '../api';
+import { advance, advanceUntil, currentRs, deploymentOf, podsOf, replicaSetsOf, revisionOf, rolloutStatus, templateOf } from '../controllers';
 import { apiVersionOf, fieldsOf, findImage, findKind, isLaterKind, kindOf, kinds, resourceName, typeDoc, type KindDef } from '../data';
+import { kustomize } from '../kustomize';
 import { podReady, readyEndpoints } from '../net';
-import { clone, emit, encode64, errLines, fail, find, list, ok, out, parseSelector, sim, simFail, type ContainerRt, type Json, type K8sState, type Obj, type Out } from '../state';
+import { clone, emit, encode64, errLines, fail, find, list, ok, out, parseSelector, quantity, sim, simFail, type ContainerRt, type Json, type K8sState, type Obj, type Out } from '../state';
 import { describe, findObject, objectsOf, render, table, viewPod } from '../view';
+import { cpuUsage } from '../scaling';
+import { podSecurityViolations } from '../security';
 import { memberStatus, ownPods, revisionName } from '../workloads';
+import { on, one, parseArgs, UsageError, VALUE, type Args, type Ctx } from './args';
+import { auth, guard, isOut, securityDoc } from './auth';
 import { contextFor, execArgv, execLine } from './container';
-
-// ------------------------------------------------------------------ opciones
-
-const VALUE: Record<string, string> = {
-  '-n': 'namespace', '-o': 'output', '-l': 'selector', '-f': 'filename', '-c': 'container', '-p': 'patch', '-k': 'kustomize',
-  '--namespace': 'namespace', '--output': 'output', '--selector': 'selector', '--filename': 'filename', '--container': 'container', '--patch': 'patch', '--type': 'type',
-  '--image': 'image', '--replicas': 'replicas', '--port': 'port', '--target-port': 'target-port', '--name': 'name', '--env': 'env', '--labels': 'labels', '--restart': 'restart',
-  '--from-literal': 'from-literal', '--from-file': 'from-file', '--sort-by': 'sort-by', '--tail': 'tail', '--timeout': 'timeout', '--to-revision': 'to-revision', '--for': 'for',
-  '--requests': 'requests', '--limits': 'limits', '--containers': 'containers', '--from': 'from', '--field-selector': 'field-selector', '--grace-period': 'grace-period', '--since': 'since', '--context': 'context', '--command-timeout': 'x', '--tcp': 'tcp', '--user': 'user', '--cluster': 'cluster', '--revision': 'revision', '--node-port': 'node-port', '--protocol': 'protocol', '--schedule': 'schedule',
-};
-const BOOL: Record<string, string> = {
-  '-A': 'all-namespaces', '--all-namespaces': 'all-namespaces', '-w': 'watch', '--watch': 'watch', '--show-labels': 'show-labels', '--overwrite': 'overwrite', '--previous': 'previous', '-i': 'stdin', '-t': 'tty', '--stdin': 'stdin', '--tty': 'tty',
-  '--rm': 'rm', '--current': 'current', '--force': 'force', '--all': 'all', '--all-containers': 'all-containers', '--follow': 'follow', '--client': 'client', '--recursive': 'recursive', '--wait': 'wait', '--save-config': 'save-config', '--no-headers': 'no-headers', '--ignore-not-found': 'ignore-not-found', '--command': 'command', '--prefix': 'prefix', '--timestamps': 'timestamps', '--expose': 'expose', '--quiet': 'quiet', '-q': 'quiet', '--list': 'list', '--containers-all': 'x', '--minify': 'minify', '--now': 'now', '-R': 'recursive', '--validate': 'validate',
-};
-
-interface Args {
-  pos: string[];
-  flags: Map<string, string[]>;
-  /** Lo que va detrás de `--`. */
-  rest?: string[];
-}
-
-class UsageError extends Error {}
-
-function parseArgs(argv: string[], cmd: string): Args {
-  const flags = new Map<string, string[]>();
-  const pos: string[] = [];
-  const add = (k: string, v: string) => flags.set(k, [...(flags.get(k) ?? []), v]);
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a === '--') return { pos, flags, rest: argv.slice(i + 1) };
-    if (!a.startsWith('-') || a === '-') {
-      pos.push(a);
-      continue;
-    }
-    const eq = a.startsWith('--') ? a.indexOf('=') : -1;
-    const name = eq > 0 ? a.slice(0, eq) : a;
-    if (name === '--dry-run') {
-      add('dry-run', eq > 0 ? a.slice(eq + 1) : 'client');
-      continue;
-    }
-    // `-f` y `-p` son booleanas en `logs`.
-    if (cmd === 'logs' && (name === '-f' || name === '-p')) {
-      add(name === '-f' ? 'follow' : 'previous', 'true');
-      continue;
-    }
-    if (VALUE[name]) {
-      const v = eq > 0 ? a.slice(eq + 1) : argv[++i];
-      if (v === undefined) throw new UsageError(`error: flag needs an argument: ${name.startsWith('--') ? name : `'${name.slice(1)}' in ${name}`}\nSee 'kubectl ${cmd} --help' for usage.`);
-      add(VALUE[name]!, v);
-      continue;
-    }
-    if (BOOL[name]) {
-      add(BOOL[name]!, eq > 0 ? a.slice(eq + 1) : 'true');
-      continue;
-    }
-    // Cortas pegadas: `-it`, `-ntienda`, `-ojson`.
-    if (/^-[a-zA-Z]./.test(a) && !a.startsWith('--')) {
-      const first = a.slice(0, 2);
-      if (VALUE[first] && !(cmd === 'logs' && (first === '-f' || first === '-p'))) {
-        add(VALUE[first]!, a.slice(2).replace(/^=/, ''));
-        continue;
-      }
-      const letters = [...a.slice(1)];
-      if (letters.every((l) => BOOL[`-${l}`])) {
-        for (const l of letters) add(BOOL[`-${l}`]!, 'true');
-        continue;
-      }
-    }
-    throw new UsageError(`error: unknown ${a.startsWith('--') ? `flag: ${name}` : `shorthand flag: '${a[1]}' in ${a}`}\nSee 'kubectl ${cmd} --help' for usage.`);
-  }
-  return { pos, flags };
-}
-
-const one = (a: Args, k: string): string | undefined => a.flags.get(k)?.at(-1);
-const on = (a: Args, k: string): boolean => a.flags.has(k) && one(a, k) !== 'false';
-
-interface Ctx {
-  s: K8sState;
-  a: Args;
-  ns: string;
-  stdin?: string[];
-}
+import { autoscaleDoc, cordon, drain, taint } from './nodes';
 
 // ------------------------------------------------------------------ selección de recursos
 
@@ -123,7 +46,10 @@ function targets(pos: string[], verb: string): Target[] {
   return names.length ? types.flatMap((kind) => names.map((name) => ({ kind, name }))) : types.map((kind) => ({ kind }));
 }
 
-function select({ s, a, ns }: Ctx, t: Target): Obj[] {
+function select(c: Ctx, t: Target): Obj[] {
+  const { s, a, ns } = c;
+  if (t.kind.only && t.kind.only !== s.kind) throw new KubeError(`error: the server doesn't have a resource type "${t.kind.plural}"`);
+  guard(c, t.name ? 'get' : 'list', t.kind, t.name);
   const scope = on(a, 'all-namespaces') ? undefined : ns;
   if (t.name) {
     const o = findObject(s, t.kind, ns, t.name);
@@ -144,17 +70,21 @@ function select({ s, a, ns }: Ctx, t: Target): Obj[] {
 
 /** Objetos de los argumentos, con `-l` o `--all` cuando el verbo lo exige. */
 function selectAll(c: Ctx, verb: string): Obj[] {
-  const files = c.a.flags.get('filename');
-  if (files) return files.flatMap((f) => readFiles(c, f)).map(({ doc, file }) => {
+  if (c.a.flags.has('filename') || c.a.flags.has('kustomize')) return manifestsIn(c).map(({ doc, file }) => {
     const { kind, obj } = checkManifest(doc, file);
     const o = find(c.s, kind.kind, obj.metadata.namespace ?? c.ns, obj.metadata.name);
     if (!o) throw notFound(kind, obj.metadata.name);
     return o;
   });
+  const VERBS: Record<string, string> = { delete: 'delete', scale: 'patch', set: 'patch', patch: 'patch', label: 'patch', annotation: 'patch', rollout: 'get' };
   const ts = targets(c.a.pos, verb);
+  for (const t of ts) if (VERBS[verb]) guard(c, VERBS[verb]!, t.kind, t.name, c.ns, verb === 'scale' ? 'scale' : undefined);
   if (ts.some((t) => !t.name) && !c.a.flags.has('selector') && !on(c.a, 'all')) throw new UsageError(`error: resource(s) were provided, but no name was specified`);
   return ts.flatMap((t) => select(c, t));
 }
+
+/** Manifiestos de `-f` y `-k`. */
+const manifestsIn = (c: Ctx): { doc: Json; file: string }[] => [...(c.a.flags.get('filename') ?? []).flatMap((f) => readFiles(c, f)), ...(c.a.flags.get('kustomize') ?? []).flatMap((d) => kustomize(c.s.files, d).map((doc) => ({ doc, file: d })))];
 
 function readFiles({ s, stdin }: Ctx, arg: string): { doc: Json; file: string }[] {
   if (arg === '-') return parseManifest((stdin ?? []).join('\n'), 'STDIN').map((doc) => ({ doc, file: 'STDIN' }));
@@ -216,7 +146,7 @@ const toYaml = (v: Json): string => stringify(v, { lineWidth: 0, aliasDuplicateO
 function get(c: Ctx): Out {
   const { s, a } = c;
   const output = one(a, 'output');
-  const fromFile = a.flags.has('filename');
+  const fromFile = a.flags.has('filename') || a.flags.has('kustomize');
   const groups: { kind: KindDef; objs: Obj[] }[] = [];
   let named: boolean;
   if (fromFile) {
@@ -300,12 +230,11 @@ const dryText = (a: Args): string => (a.flags.has('dry-run') ? ` (${one(a, 'dry-
 
 function apply(c: Ctx): Out {
   const { s, a, ns } = c;
-  if (a.flags.has('kustomize')) return simFail('apply -k llega en el módulo de entrega.');
   const files = a.flags.get('filename');
-  if (!files) return fail('error: must specify one of -f and -k');
+  if (!files && !a.flags.has('kustomize')) return fail('error: must specify one of -f and -k');
   const lines: TermLine[] = [];
   let code = 0;
-  for (const { doc, file } of files.flatMap((f) => readFiles(c, f))) {
+  for (const { doc, file } of manifestsIn(c)) {
     try {
       const checked = checkManifest(doc, file);
       if (a.flags.has('dry-run')) {
@@ -313,6 +242,8 @@ function apply(c: Ctx): Out {
         lines.push(...out(`${label(checked.obj)} ${live ? 'configured' : 'created'}${dryText(a)}`));
         continue;
       }
+      const where = checked.obj.metadata.namespace ?? ns;
+      guard(c, find(s, checked.kind.kind, where, checked.obj.metadata.name) ? 'patch' : 'create', checked.kind, undefined, where);
       const r = applyObject(s, checked, ns, file);
       if (r.warning) lines.push({ text: r.warning, kind: 'warn' });
       lines.push(...out(`${label(r.obj)} ${r.result}`));
@@ -355,15 +286,19 @@ function submit(c: Ctx, doc: Json, verb = 'created'): Out {
   const { s, a, ns } = c;
   const checked: Checked = checkManifest(doc, doc.metadata.name, 'creating');
   const output = one(a, 'output');
-  if (!a.flags.has('dry-run')) createObject(s, checked, ns);
+  guard(c, 'create', checked.kind);
+  const made = a.flags.has('dry-run') ? undefined : createObject(s, checked, ns);
+  const unsafe = made && podWarning(s, checked, made.metadata.namespace);
   if (output === 'yaml' || output === 'json') {
     const shown = { ...checked.obj, metadata: { ...checked.obj.metadata, ...(checked.kind.namespaced && a.flags.has('namespace') ? { namespace: ns } : {}) } };
     return ok(output === 'yaml' ? toYaml(shown) : JSON.stringify(shown, null, 4));
   }
-  return ok(`${label(checked.obj)} ${verb}${dryText(a)}`);
+  return { lines: [...(unsafe ? [{ text: unsafe, kind: 'warn' as const }] : []), ...out(`${label(checked.obj)} ${verb}${dryText(a)}`)], code: 0 };
 }
 
 const taskSpec = (name: string, image: string, command: string[] | undefined, restartPolicy: string): Json => ({ containers: [{ ...(command?.length ? { command } : {}), image, name }], restartPolicy });
+
+const numeric = (v: string): string | number => (/^\d+$/.test(v) ? Number(v) : v);
 
 function deploymentDoc(name: string, image: string, replicas: number): Json {
   return { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name, labels: { app: name } }, spec: { replicas, selector: { matchLabels: { app: name } }, template: { metadata: { labels: { app: name } }, spec: { containers: [{ name: image.split('/').pop()!.split(/[:@]/)[0], image }] } } } };
@@ -392,6 +327,8 @@ function create(c: Ctx): Out {
     if (!n) throw new UsageError(`error: exactly one NAME is required, got 0\nSee 'kubectl create ${type} -h' for help and examples`);
     return n;
   };
+  const doc = securityDoc(c, type === 'secret' && names[0] === 'tls' ? 'secret-tls' : type, names);
+  if (doc) return isOut(doc) ? doc : submit(c, doc);
   switch (type) {
     case 'namespace':
     case 'ns':
@@ -406,11 +343,14 @@ function create(c: Ctx): Out {
       if (port) doc.spec.template.spec.containers[0].ports = [{ containerPort: Number(port) }];
       return submit(c, doc);
     }
+    case 'poddisruptionbudget':
+    case 'pdb':
+      return submit(c, { apiVersion: 'policy/v1', kind: 'PodDisruptionBudget', metadata: { name: need(names[0]) }, spec: { ...(one(a, 'min-available') ? { minAvailable: numeric(one(a, 'min-available')!) } : {}), ...(one(a, 'max-unavailable') ? { maxUnavailable: numeric(one(a, 'max-unavailable')!) } : {}), selector: { matchLabels: pairs(a.flags.get('selector'), 'label') } } });
     case 'configmap':
     case 'cm':
       return submit(c, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: need(names[0]) }, data: literals(c) });
     case 'secret': {
-      if (names[0] !== 'generic') return names[0] === 'tls' || names[0] === 'docker-registry' ? simFail(`create secret ${names[0]} llega en un módulo posterior.`) : fail("error: must specify one of: docker-registry, generic, tls\nSee 'kubectl create secret -h' for help and examples");
+      if (names[0] !== 'generic') return names[0] === 'docker-registry' ? simFail(`create secret ${names[0]} llega en un módulo posterior.`) : fail("error: must specify one of: docker-registry, generic, tls\nSee 'kubectl create secret -h' for help and examples");
       return submit(c, { apiVersion: 'v1', kind: 'Secret', metadata: { name: need(names[1]) }, type: one(a, 'type') ?? 'Opaque', data: Object.fromEntries(Object.entries(literals(c)).map(([k, v]) => [k, encode64(v)])) });
     }
     case 'service':
@@ -451,7 +391,7 @@ function create(c: Ctx): Out {
       return submit(c, { apiVersion: 'batch/v1', kind: 'CronJob', metadata: { name }, spec: { jobTemplate: { metadata: { name }, spec: { template: { spec: taskSpec(name, image!, a.rest, one(a, 'restart') ?? 'OnFailure') } } }, schedule } });
     }
     default:
-      if (isLaterKind(type) || ['role', 'rolebinding', 'clusterrole', 'clusterrolebinding', 'serviceaccount', 'token', 'ingress', 'quota', 'poddisruptionbudget'].includes(type)) return simFail(`create ${type} llega en un módulo posterior.`);
+      if (isLaterKind(type) || ['quota', 'priorityclass', 'poddisruptionbudget'].includes(type)) return simFail(`create ${type} llega en un módulo posterior.`);
       return fail(`error: unknown command "${type}"\nSee 'kubectl create -h' for help and examples`);
   }
 }
@@ -503,6 +443,7 @@ function podFor(c: Ctx, ref: string): Obj {
   const { s, ns } = c;
   const [type, name] = ref.includes('/') ? ref.split('/') : ['pod', ref];
   const k = kindFor(type!);
+  guard(c, 'get', k, name);
   const o = findObject(s, k, ns, name!);
   if (!o) throw notFound(k, name!);
   if (k.kind === 'Pod') return o;
@@ -544,6 +485,7 @@ function logs(c: Ctx): Out {
   let code = 0;
   const container = one(a, 'container') ?? (a.pos[1] && !findKind(a.pos[0]!) ? a.pos[1] : undefined);
   for (const pod of pods) {
+    guard(c, 'get', kindOf('Pod')!, pod.metadata.name, pod.metadata.namespace, 'log');
     if (s.rt[pod.metadata.uid]!.fixed) {
       lines.push(sim('los logs de los componentes del sistema no están disponibles en este lab.'));
       continue;
@@ -588,6 +530,7 @@ function exec(c: Ctx): Out {
   if (!ref) return fail('error: pod, type/name or --filename must be specified');
   if (!cmd.length) return fail('error: you must specify at least one command for the container');
   const pod = podFor(c, ref);
+  guard(c, 'create', kindOf('Pod')!, pod.metadata.name, pod.metadata.namespace, 'exec');
   if (s.rt[pod.metadata.uid]!.fixed) return simFail('los Pods del sistema no admiten exec en este lab.');
   const ct = pickContainer(s, pod, one(a, 'container'));
   if (ct.state !== 'running') {
@@ -735,6 +678,22 @@ function scale(c: Ctx): Out {
   return { lines, code: 0 };
 }
 
+/** Al subir el nivel de Pod Security, avisa de los Pods que ya no cumplirían. Siguen corriendo. */
+function securityImpact(s: K8sState, ns: Obj, next: Record<string, string>): TermLine[] {
+  const key = 'pod-security.kubernetes.io/enforce';
+  const level = next[key];
+  if (!level || level === ns.metadata.labels?.[key]) return [];
+  const bad = list(s, 'Pod', ns.metadata.name).map((p) => ({ p, v: podSecurityViolations(p.spec, level) })).filter((x) => x.v.length);
+  if (!bad.length) return [];
+  // Agrupa los Pods con el mismo problema, como hace el API server.
+  const groups = new Map<string, string[]>();
+  for (const { p, v } of bad) {
+    const text = v.map((x) => x.replace(/ \(.*\)$/, '')).join(', ');
+    groups.set(text, [...(groups.get(text) ?? []), p.metadata.name]);
+  }
+  return [`Warning: existing pods in namespace "${ns.metadata.name}" violate the new PodSecurity enforce level "${level}:latest"`, ...[...groups].map(([v, pods]) => `Warning: ${pods[0]}${pods.length > 1 ? ` (and ${pods.length - 1} other pod${pods.length > 2 ? 's' : ''})` : ''}: ${v}`)].map((text) => ({ text, kind: 'warn' as const }));
+}
+
 function metaCmd(c: Ctx, what: 'labels' | 'annotations'): Out {
   const { s, a } = c;
   const changes = a.pos.filter((p) => /^[^=]+=.*$/.test(p) || /^[\w./-]+-$/.test(p));
@@ -746,10 +705,17 @@ function metaCmd(c: Ctx, what: 'labels' | 'annotations'): Out {
     if (o.kind === 'Node') {
       const n = s.nodes.find((x) => x.name === o.metadata.name)!;
       for (const ch of changes) {
-        if (ch.endsWith('-') && !ch.includes('=')) delete n.labels[ch.slice(0, -1)];
-        else n.labels[ch.slice(0, ch.indexOf('='))] = ch.slice(ch.indexOf('=') + 1);
+        if (what === 'annotations') continue;
+        if (ch.endsWith('-') && !ch.includes('=')) {
+          delete n.labels[ch.slice(0, -1)];
+          continue;
+        }
+        const key = ch.slice(0, ch.indexOf('='));
+        const value = ch.slice(ch.indexOf('=') + 1);
+        if (n.labels[key] !== undefined && n.labels[key] !== value && !on(a, 'overwrite')) return fail(`error: '${key}' already has a value (${n.labels[key]}), and --overwrite is false`);
+        n.labels[key] = value;
       }
-      lines.push(...out(`${label(o)} labeled`));
+      lines.push(...out(`${label(o)} ${what === 'annotations' ? 'annotated' : changes.every((x) => x.endsWith('-') && !x.includes('=')) ? 'unlabeled' : 'labeled'}`));
       continue;
     }
     const cur = { ...o.metadata[what] };
@@ -764,6 +730,7 @@ function metaCmd(c: Ctx, what: 'labels' | 'annotations'): Out {
       if (cur[k] !== undefined && cur[k] !== v && !on(a, 'overwrite')) return fail(what === 'labels' ? `error: '${k}' already has a value (${cur[k]}), and --overwrite is false` : `error: --overwrite is false but found the following declared annotation(s): '${k}' already has a value (${cur[k]})`);
       cur[k] = v;
     }
+    if (o.kind === 'Namespace' && what === 'labels') lines.push(...securityImpact(s, o, cur));
     const same = JSON.stringify(cur) === JSON.stringify(o.metadata[what] ?? {});
     o.metadata[what] = cur;
     lines.push(...out(`${label(o)} ${same ? `not ${noun}${noun === 'label' ? 'ed' : 'd'}`.replace('annotationd', 'annotated') : what === 'labels' ? (changes.every((x) => x.endsWith('-') && !x.includes('=')) ? 'unlabeled' : 'labeled') : 'annotated'}`));
@@ -802,20 +769,11 @@ function patch(c: Ctx): Out {
   }
   const lines: TermLine[] = [];
   for (const o of selectAll(c, 'patch')) {
-    const merge = (live: Json, want: Json): Json => {
-      if (Array.isArray(want) && Array.isArray(live) && want.every((x) => x?.name)) return [...live.map((l) => { const w = want.find((x) => x.name === l.name); return w ? merge(l, w) : l; }), ...want.filter((w) => !live.some((l) => l.name === w.name))];
-      if (want && typeof want === 'object' && !Array.isArray(want)) {
-        const base = { ...(live && typeof live === 'object' ? live : {}) };
-        for (const [k, v] of Object.entries(want)) if (v === null) delete base[k]; else base[k] = merge(base[k], v);
-        return base;
-      }
-      return want;
-    };
     const { metadata, ...rest } = p;
     const changed = mutate(c.s, o, (d) => {
-      d.body = merge(d.body, rest);
-      if (metadata?.labels) d.labels = merge(d.labels, metadata.labels);
-      if (metadata?.annotations) d.annotations = merge(d.annotations, metadata.annotations);
+      d.body = strategicMerge(d.body, rest);
+      if (metadata?.labels) d.labels = strategicMerge(d.labels, metadata.labels);
+      if (metadata?.annotations) d.annotations = strategicMerge(d.annotations, metadata.annotations);
     });
     lines.push(...out(`${label(o)} patched${changed ? '' : ' (no change)'}`));
   }
@@ -990,7 +948,10 @@ function top(c: Ctx): Out {
   const use = (p: Obj) => (p.spec.containers as Json[]).reduce((n, x, i) => {
     const img = findImage(x.image);
     const running = s.rt[p.metadata.uid]!.containers.filter((r) => !r.init)[i]?.state === 'running';
-    return running && img ? { cpu: n.cpu + img.cpuM, mem: n.mem + img.memoryMB } : n;
+    // Con carga simulada, el uso es un porcentaje de lo que reserva.
+    const owner = deploymentOf(s, p);
+    const load = owner && s.load[`${owner.metadata.namespace}/${owner.metadata.name}`] !== undefined ? ((cpuUsage(s, owner) ?? 0) / 100) * (quantity(x.resources?.requests?.cpu) ?? 0) * 1000 : undefined;
+    return running && img ? { cpu: n.cpu + Math.round(load ?? img.cpuM), mem: n.mem + img.memoryMB } : n;
   }, { cpu: 0, mem: 0 });
   if (what === 'Pod') {
     const pods = select({ ...c, a: { ...a, pos: [] } }, { kind: kindOf('Pod')!, ...(a.pos[1] ? { name: a.pos[1] } : {}) }).filter((p) => !s.rt[p.metadata.uid]!.fixed && viewPod(s, p).status === 'Running');
@@ -1063,7 +1024,7 @@ function portForward(c: Ctx): Out {
 function diff(c: Ctx): Out {
   const lines: TermLine[] = [];
   let code = 0;
-  for (const { doc, file } of (c.a.flags.get('filename') ?? []).flatMap((f) => readFiles(c, f))) {
+  for (const { doc, file } of manifestsIn(c)) {
     const { kind, obj } = checkManifest(doc, file);
     const live = find(c.s, kind.kind, obj.metadata.namespace ?? c.ns, obj.metadata.name);
     const flat = (v: Json, p = ''): [string, string][] => (v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => flat(x, p ? `${p}.${k}` : k)) : [[p, String(v)]]);
@@ -1080,17 +1041,22 @@ function diff(c: Ctx): Out {
 // ------------------------------------------------------------------ despacho
 
 const COMMANDS: Record<string, (c: Ctx) => Out> = {
-  get, describe: describeCmd, apply, create, delete: del, run: runPod, logs, exec, expose, scale, patch, rollout, explain, top, config, diff, set: setCmd, wait: waitCmd,
+  get, describe: describeCmd, apply, create, delete: del, run: runPod, logs, exec, expose, scale, patch, rollout, explain, auth, top, drain, taint, cordon: cordon(true), uncordon: cordon(false), config, diff, set: setCmd, wait: waitCmd,
+  autoscale(c) {
+    const { doc, warning } = autoscaleDoc(c);
+    const r = submit(c, doc, 'autoscaled');
+    return warning ? { ...r, lines: [{ text: warning, kind: 'warn' }, ...r.lines] } : r;
+  },
   label: (c) => metaCmd(c, 'labels'),
   annotate: (c) => metaCmd(c, 'annotations'),
   'port-forward': portForward,
+  kustomize: (c) => ok(...kustomize(c.s.files, c.a.pos[0] ?? '.').map(toYaml).join('\n---\n').split('\n')),
   events: (c) => get({ ...c, a: { ...c.a, pos: ['events'] } }),
   version: ({ s }) => ok(`Client Version: ${s.cluster.version}`, 'Kustomize Version: v5.7.1', `Server Version: ${s.cluster.version}`),
   'cluster-info': ({ s }) => ok(`Kubernetes control plane is running at ${s.cluster.server}`, `CoreDNS is running at ${s.cluster.server}/api/v1/namespaces/kube-system/services/kube-dns:dns/proxy`),
-  'api-resources': () => ok(...formatTable(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'], kinds.map((k) => [k.plural, k.short.join(','), apiVersionOf(k), String(k.namespaced), k.kind]))),
+  'api-resources': ({ s }) => ok(...formatTable(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'], kinds.filter((k) => !k.only || k.only === s.kind).map((k) => [k.plural, k.short.join(','), apiVersionOf(k), String(k.namespaced), k.kind]))),
   edit: () => simFail('kubectl edit no está disponible: cambia el fichero en el editor y usa kubectl apply -f.'),
 };
-const LATER: Record<string, string> = { autoscale: 'el módulo de escalado', cordon: 'el módulo de escalado', uncordon: 'el módulo de escalado', drain: 'el módulo de escalado', taint: 'el módulo de escalado', auth: 'el módulo de seguridad', kustomize: 'el módulo de entrega' };
 
 export const kubectlCommands = [...Object.keys(COMMANDS)].sort();
 
@@ -1105,7 +1071,6 @@ export function kubectl(s: K8sState, argv: string[], stdin?: string[]): Out {
   if (!cmd || cmd === 'help' || before.includes('--help') || before.includes('-h')) return ok(...HELP);
   const fn = COMMANDS[cmd];
   if (!fn) {
-    if (LATER[cmd]) return simFail(`kubectl ${cmd} llega en ${LATER[cmd]}.`);
     if (['cp', 'attach', 'proxy', 'debug', 'plugin', 'replace', 'certificate', 'completion'].includes(cmd)) return simFail(`kubectl ${cmd} no está disponible en este lab.`);
     return fail(`error: unknown command "${cmd}" for "kubectl"\n\nDid you mean this?\n\t${kubectlCommands.find((k) => k[0] === cmd[0]) ?? 'get'}`);
   }

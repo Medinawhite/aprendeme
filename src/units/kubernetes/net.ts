@@ -1,5 +1,7 @@
 /** Red simulada (kubernetes-spec §4.7): DNS interno, endpoints y peticiones HTTP. */
 import { findImage } from './data';
+import { entryResponse } from './entry';
+import { dnsAllowed, networkAllows } from './security';
 import { find, list, matches, type ContainerRt, type Json, type K8sState, type Obj } from './state';
 import { containerFiles } from './volumes';
 
@@ -78,7 +80,7 @@ export function lookup(s: K8sState, host: string, namespace: string): Resolved |
   return pod && direct(parent, `${host.slice(0, dot)}.${fqdn(parent)}`, [pod]);
 }
 
-export type Response = { ok: true; code: number; body: string } | { ok: false; error: 'resolve' | 'refused' | 'timeout' | 'empty' };
+export type Response = { ok: true; code: number; body: string; location?: string } | { ok: false; error: 'resolve' | 'refused' | 'timeout' | 'empty' };
 
 const CODE_BODY: Record<number, string> = { 403: '<h1>403 Forbidden</h1>', 404: '<h1>404 Not Found</h1>', 503: 'Service Unavailable' };
 
@@ -104,13 +106,14 @@ export function podResponse(s: K8sState, pod: Obj, port: number, path: string): 
   return { ok: false, error: 'refused' };
 }
 
-export function serviceResponse(s: K8sState, svc: Obj, port: Json | undefined, path: string): Response {
+export function serviceResponse(s: K8sState, svc: Obj, port: Json | undefined, path: string, from?: Obj): Response {
   if (!port) return { ok: false, error: 'timeout' };
   const eps = readyEndpoints(s, svc);
   if (!eps.length) return { ok: false, error: 'refused' };
-  const ep = eps[s.clock % eps.length]!;
+  const ep = eps[(s.clock + s.hits) % eps.length]!;
   const target = targetPortOf(ep.pod, port);
-  return target === undefined ? { ok: false, error: 'refused' } : podResponse(s, ep.pod, target, path);
+  if (target === undefined) return { ok: false, error: 'refused' };
+  return networkAllows(s, from, ep.pod, target) ? podResponse(s, ep.pod, target, path) : { ok: false, error: 'timeout' };
 }
 
 export interface Url {
@@ -118,6 +121,9 @@ export interface Url {
   host: string;
   port: number;
   path: string;
+  /** Dominio de la cabecera `Host`, si se fuerza con `-H`. */
+  vhost?: string;
+  headers?: Record<string, string>;
 }
 export function parseUrl(text: string): Url | undefined {
   const m = /^(?:(https?):\/\/)?([^/:\s]+)(?::(\d+))?(\/\S*)?$/.exec(text);
@@ -133,15 +139,18 @@ export function requestFromPod(s: K8sState, url: Url, namespace: string, self: O
   if (url.host === 'localhost' || url.host === '127.0.0.1') return podResponse(s, self, url.port, url.path);
   if (isIp(url.host)) {
     const svc = list(s, 'Service').find((x) => x.spec.clusterIP === url.host);
-    if (svc) return serviceResponse(s, svc, svcPort(svc, url.port), url.path);
+    if (svc) return serviceResponse(s, svc, svcPort(svc, url.port), url.path, self);
     const pod = list(s, 'Pod').find((p) => podRt(s, p)?.ip === url.host);
-    if (pod) return podResponse(s, pod, url.port, url.path);
-    return nodeResponse(s, url) ?? { ok: false, error: 'timeout' };
+    if (pod) return networkAllows(s, self, pod, url.port) ? podResponse(s, pod, url.port, url.path) : { ok: false, error: 'timeout' };
+    return nodeResponse(s, url) ?? entryResponse(s, url) ?? { ok: false, error: 'timeout' };
   }
+  if (!dnsAllowed(s, self)) return { ok: false, error: 'resolve' };
   const hit = lookup(s, url.host, namespace);
-  if (!hit) return { ok: false, error: 'resolve' };
+  if (!hit) return entryResponse(s, url) ?? { ok: false, error: 'resolve' };
+  if (!hit.pods) return serviceResponse(s, hit.svc, svcPort(hit.svc, url.port), url.path, self);
   // Sin IP de Service no hay cambio de puerto: se llega al Pod tal cual.
-  return hit.pods ? podResponse(s, hit.pods[s.clock % hit.pods.length]!, url.port, url.path) : serviceResponse(s, hit.svc, svcPort(hit.svc, url.port), url.path);
+  const pod = hit.pods[s.clock % hit.pods.length]!;
+  return networkAllows(s, self, pod, url.port) ? podResponse(s, pod, url.port, url.path) : { ok: false, error: 'timeout' };
 }
 
 const svcPort = (svc: Obj, port: number): Json | undefined => (svc.spec.ports as Json[] | undefined)?.find((p) => p.port === port);
@@ -166,5 +175,7 @@ export function requestFromHost(s: K8sState, url: Url): Response {
   }
   const node = nodeResponse(s, url);
   if (node) return node;
+  const entry = entryResponse(s, url);
+  if (entry) return entry;
   return isIp(url.host) ? { ok: false, error: 'timeout' } : { ok: false, error: 'resolve' };
 }

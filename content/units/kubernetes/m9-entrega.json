@@ -1,0 +1,923 @@
+{
+  "id": "kubernetes.m9",
+  "unit": "kubernetes",
+  "title": "Entrega",
+  "level": "M",
+  "summary": "Llevar la misma app a varios entornos con Kustomize y Helm, y desplegar desde un pipeline o con GitOps.",
+  "lessons": [
+    {
+      "id": "kubernetes.m9.l1",
+      "title": "Kustomize",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "kustomize",
+        "overlays",
+        "apply -k"
+      ],
+      "context": "Copiar la carpeta de pruebas para hacer la de producción funciona una semana. Después, nadie sabe en qué se diferencian.",
+      "steps": [
+        {
+          "id": "kubernetes.m9.l1.s1",
+          "type": "theory",
+          "title": "Una base y lo que cambia",
+          "body": "Pruebas y producción comparten el 95 % del YAML. Si copias los ficheros, cada arreglo hay que hacerlo dos veces, y alguno se olvidará.\n\n**Kustomize** guarda una sola vez lo común y aparte, solo **las diferencias**:\n\n- **Base**: los manifiestos normales.\n- **Overlay**: una carpeta por entorno, que apunta a la base y dice qué cambia.\n\nNo hay plantillas ni variables: la base es YAML corriente que se puede aplicar tal cual. Viene dentro de `kubectl`, así que no hay nada que instalar."
+        },
+        {
+          "id": "kubernetes.m9.l1.s2",
+          "type": "mcq",
+          "prompt": "¿Qué se guarda en el overlay de producción?",
+          "options": [
+            "Una copia completa de todos los manifiestos",
+            "Solo lo que cambia respecto a la base",
+            "Las contraseñas de producción",
+            "El estado actual del clúster"
+          ],
+          "answer": 1,
+          "explain": "Si arreglas algo en la base, lo reciben todos los entornos a la vez."
+        },
+        {
+          "id": "kubernetes.m9.l1.s3",
+          "type": "theory",
+          "title": "El fichero kustomization.yaml",
+          "body": "Cada carpeta lleva uno. `resources` dice qué incluir, sean ficheros u otra carpeta. Y encima, los cambios más habituales:\n\n- `namespace`: pone todo en ese namespace.\n- `images`: cambia el tag o el repositorio, sin tocar el Deployment.\n- `replicas`: número de copias.\n- `patches`: para cualquier otra cosa, un trozo de YAML que se mezcla con el original.\n- `configMapGenerator`: crea un ConfigMap y le añade un **hash** al nombre. Si cambia el contenido, cambia el nombre, y los Pods se renuevan solos.",
+          "code": {
+            "lang": "yaml",
+            "text": "# entornos/prod/kustomization.yaml\nnamespace: blog-prod\nresources:\n  - ../../base\nimages:\n  - name: registro.example.com/blog\n    newTag: \"2.4\"\nreplicas:\n  - name: blog\n    count: 4"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l1.s4",
+          "type": "fill",
+          "prompt": "En un overlay, cambia el tag de la imagen `nginx`:",
+          "template": "images:\n  - name: nginx\n    ___: \"1.28\"",
+          "answers": [
+            "newTag"
+          ],
+          "explain": "`name` es la imagen tal como sale en la base, sin el tag. Con `newName` cambiarías también el repositorio."
+        },
+        {
+          "id": "kubernetes.m9.l1.s5",
+          "type": "truefalse",
+          "prompt": "Con `configMapGenerator`, cambiar la configuración provoca que los Pods se sustituyan.",
+          "answer": true,
+          "explain": "El nombre lleva un hash del contenido. Nombre nuevo, plantilla nueva, rollout nuevo. Adiós a «he cambiado el ConfigMap y no pasa nada»."
+        },
+        {
+          "id": "kubernetes.m9.l1.s6",
+          "type": "theory",
+          "title": "Ver antes de aplicar",
+          "body": "Dos comandos, y conviene usarlos en este orden:\n\n- `kubectl kustomize <carpeta>`: escribe el YAML final **sin tocar** el clúster.\n- `kubectl apply -k <carpeta>`: lo aplica.\n\nLa opción es `-k`, no `-f`: con `-f` aplicarías los ficheros sueltos, sin los cambios del overlay.\n\n`kubectl diff -k <carpeta>` compara ese resultado con lo que hay ahora. Es la mejor revisión antes de tocar producción.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl kustomize entornos/prod\nkubectl diff -k entornos/prod\nkubectl apply -k entornos/prod"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l1.s7",
+          "type": "mcq",
+          "prompt": "Aplicas `kubectl apply -f entornos/prod/kustomization.yaml` y da error. ¿Por qué?",
+          "options": [
+            "Falta instalar Kustomize",
+            "El fichero tiene que llamarse `kustomize.yaml`",
+            "Solo funciona con un único recurso",
+            "Ese fichero no es un recurso de Kubernetes: se usa la carpeta con `-k`"
+          ],
+          "answer": 3,
+          "explain": "`kubectl` intenta leerlo como si fuera un Pod o un Service. Con `-k` sabe que tiene que construir."
+        },
+        {
+          "id": "kubernetes.m9.l1.s8",
+          "type": "lab",
+          "title": "Un YAML, dos entornos",
+          "mode": "editor",
+          "brief": "La carpeta `base` despliega **`web`** con 1 copia de `nginx:1.27`, y el overlay `entornos/pruebas` ya está hecho. Completa el de **`entornos/prod`**: namespace **`prod`**, **3** copias y la imagen `nginx` con el tag **`1.28`**. **Mira el resultado** antes de aplicarlo y aplica los dos entornos. Los namespaces ya existen.",
+          "goals": [
+            {
+              "text": "Revisa el YAML final antes de aplicar",
+              "check": {
+                "ran": "^kubectl (kustomize|diff -k) .*prod"
+              }
+            },
+            {
+              "text": "`prod` tiene 3 copias de `nginx:1.28`",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "namespace": "prod",
+                  "ready": 3,
+                  "image": "nginx:1.28"
+                }
+              }
+            },
+            {
+              "text": "`pruebas` sigue con 1 copia de `nginx:1.27`",
+              "check": {
+                "workload": {
+                  "name": "web",
+                  "namespace": "pruebas",
+                  "ready": 1,
+                  "image": "nginx:1.27"
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Son tres cambios en `entornos/prod/kustomization.yaml`: `namespace`, `replicas` e `images`.",
+            "`replicas` lleva `name: web` y `count: 3`. `images`, `name: nginx` y `newTag: \"1.28\"`.",
+            "`kubectl kustomize entornos/prod`, `kubectl apply -k entornos/prod` y `kubectl apply -k entornos/pruebas`."
+          ],
+          "solution": [
+            "kubectl kustomize entornos/prod",
+            "kubectl apply -k entornos/prod",
+            "kubectl apply -k entornos/pruebas",
+            "kubectl get deployments -A"
+          ],
+          "outro": "Dos entornos y un solo Deployment escrito. Las diferencias caben en ocho líneas.",
+          "setup": {
+            "manifests": [
+              "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: pruebas\n---\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: prod\n"
+            ]
+          },
+          "files": {
+            "entornos/prod/kustomization.yaml": "namespace:\nresources:\n  - ../../base\n# aquí: 3 copias de web y la imagen nginx con el tag 1.28\n",
+            "entornos/pruebas/kustomization.yaml": "namespace: pruebas\nresources:\n  - ../../base\n",
+            "base/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n",
+            "base/service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n",
+            "base/kustomization.yaml": "resources:\n  - deployment.yaml\n  - service.yaml\n"
+          },
+          "editable": [
+            "entornos/prod/kustomization.yaml"
+          ],
+          "openFile": "entornos/prod/kustomization.yaml",
+          "solutionFiles": {
+            "entornos/prod/kustomization.yaml": "namespace: prod\nresources:\n  - ../../base\nreplicas:\n  - name: web\n    count: 3\nimages:\n  - name: nginx\n    newTag: \"1.28\"\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m9.l2",
+      "title": "Charts de Helm",
+      "level": "M",
+      "minutes": 12,
+      "tags": [
+        "helm",
+        "chart",
+        "values"
+      ],
+      "context": "Cuando instalas Prometheus o un controlador de Ingress, casi siempre es con Helm. Toca entender qué hay dentro.",
+      "steps": [
+        {
+          "id": "kubernetes.m9.l2.s1",
+          "type": "theory",
+          "title": "Un paquete para Kubernetes",
+          "body": "**Helm** es el gestor de paquetes de Kubernetes. Tres palabras que vas a usar mucho:\n\n- **Chart**: el paquete. Plantillas de YAML con huecos.\n- **Values**: los valores que rellenan esos huecos.\n- **Release**: una instalación concreta en el clúster, con nombre e historial.\n\nEl mismo chart se puede instalar varias veces con nombres y valores distintos.\n\n¿Kustomize o Helm? Kustomize va muy bien para **tus** apps en varios entornos. Helm destaca al **repartir** software a otros, o instalar el de terceros. Conviven sin problema.",
+          "diagram": "helm-render.svg"
+        },
+        {
+          "id": "kubernetes.m9.l2.s2",
+          "type": "mcq",
+          "prompt": "Instalas el mismo chart dos veces, una como `blog` y otra como `tienda`. ¿Qué tienes?",
+          "options": [
+            "Dos releases independientes",
+            "Un error: cada chart se instala una vez",
+            "Una release con dos revisiones",
+            "Dos charts"
+          ],
+          "answer": 0,
+          "explain": "Cada release tiene su nombre, sus valores y su historial, aunque compartan plantilla."
+        },
+        {
+          "id": "kubernetes.m9.l2.s3",
+          "type": "theory",
+          "title": "Cómo es un chart por dentro",
+          "body": "Una carpeta con tres cosas:\n\n- `Chart.yaml`: nombre, `version` del paquete y `appVersion`, la de la aplicación.\n- `values.yaml`: los valores por defecto.\n- `templates/`: el YAML con huecos.\n\nLos huecos van entre `{{ }}`. Los que más verás:\n\n- `{{ .Values.puerto }}`: un valor.\n- `{{ .Release.Name }}`: el nombre de la instalación.\n- `{{ .Values.tag | default \"latest\" }}`: con un valor de reserva.\n\nPon comillas alrededor de los textos: sin ellas, un tag `1.20` se convierte en el número 1.2.",
+          "code": {
+            "lang": "yaml",
+            "text": "# values.yaml\ncopias: 2\nimagen:\n  tag: \"2.4\"\n\n# templates/deployment.yaml\nspec:\n  replicas: {{ .Values.copias }}\n  # …\n          image: \"registro.example.com/blog:{{ .Values.imagen.tag }}\""
+          }
+        },
+        {
+          "id": "kubernetes.m9.l2.s4",
+          "type": "spot-bug",
+          "prompt": "`values.yaml` tiene `imagen:` y, dentro, `tag: \"2.4\"`. El Pod intenta descargar `blog:` sin tag. ¿Qué línea falla?",
+          "lang": "yaml",
+          "code": "spec:\n  replicas: {{ .Values.copias }}\n  template:\n    spec:\n      containers:\n        - name: blog\n          image: \"blog:{{ .Values.tag }}\"",
+          "answerLine": 7,
+          "explain": "El valor está en `.Values.imagen.tag`. Un valor que no existe no da error: deja el hueco **vacío**."
+        },
+        {
+          "id": "kubernetes.m9.l2.s5",
+          "type": "theory",
+          "title": "Comprobar e instalar",
+          "body": "Antes de tocar el clúster:\n\n- `helm lint <chart>`: busca errores.\n- `helm template <nombre> <chart>`: enseña el YAML ya relleno. Úsalo siempre que algo no cuadre.\n\nPara instalar, `helm install <nombre> <chart>`. Los valores del chart se cambian de dos formas:\n\n- `-f prod.yaml`: con un fichero. Lo recomendable, porque queda en Git.\n- `--set copias=3`: en la línea de comandos. Gana a los ficheros.\n\n`helm list` enseña las releases del namespace.",
+          "code": {
+            "lang": "bash",
+            "text": "helm template blog ./mi-chart\nhelm install blog ./mi-chart -f prod.yaml --set copias=3\nhelm list"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l2.s6",
+          "type": "fill",
+          "prompt": "Mira el YAML que generaría el chart, sin instalar nada:",
+          "template": "helm ___ blog ./mi-chart",
+          "answers": [
+            "template"
+          ],
+          "explain": "Se ejecuta en tu máquina. Con `helm install --dry-run` harías algo parecido, pero consultando al clúster."
+        },
+        {
+          "id": "kubernetes.m9.l2.s7",
+          "type": "mcq",
+          "prompt": "El chart dice `copias: 1`, `prod.yaml` dice `copias: 4` y lanzas `helm install blog ./mi-chart -f prod.yaml --set copias=6`. ¿Cuántas copias hay?",
+          "options": [
+            "1",
+            "4",
+            "6",
+            "11"
+          ],
+          "answer": 2,
+          "explain": "De menos a más: valores del chart, ficheros con `-f` y, por encima de todo, `--set`."
+        },
+        {
+          "id": "kubernetes.m9.l2.s8",
+          "type": "lab",
+          "title": "De YAML fijo a chart",
+          "mode": "editor",
+          "brief": "El chart de la carpeta `chart` tiene el Deployment con las copias y la imagen **escritas a mano**. Cambia la plantilla para que salgan de `values.yaml` (`replicas`, `image.repository` e `image.tag`), revisa el resultado con `helm template` e instálalo como **`web`** con **3** copias usando `--set`.",
+          "goals": [
+            {
+              "text": "La plantilla usa los valores",
+              "check": {
+                "all": [
+                  {
+                    "file": {
+                      "path": "chart/templates/deployment.yaml",
+                      "regex": "replicas:\\s*\\{\\{-?\\s*\\.Values\\.replicas"
+                    }
+                  },
+                  {
+                    "file": {
+                      "path": "chart/templates/deployment.yaml",
+                      "regex": "\\.Values\\.image\\.tag"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Revisa el YAML generado",
+              "check": {
+                "ran": "^helm (template|install .*--dry-run)"
+              }
+            },
+            {
+              "text": "La release `web` tiene 3 copias listas",
+              "check": {
+                "all": [
+                  {
+                    "release": {
+                      "name": "web",
+                      "status": "deployed"
+                    }
+                  },
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 3,
+                      "image": "nginx:1.27"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`replicas: {{ .Values.replicas }}`. Mira cómo lo hace ya `templates/service.yaml`.",
+            "La imagen junta dos valores: `\"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"`, con comillas.",
+            "`helm template web ./chart` y después `helm install web ./chart --set replicas=3`."
+          ],
+          "solution": [
+            "helm lint ./chart",
+            "helm template web ./chart",
+            "helm install web ./chart --set replicas=3",
+            "helm list",
+            "kubectl get pods"
+          ],
+          "outro": "El mismo chart vale ahora para una copia o para treinta. `helm get values web` recuerda con qué lo instalaste.",
+          "files": {
+            "chart/Chart.yaml": "apiVersion: v2\nname: tienda\ndescription: La web de la tienda\ntype: application\nversion: 0.1.0\nappVersion: \"1.27\"\n",
+            "chart/values.yaml": "replicas: 1\nimage:\n  repository: nginx\n  tag: \"1.27\"\nservice:\n  port: 80\n",
+            "chart/templates/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n",
+            "chart/templates/service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  selector:\n    app: {{ .Release.Name }}\n  ports:\n    - port: {{ .Values.service.port }}\n"
+          },
+          "editable": [
+            "chart/templates/deployment.yaml",
+            "chart/values.yaml"
+          ],
+          "openFile": "chart/templates/deployment.yaml",
+          "solutionFiles": {
+            "chart/templates/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicas }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n        - name: web\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m9.l3",
+      "title": "helm upgrade y rollback",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "helm upgrade",
+        "helm rollback",
+        "revisiones"
+      ],
+      "context": "Instalar es la parte fácil. Lo que te salva un viernes es saber actualizar y, sobre todo, volver atrás.",
+      "steps": [
+        {
+          "id": "kubernetes.m9.l3.s1",
+          "type": "theory",
+          "title": "Cada cambio, una revisión",
+          "body": "`helm upgrade` aplica a una release un chart o unos valores nuevos. Cada cambio crea una **revisión**, y Helm las guarda en Secrets del propio namespace.\n\n- `helm history blog`: la lista, con fecha y resultado.\n- `helm rollback blog 2`: vuelve a lo que había en la revisión 2. Crea una **nueva**, no borra nada.\n\nEn un pipeline se usa `helm upgrade --install`: instala si no existe y actualiza si ya está. Así el mismo comando vale siempre.",
+          "code": {
+            "lang": "bash",
+            "text": "helm upgrade blog ./mi-chart -f prod.yaml\nhelm history blog\nhelm rollback blog 2"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l3.s2",
+          "type": "mcq",
+          "prompt": "`blog` va por la revisión 5. Lanzas `helm rollback blog 3`. ¿Qué revisión queda como actual?",
+          "options": [
+            "La 3: se borran la 4 y la 5",
+            "La 4",
+            "La 5, con los valores de la 3",
+            "La 6, con el contenido de la 3"
+          ],
+          "answer": 3,
+          "explain": "El historial solo crece. Así queda constancia de que hubo una marcha atrás, y a qué versión."
+        },
+        {
+          "id": "kubernetes.m9.l3.s3",
+          "type": "fill",
+          "prompt": "Actualiza la release, o instálala si todavía no existe:",
+          "template": "helm upgrade ___ blog ./mi-chart -f prod.yaml",
+          "answers": [
+            "--install",
+            "-i"
+          ],
+          "explain": "Es la forma habitual en CI: no hay que preguntar primero si ya está instalada."
+        },
+        {
+          "id": "kubernetes.m9.l3.s4",
+          "type": "theory",
+          "title": "Deployed no quiere decir que funcione",
+          "body": "Por defecto, Helm envía el YAML y se va. Si los Pods nuevos fallan, la release dice `deployed` **igualmente**. Tres opciones lo cambian:\n\n- `--wait`: espera a que todo esté listo, hasta `--timeout`.\n- `--timeout 2m`: cuánto esperar.\n- `--rollback-on-failure`: si no llega a estar listo, vuelve solo a la revisión anterior.\n\nEn Helm 3, esta última se llamaba `--atomic`. En Helm 4 ese nombre sigue funcionando, pero avisa de que está obsoleto.",
+          "code": {
+            "lang": "bash",
+            "text": "helm upgrade blog ./mi-chart -f prod.yaml \\\n  --wait --timeout 2m --rollback-on-failure"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l3.s5",
+          "type": "truefalse",
+          "prompt": "Si `helm upgrade` termina sin errores, puedes dar por hecho que la versión nueva funciona.",
+          "answer": false,
+          "explain": "Solo significa que el API server aceptó el YAML. Sin `--wait`, nadie ha mirado los Pods."
+        },
+        {
+          "id": "kubernetes.m9.l3.s6",
+          "type": "theory",
+          "title": "Cuidado con los valores",
+          "body": "Una trampa que ha tirado más de un servicio: si en un `upgrade` pasas valores, Helm parte de los del **chart**, no de los que usaste la última vez.\n\nInstalas con `--set copias=5`. Un mes después lanzas `helm upgrade blog ./mi-chart --set imagen.tag=2.5`. Resultado: vuelves a **1 copia**, porque ese `copias=5` ya no está.\n\nLa solución no es recordar `--reuse-values`, sino tener **todos** los valores en un fichero, en Git, y pasarlo siempre con `-f`. `helm get values` te enseña los de ahora."
+        },
+        {
+          "id": "kubernetes.m9.l3.s7",
+          "type": "mcq",
+          "prompt": "Instalaste con `--set copias=5` y ahora haces `helm upgrade blog ./mi-chart --set imagen.tag=2.5`. El chart trae `copias: 1`. ¿Cuántas copias quedan?",
+          "options": [
+            "5",
+            "1",
+            "6",
+            "Las que hubiera en ese momento"
+          ],
+          "answer": 1,
+          "explain": "Al pasar algún valor, los anteriores se descartan. Con un `prod.yaml` en Git no te habría pasado."
+        },
+        {
+          "id": "kubernetes.m9.l3.s8",
+          "type": "lab",
+          "title": "Ida y vuelta",
+          "mode": "guided",
+          "brief": "La release **`web`** está instalada con `nginx:1.27` (carpeta `chart`). Actualízala a la imagen **`1.28`** cambiando `image.tag` y **esperando** a que esté lista. Mira el historial y **vuelve** a la revisión 1.",
+          "goals": [
+            {
+              "text": "`web` se actualiza a `nginx:1.28` y espera a estar lista",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^helm upgrade .*(--wait|--rollback-on-failure|--atomic)"
+                  },
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 2,
+                      "image": "nginx:1.28"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Consulta el historial",
+              "check": {
+                "ran": "^helm history web"
+              }
+            },
+            {
+              "text": "Vuelve a la versión anterior con Helm",
+              "check": {
+                "all": [
+                  {
+                    "event": "^helm:rollback:web:ok$"
+                  },
+                  {
+                    "release": {
+                      "name": "web",
+                      "revision": {
+                        "min": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`web` sirve otra vez `nginx:1.27`",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^helm rollback web"
+                  },
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 2,
+                      "image": "nginx:1.27"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`helm get values web` enseña con qué se instaló. Lo que no repitas, se pierde.",
+            "`helm upgrade web ./chart -f valores.yaml --set image.tag=1.28 --wait`",
+            "`helm history web` y `helm rollback web 1`."
+          ],
+          "solution": [
+            "helm get values web",
+            "helm upgrade web ./chart -f valores.yaml --set image.tag=1.28 --wait",
+            "helm history web",
+            "helm rollback web 1",
+            "kubectl rollout status deployment/web",
+            "helm history web"
+          ],
+          "outro": "Tres revisiones y ninguna perdida. Si hubieras olvidado `-f valores.yaml`, tendrías una sola copia.",
+          "setup": {
+            "commands": [
+              "helm install web ./chart -f valores.yaml"
+            ]
+          },
+          "files": {
+            "valores.yaml": "replicas: 2\n",
+            "chart/Chart.yaml": "apiVersion: v2\nname: tienda\ndescription: La web de la tienda\ntype: application\nversion: 0.1.0\nappVersion: \"1.27\"\n",
+            "chart/values.yaml": "replicas: 1\nimage:\n  repository: nginx\n  tag: \"1.27\"\nservice:\n  port: 80\n",
+            "chart/templates/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicas }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n        - name: web\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n",
+            "chart/templates/service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  selector:\n    app: {{ .Release.Name }}\n  ports:\n    - port: {{ .Values.service.port }}\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m9.l4",
+      "title": "Desplegar desde CI/CD",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "ci/cd",
+        "diff",
+        "rollout status"
+      ],
+      "context": "Un pipeline que dice «despliegue correcto» mientras la web está caída es peor que no tener pipeline.",
+      "steps": [
+        {
+          "id": "kubernetes.m9.l4.s1",
+          "type": "theory",
+          "title": "Los pasos que no deberían faltar",
+          "body": "Da igual que uses GitHub Actions, GitLab CI o Jenkins. Un despliegue en Kubernetes tiene siempre estas piezas:\n\n1. **Construir** la imagen con un tag **único**: el del commit, nunca `latest`.\n2. **Comprobar**: tests y análisis de la imagen.\n3. **Publicar** en el registro.\n4. **Desplegar**: `kubectl apply`, Kustomize o Helm.\n5. **Verificar** que la versión nueva está lista. El que todo el mundo olvida.\n\nEl tag único importa mucho: si reutilizas `latest`, el YAML no cambia y Kubernetes **no hace nada**. Además, no sabrás qué versión está corriendo."
+        },
+        {
+          "id": "kubernetes.m9.l4.s2",
+          "type": "mcq",
+          "prompt": "El pipeline publica siempre la imagen como `api:latest` y lanza `kubectl apply`. La imagen es nueva, pero los Pods no cambian. ¿Por qué?",
+          "options": [
+            "El registro tarda en actualizarse",
+            "Falta un `kubectl delete`",
+            "El manifiesto es idéntico, así que no hay nada que actualizar",
+            "Los nodos no tienen permisos"
+          ],
+          "answer": 2,
+          "explain": "El Deployment compara texto, no imágenes. Con un tag por commit, cada versión es un cambio de verdad."
+        },
+        {
+          "id": "kubernetes.m9.l4.s3",
+          "type": "order",
+          "prompt": "Ordena un pipeline de despliegue:",
+          "items": [
+            "Construir la imagen con el tag del commit",
+            "Pasar los tests y analizar la imagen",
+            "Subirla al registro",
+            "Aplicar los manifiestos con ese tag",
+            "Esperar a que el despliegue esté listo"
+          ],
+          "explain": "Si un paso falla, los siguientes no se ejecutan. Y el último decide si el despliegue ha ido bien."
+        },
+        {
+          "id": "kubernetes.m9.l4.s4",
+          "type": "theory",
+          "title": "Que el pipeline se entere",
+          "body": "`kubectl apply` termina en cuanto el API server guarda el objeto. Los Pods aún no han arrancado. El paso que convierte eso en una comprobación:\n\n`kubectl rollout status deployment/blog --timeout=120s`\n\nSi la versión nueva no está lista a tiempo, acaba con **error** y el pipeline se pone en rojo. Como los Pods viejos siguen atendiendo hasta que los nuevos funcionan, los usuarios no lo notan. Todo eso depende de que la app tenga una buena **readinessProbe**.\n\nAntes de aplicar, `kubectl diff -f` enseña qué va a cambiar. Es ideal para revisarlo en la *pull request*.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl diff -f k8s/\nkubectl apply -f k8s/\nkubectl rollout status deployment/blog --timeout=120s"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l4.s5",
+          "type": "fill",
+          "prompt": "Haz que el pipeline falle si en dos minutos no está listo:",
+          "template": "kubectl rollout status deployment/blog ___=120s",
+          "answers": [
+            "--timeout"
+          ],
+          "explain": "Sin límite se quedaría esperando 10 minutos, o lo que tarde en cortarlo tu CI."
+        },
+        {
+          "id": "kubernetes.m9.l4.s6",
+          "type": "truefalse",
+          "prompt": "Si `kubectl apply` termina bien en el pipeline, la versión nueva ya está atendiendo.",
+          "answer": false,
+          "explain": "Solo se ha aceptado la petición. La imagen podría ni existir."
+        },
+        {
+          "id": "kubernetes.m9.l4.s7",
+          "type": "theory",
+          "title": "Permisos del pipeline",
+          "body": "El pipeline necesita entrar en el clúster, y su credencial es un objetivo muy goloso. Reglas básicas:\n\n- Una **ServiceAccount propia**, con permisos solo en su namespace.\n- Tokens **temporales** mejor que guardados.\n- **Nunca** un kubeconfig de administrador en las variables del CI.\n\nHay otro enfoque que elimina el problema: que el pipeline no entre al clúster. Cambia un fichero en Git y un programa **dentro** del clúster lo aplica. Es GitOps, y es la siguiente lección."
+        },
+        {
+          "id": "kubernetes.m9.l4.s8",
+          "type": "mcq",
+          "prompt": "¿Qué credencial es más razonable para un pipeline que despliega en el namespace `tienda`?",
+          "options": [
+            "El kubeconfig de quien administra el clúster",
+            "Una ServiceAccount con permisos solo en `tienda` y token temporal",
+            "La ServiceAccount `default` con `cluster-admin`",
+            "Una contraseña compartida por el equipo"
+          ],
+          "answer": 1,
+          "explain": "Si se filtra, el daño se queda en un namespace y dura poco."
+        },
+        {
+          "id": "kubernetes.m9.l4.s9",
+          "type": "lab",
+          "title": "Haz tú de pipeline",
+          "mode": "editor",
+          "brief": "Toca desplegar la versión **`1.1`** de **`api`**. Cambia el tag en `deployment.yaml` y da los pasos que daría un pipeline: **revisa** qué va a cambiar, **aplícalo** y **espera** a que esté listo con un límite de **60 segundos**.",
+          "goals": [
+            {
+              "text": "Revisa los cambios antes de aplicar",
+              "check": {
+                "ran": "^kubectl diff -f"
+              }
+            },
+            {
+              "text": "`api:1.1` está desplegada y lista",
+              "check": {
+                "workload": {
+                  "name": "api",
+                  "ready": 2,
+                  "image": "ghcr.io/acme/api:1.1"
+                }
+              }
+            },
+            {
+              "text": "Has esperado al despliegue con un límite",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl rollout status .*--timeout"
+                  },
+                  {
+                    "workload": {
+                      "name": "api",
+                      "ready": 2,
+                      "image": "ghcr.io/acme/api:1.1"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Solo cambia el final de la línea `image`.",
+            "`kubectl diff -f deployment.yaml` marca lo que se quita con `-` y lo que se añade con `+`.",
+            "`kubectl apply -f deployment.yaml` y `kubectl rollout status deployment/api --timeout=60s`."
+          ],
+          "solution": [
+            "kubectl diff -f deployment.yaml",
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/api --timeout=60s"
+          ],
+          "outro": "Tres líneas que caben en cualquier pipeline. La última es la que distingue desplegar de cruzar los dedos.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n          readinessProbe:\n            httpGet:\n              path: /ready\n              port: 3000\n"
+            ]
+          },
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n          readinessProbe:\n            httpGet:\n              path: /ready\n              port: 3000\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.1\n          readinessProbe:\n            httpGet:\n              path: /ready\n              port: 3000\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m9.l5",
+      "title": "GitOps",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "gitops",
+        "argocd",
+        "selfheal"
+      ],
+      "context": "«¿Quién cambió esto en producción?» Con GitOps hay una respuesta mejor que «no sé»: está en Git, con nombre y fecha.",
+      "steps": [
+        {
+          "id": "kubernetes.m9.l5.s1",
+          "type": "theory",
+          "title": "Git manda",
+          "body": "**GitOps** parte de una idea: lo que hay en Git **es** lo que debe haber en el clúster. Un agente instalado dentro, como **Argo CD** o **Flux**, compara los dos sin parar y corrige las diferencias.\n\nEs el bucle de control que ya conoces, con Git como estado deseado. Lo que ganas:\n\n- **Historial**: cada cambio es un commit, revisado y con autor.\n- **Volver atrás**: revertir un commit.\n- **Seguridad**: el pipeline no necesita credenciales del clúster. El agente sale a buscar los cambios.\n- **Recuperación**: un clúster nuevo se reconstruye desde el repositorio.",
+          "diagram": "gitops-loop.svg"
+        },
+        {
+          "id": "kubernetes.m9.l5.s2",
+          "type": "mcq",
+          "prompt": "En GitOps, ¿quién aplica los cambios en el clúster?",
+          "options": [
+            "El pipeline de CI, con `kubectl apply`",
+            "Quien aprueba la *pull request*",
+            "Un agente que corre dentro del clúster",
+            "El propio repositorio Git"
+          ],
+          "answer": 2,
+          "explain": "El clúster tira de Git, en vez de que alguien empuje desde fuera. Por eso no hay que abrirle la puerta a nadie."
+        },
+        {
+          "id": "kubernetes.m9.l5.s3",
+          "type": "theory",
+          "title": "Una Application",
+          "body": "En Argo CD, cada app es un objeto **Application** con tres partes:\n\n- `source`: el repositorio y la carpeta.\n- `destination`: el clúster y el namespace.\n- `syncPolicy`: qué hace con las diferencias. Con `automated`, las aplica solo.\n\nDentro de `automated`, dos interruptores importantes:\n\n- `selfHeal: true`: deshace los cambios hechos a mano.\n- `prune: true`: borra del clúster lo que se borre en Git.\n\nY dos estados que no hay que mezclar: **Synced** significa igual que Git, y **Healthy**, que funciona.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  source:\n    repoURL: https://git.example.com/blog.git\n    path: k8s\n    targetRevision: main\n  destination:\n    server: https://kubernetes.default.svc\n    namespace: blog\n  syncPolicy:\n    automated:\n      selfHeal: true\n      prune: true"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l5.s4",
+          "type": "mcq",
+          "prompt": "Una Application está `Synced` pero `Degraded`. ¿Qué significa?",
+          "options": [
+            "Alguien ha cambiado algo a mano",
+            "El clúster es igual que Git, pero lo que hay en Git no funciona",
+            "Argo CD no llega al repositorio",
+            "Faltan permisos"
+          ],
+          "answer": 1,
+          "explain": "El agente ha hecho su trabajo. El arreglo va en un commit, no en el clúster."
+        },
+        {
+          "id": "kubernetes.m9.l5.s5",
+          "type": "truefalse",
+          "prompt": "Con `selfHeal: true`, si escalas un Deployment con `kubectl scale`, el cambio se mantiene hasta el siguiente commit.",
+          "answer": false,
+          "explain": "Dura unos segundos. El agente ve que no coincide con Git y lo devuelve a su sitio."
+        },
+        {
+          "id": "kubernetes.m9.l5.s6",
+          "type": "theory",
+          "title": "Cambiar de costumbres",
+          "body": "Con GitOps, `kubectl` sirve para **mirar**. Para cambiar algo, el camino es siempre el mismo: editar el fichero, commit, *push* y esperar al agente.\n\n¿Y una urgencia a las tres de la mañana? También por Git: un commit pequeño tarda lo mismo que encontrar el comando, y no se pierde al día siguiente.\n\nArgo CD mira el repositorio cada pocos minutos. Si no quieres esperar, se configura un *webhook* que le avisa.\n\nY un recordatorio: los **Secrets** no van a Git en claro. Se cifran (Sealed Secrets, SOPS) o se leen de un gestor externo.",
+          "code": {
+            "lang": "bash",
+            "text": "git commit -am \"Sube la web a 4 copias\"\ngit push\nkubectl get application blog -n argocd"
+          }
+        },
+        {
+          "id": "kubernetes.m9.l5.s7",
+          "type": "fill",
+          "prompt": "Ya has cambiado el YAML y hecho el commit. ¿Qué falta para que el agente lo vea?",
+          "template": "git ___",
+          "answers": [
+            "push",
+            "push origin main"
+          ],
+          "explain": "El agente lee el repositorio remoto. Un commit en tu portátil no existe para nadie más."
+        },
+        {
+          "id": "kubernetes.m9.l5.s8",
+          "type": "lab",
+          "title": "El clúster que se corrige solo",
+          "mode": "editor",
+          "brief": "Argo CD mantiene **`web`** igual que el repositorio: la carpeta `repo` es tu copia, y la Application **`tienda`** está en el namespace **`argocd`**. Primero escala `web` a **5** copias con `kubectl` y mira qué ocurre. Después hazlo bien: pon **4** copias en `repo/deployment.yaml`, haz *commit* y *push*, y espera a que se aplique.",
+          "goals": [
+            {
+              "text": "Cambias `web` a mano y Argo CD lo deshace",
+              "check": {
+                "event": "^gitops:tienda:reverted$"
+              }
+            },
+            {
+              "text": "El cambio llega por Git",
+              "check": {
+                "event": "^git:push$"
+              }
+            },
+            {
+              "text": "`web` tiene 4 copias y la Application está `Synced`",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 4
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Application",
+                      "name": "tienda",
+                      "namespace": "argocd",
+                      "match": {
+                        "status.sync.status": "Synced"
+                      }
+                    }
+                  },
+                  {
+                    "ran": "^git push"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl scale deployment web --replicas=5` y, acto seguido, `kubectl get deployment web -w`.",
+            "Cambia `replicas` en `repo/deployment.yaml` y después `git commit -am \"4 copias\"` y `git push`.",
+            "`kubectl get application tienda -n argocd` enseña el estado. El agente tarda unos segundos en mirar el repositorio."
+          ],
+          "solution": [
+            "kubectl get application tienda -n argocd",
+            "kubectl scale deployment web --replicas=5",
+            "kubectl get deployment web -w",
+            "git commit -am \"4 copias\"",
+            "git push",
+            "kubectl get deployment web -w",
+            "kubectl get application tienda -n argocd"
+          ],
+          "outro": "Tu cambio a mano duró unos segundos; el de Git, hasta que otro commit diga lo contrario.",
+          "setup": {
+            "manifests": [
+              "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: argocd\n---\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: tienda\n  namespace: argocd\nspec:\n  project: default\n  source:\n    repoURL: https://git.example.com/tienda.git\n    path: .\n    targetRevision: main\n  destination:\n    server: https://kubernetes.default.svc\n    namespace: default\n  syncPolicy:\n    automated:\n      prune: true\n      selfHeal: true\n"
+            ],
+            "git": {
+              "https://git.example.com/tienda.git": "repo"
+            }
+          },
+          "files": {
+            "repo/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n",
+            "repo/service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n    - port: 80\n      targetPort: 80\n"
+          },
+          "editable": [
+            "repo/deployment.yaml"
+          ],
+          "openFile": "repo/deployment.yaml",
+          "solutionFiles": {
+            "repo/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 4\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m9.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: una release fallida",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "helm",
+        "failed",
+        "rollback"
+      ],
+      "context": "`UPGRADE FAILED` en la pantalla y todo el mundo mirando. Primero se recupera el servicio. Luego se busca la causa.",
+      "steps": [
+        {
+          "id": "kubernetes.m9.t1.s1",
+          "type": "lab",
+          "title": "Un upgrade a medias",
+          "mode": "troubleshoot",
+          "brief": "Alguien intentó actualizar la release **`web`** a `nginx:1.28` y el `upgrade` terminó en error. La release está en **`failed`**. Averigua qué pasó, **vuelve** a la última revisión buena y, con el servicio a salvo, corrige `valores.yaml` y despliega la **`1.28`** de verdad.",
+          "goals": [
+            {
+              "text": "Mira el historial o el estado de la release",
+              "check": {
+                "ran": "^helm (history|status) web"
+              }
+            },
+            {
+              "text": "La release vuelve a estar `deployed`",
+              "check": {
+                "release": {
+                  "name": "web",
+                  "status": "deployed"
+                }
+              }
+            },
+            {
+              "text": "`web` corre con `nginx:1.28`",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 2,
+                      "image": "nginx:1.28"
+                    }
+                  },
+                  {
+                    "release": {
+                      "name": "web",
+                      "status": "deployed"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`helm history web` dice qué revisión falló y `kubectl get pods`, qué le pasa al Pod nuevo.",
+            "`helm rollback web 1` recupera el servicio. Después, compara el tag de `valores.yaml` con el que querían.",
+            "El tag `1.82` no existe: es `1.28`. Corrígelo y `helm upgrade web ./chart -f valores.yaml --wait`."
+          ],
+          "solution": [
+            "helm history web",
+            "kubectl get pods",
+            "kubectl describe pod -l app=web",
+            "helm rollback web 1",
+            "helm upgrade web ./chart -f valores.yaml --wait",
+            "helm history web"
+          ],
+          "outro": "Con `--rollback-on-failure`, Helm habría vuelto atrás él solo y habrías empezado por el paso dos.",
+          "setup": {
+            "commands": [
+              "helm install web ./chart --set replicas=2 --wait",
+              "helm upgrade web ./chart -f valores.yaml --wait --timeout 30s"
+            ]
+          },
+          "files": {
+            "valores.yaml": "replicas: 2\nimage:\n  tag: \"1.82\"\n",
+            "chart/Chart.yaml": "apiVersion: v2\nname: tienda\ndescription: La web de la tienda\ntype: application\nversion: 0.1.0\nappVersion: \"1.27\"\n",
+            "chart/values.yaml": "replicas: 1\nimage:\n  repository: nginx\n  tag: \"1.27\"\nservice:\n  port: 80\n",
+            "chart/templates/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicas }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n        - name: web\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n",
+            "chart/templates/service.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  selector:\n    app: {{ .Release.Name }}\n  ports:\n    - port: {{ .Values.service.port }}\n"
+          },
+          "editable": [
+            "valores.yaml"
+          ],
+          "openFile": "valores.yaml",
+          "solutionFiles": {
+            "valores.yaml": "replicas: 2\nimage:\n  tag: \"1.28\"\n"
+          }
+        }
+      ]
+    }
+  ]
+}

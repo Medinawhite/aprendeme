@@ -1,6 +1,9 @@
 /** Estado del clúster simulado (kubernetes-spec §4.2) y utilidades básicas sobre los objetos. */
 import { hashString, nextFloat, nextInt, type Rng, type TermLine } from '@core/sim';
 import { kindOf, type ClusterDef, type NodeDef } from './data';
+import type { AppRt, Repo } from './gitops';
+import type { Release } from './helm';
+import type { HpaRt } from './scaling';
 import type { JobRt } from './workloads';
 
 // Los objetos de Kubernetes tienen forma libre: cada tipo define la suya.
@@ -123,6 +126,15 @@ export interface K8sState {
   history: string[];
   /** Eventos del motor de checks emitidos por el comando en curso. */
   emitted: string[];
+  /** Peticiones hechas con `curl`: reparten por turnos entre Pods y pesos. */
+  hits: number;
+  /** Carga de CPU de cada app, en % del request de un Pod. El HPA la reparte entre los que haya. */
+  load: Record<string, number>;
+  hpa: Record<string, HpaRt>;
+  releases: Release[];
+  /** Repositorios Git, por URL, y lo que sabe de cada uno el agente de GitOps. */
+  git: Record<string, Repo>;
+  apps: Record<string, AppRt>;
 }
 
 export interface Out {
@@ -148,6 +160,7 @@ export function suffix(rng: Rng, n: number): string {
   for (let i = 0; i < n; i++) s += SAFE[Math.floor(nextFloat(rng) * SAFE.length)];
   return s;
 }
+export const hashOf = (text: string): number => Math.abs(hashString(text));
 export function templateHash(template: Json): string {
   return suffix({ seed: hashString(stable(template)) }, 9);
 }
@@ -208,6 +221,19 @@ export function record(s: K8sState, o: Obj, type: EventRec['type'], reason: stri
     prev.count++;
     prev.last = s.clock;
   } else s.clusterEvents.push({ uid: o.metadata.uid, namespace, kind: o.kind, name: o.metadata.name, type, reason, message, count: 1, first: s.clock, last: s.clock, from });
+}
+
+/** Como `record`, pero como mucho una vez cada `every` segundos: los controladores insisten. */
+export function recordEvery(s: K8sState, o: Obj, type: EventRec['type'], reason: string, message: string, from: string, every = 15): void {
+  const prev = s.clusterEvents.find((e) => e.uid === o.metadata.uid && e.message === message);
+  if (!prev || s.clock - prev.last >= every) record(s, o, type, reason, message, from);
+}
+
+/** Un namespace nace con su ServiceAccount `default`. */
+export function addNamespace(s: K8sState, name: string, labels: Record<string, string> = {}, annotations?: Record<string, string>): Obj {
+  const ns = addObj(s, { apiVersion: 'v1', kind: 'Namespace', metadata: { name, labels: { 'kubernetes.io/metadata.name': name, ...labels }, ...(annotations ? { annotations } : {}) } });
+  addObj(s, { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: 'default', namespace: name } });
+  return ns;
 }
 
 // ------------------------------------------------------------------ labels, cantidades y tiempo

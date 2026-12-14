@@ -1,0 +1,981 @@
+{
+  "id": "kubernetes.m7",
+  "unit": "kubernetes",
+  "title": "Seguridad",
+  "level": "M",
+  "summary": "Dar a cada persona y a cada app solo lo que necesita, endurecer los contenedores y cerrar la red.",
+  "lessons": [
+    {
+      "id": "kubernetes.m7.l1",
+      "title": "RBAC",
+      "level": "M",
+      "minutes": 12,
+      "tags": [
+        "rbac",
+        "role",
+        "rolebinding",
+        "can-i"
+      ],
+      "context": "Dar `cluster-admin` a todo el mundo funciona… hasta que alguien borra lo que no debía. RBAC es decir quién puede hacer qué, y dónde.",
+      "steps": [
+        {
+          "id": "kubernetes.m7.l1.s1",
+          "type": "theory",
+          "title": "Quién, qué y dónde",
+          "body": "**RBAC** decide si una petición al API server se permite. Parte de que **todo está prohibido**, y solo se suman permisos: no existe una regla para denegar.\n\nSon dos piezas:\n\n- **Role**: una lista de permisos. «Leer Pods y Services».\n- **RoleBinding**: a quién se los das. «A Ana».\n\nLos dos viven en un **namespace** y solo valen ahí. Sus hermanos mayores son **ClusterRole** y **ClusterRoleBinding**, para todo el clúster o para lo que no tiene namespace, como los nodos.",
+          "diagram": "rbac.svg"
+        },
+        {
+          "id": "kubernetes.m7.l1.s2",
+          "type": "mcq",
+          "prompt": "Ana tiene un RoleBinding en `tienda` que le deja leer Pods. ¿Qué pasa si los lista en `pagos`?",
+          "options": [
+            "Los ve, porque leer es inofensivo",
+            "Los ve si no hay nada secreto",
+            "Recibe un `Forbidden`",
+            "Recibe una lista vacía"
+          ],
+          "answer": 2,
+          "explain": "Un RoleBinding solo vale en su namespace. Y sin permiso hay un error claro, nunca una lista vacía."
+        },
+        {
+          "id": "kubernetes.m7.l1.s3",
+          "type": "truefalse",
+          "prompt": "Si un Role permite borrar Pods, puedes añadir otro que se lo prohíba a una persona.",
+          "answer": false,
+          "explain": "No hay reglas de denegación. Para quitar un permiso, se quita el binding que lo da."
+        },
+        {
+          "id": "kubernetes.m7.l1.s4",
+          "type": "theory",
+          "title": "Escribir un permiso",
+          "body": "Un permiso son **verbos** sobre **recursos**:\n\n- Leer: `get` (uno por nombre), `list` (todos), `watch` (seguir cambios).\n- Cambiar: `create`, `update`, `patch`, `delete`.\n- Algunas cosas son recursos aparte: ver logs es `pods/log` y entrar en un contenedor, `pods/exec`.\n\nEmpieza por lo mínimo y amplía cuando haga falta. Cuidado con `*` y con dar acceso a `secrets`: quien los lee tiene todas las contraseñas.\n\nPara casos habituales ya hay ClusterRoles hechos, `view`, `edit` y `admin`, que puedes dar en un solo namespace con un RoleBinding.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl create role lector --verb=get,list,watch \\\n  --resource=pods,pods/log -n blog\nkubectl create rolebinding lector-luis --role=lector \\\n  --user=luis -n blog"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l1.s5",
+          "type": "fill",
+          "prompt": "Da a Marta el Role `lector` en el namespace actual:",
+          "template": "kubectl create rolebinding lector-marta --role=lector ___=marta",
+          "answers": [
+            "--user"
+          ],
+          "explain": "El Role dice qué se puede hacer; el binding, quién. `--group` sirve para un equipo entero, que es lo recomendable."
+        },
+        {
+          "id": "kubernetes.m7.l1.s6",
+          "type": "mcq",
+          "prompt": "Alguien puede ver los Pods, pero `kubectl logs` le da `Forbidden`. ¿Qué le falta?",
+          "options": [
+            "`list` sobre `logs`",
+            "`get` sobre `pods/log`",
+            "`exec` sobre `pods`",
+            "Un ClusterRole"
+          ],
+          "answer": 1,
+          "explain": "Los logs son un subrecurso con su propio permiso. Así puedes dejar ver el estado sin enseñar lo que escribe la app."
+        },
+        {
+          "id": "kubernetes.m7.l1.s7",
+          "type": "theory",
+          "title": "Comprobarlo sin molestar a nadie",
+          "body": "No hace falta pedirle a Ana que pruebe. `kubectl auth can-i` pregunta al API server y responde `yes` o `no`. Con `--as` lo preguntas **en nombre de otro**:\n\n- `kubectl auth can-i delete pods --as=luis -n blog`\n- `kubectl auth can-i --list --as=luis -n blog`: todo lo que puede hacer.\n\nCompruébalo siempre en los dos sentidos: que puede hacer lo que necesita, y que **no** puede hacer lo que no debe.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl auth can-i list pods --as=luis -n blog\nkubectl auth can-i delete pods --as=luis -n blog"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l1.s8",
+          "type": "predict",
+          "prompt": "Luis solo tiene `get`, `list` y `watch` sobre Pods. ¿Qué responde?",
+          "command": "kubectl auth can-i delete pods --as=luis",
+          "options": [
+            "no",
+            "Error from server (Forbidden): pods is forbidden",
+            "yes",
+            "false"
+          ],
+          "answer": 0,
+          "explain": "Preguntar no es hacer: no da error, solo contesta `no`. El `Forbidden` saldría al intentar borrar de verdad."
+        },
+        {
+          "id": "kubernetes.m7.l1.s9",
+          "type": "lab",
+          "title": "Ana solo mira",
+          "mode": "guided",
+          "brief": "**Ana** entra en el equipo y necesita **ver** qué pasa en el namespace **`tienda`**, sin tocar nada. Crea el Role **`lector`** con lectura (`get`, `list`, `watch`) sobre `pods`, `pods/log` y `services`, y el RoleBinding **`lector-ana`** para la usuaria **`ana`**. Comprueba que puede listar Pods y que **no** puede borrarlos.",
+          "goals": [
+            {
+              "text": "`ana` puede ver Pods, sus logs y los Services",
+              "check": {
+                "all": [
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "list",
+                      "resource": "pods"
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "get",
+                      "resource": "pods/log"
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "list",
+                      "resource": "services"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Y nada más: ni borrar Pods ni leer Secrets",
+              "check": {
+                "all": [
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "list",
+                      "resource": "pods"
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "delete",
+                      "resource": "pods",
+                      "allowed": false
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "get",
+                      "resource": "secrets",
+                      "allowed": false
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "ana",
+                      "verb": "list",
+                      "resource": "pods",
+                      "namespace": "default",
+                      "allowed": false
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Lo compruebas en su nombre, para lo que puede y lo que no",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl .*auth can-i .*--as[= ]ana"
+                  },
+                  {
+                    "ran": "^kubectl .*(auth can-i .*delete|delete).*--as[= ]ana|^kubectl .*--as[= ]ana.*delete|^kubectl .*auth can-i .*--list"
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Estás ya en el namespace `tienda`. Primero el Role y después el RoleBinding.",
+            "`kubectl create role lector --verb=get,list,watch --resource=pods,pods/log,services`",
+            "`kubectl create rolebinding lector-ana --role=lector --user=ana`, y luego `kubectl auth can-i delete pods --as=ana`."
+          ],
+          "solution": [
+            "kubectl create role lector --verb=get,list,watch --resource=pods,pods/log,services",
+            "kubectl create rolebinding lector-ana --role=lector --user=ana",
+            "kubectl auth can-i list pods --as=ana",
+            "kubectl auth can-i delete pods --as=ana",
+            "kubectl get pods --as=ana"
+          ],
+          "outro": "Prueba `kubectl delete pod --all --as=ana` y lee el error: dice quién, qué y dónde.",
+          "setup": {
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m7.l2",
+      "title": "ServiceAccounts",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "serviceaccount",
+        "token",
+        "identidad"
+      ],
+      "context": "Las personas no son las únicas que hablan con el API server. Tus apps y tus pipelines también, y necesitan su propia identidad.",
+      "steps": [
+        {
+          "id": "kubernetes.m7.l2.s1",
+          "type": "theory",
+          "title": "Identidad para las apps",
+          "body": "Una **ServiceAccount** es una identidad para procesos. Cada namespace trae una, **`default`**, y los Pods la usan si no dices otra cosa.\n\nLa mayoría de las apps no hablan con el clúster y no necesitan nada. Sí lo necesitan un panel que lista Pods, un Operator o el pipeline que despliega.\n\nPara esas, crea una ServiceAccount **propia** y dale solo lo suyo. Si das permisos a `default`, se los das a **todos** los Pods del namespace, también al que instales mañana."
+        },
+        {
+          "id": "kubernetes.m7.l2.s2",
+          "type": "mcq",
+          "prompt": "Un panel necesita listar Pods. ¿Qué haces?",
+          "options": [
+            "Dar `cluster-admin` a la ServiceAccount `default`",
+            "Meter tu kubeconfig en la imagen",
+            "Desactivar RBAC en ese namespace",
+            "Crear una ServiceAccount para él y darle solo lectura de Pods"
+          ],
+          "answer": 3,
+          "explain": "Identidad propia y permiso mínimo. Si alguien entra en ese Pod, solo podrá listar Pods."
+        },
+        {
+          "id": "kubernetes.m7.l2.s3",
+          "type": "theory",
+          "title": "Usarla en un Pod",
+          "body": "Son tres pasos: crear la cuenta, darle permisos y decirle al Pod que la use con `serviceAccountName`.\n\nEn el RoleBinding se escribe con su namespace: `--serviceaccount=blog:panel`, es decir, `<namespace>:<nombre>`. Para el API server es el usuario `system:serviceaccount:blog:panel`, y ese nombre es el que verás en los `Forbidden`.\n\nKubernetes monta en el Pod un **token** que caduca y se renueva solo. Si tu app no habla con la API, quítalo con `automountServiceAccountToken: false`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl create serviceaccount panel -n blog\nkubectl create rolebinding panel-lector --role=lector \\\n  --serviceaccount=blog:panel -n blog\n\n# en el spec del Pod\nserviceAccountName: panel"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l2.s4",
+          "type": "spot-bug",
+          "prompt": "El Deployment está en `blog`, igual que la ServiceAccount `panel`, pero la app recibe `Forbidden` como `system:serviceaccount:blog:default`. ¿Qué línea está mal?",
+          "lang": "yaml",
+          "code": "template:\n  spec:\n    serviceAccount_name: panel\n    containers:\n      - name: panel\n        image: registro.example.com/panel:1.2",
+          "answerLine": 3,
+          "explain": "El campo es `serviceAccountName`. La pista está en el error: si dice `default`, el Pod no usa la cuenta que crees."
+        },
+        {
+          "id": "kubernetes.m7.l2.s5",
+          "type": "fill",
+          "prompt": "Comprueba si la ServiceAccount `panel` de `blog` puede listar Pods:",
+          "template": "kubectl auth can-i list pods --as=___:blog:panel -n blog",
+          "answers": [
+            "system:serviceaccount"
+          ],
+          "explain": "El nombre completo de una ServiceAccount es `system:serviceaccount:<namespace>:<nombre>`."
+        },
+        {
+          "id": "kubernetes.m7.l2.s6",
+          "type": "theory",
+          "title": "Tokens para fuera del clúster",
+          "body": "Un pipeline que vive fuera necesita un token para entrar. `kubectl create token` genera uno que **caduca**, una hora por defecto:\n\n`kubectl create token panel -n blog`\n\nEn manuales antiguos verás tokens guardados en un Secret, que **no caducan nunca**. Evítalos: si se filtran, sirven para siempre.\n\nLo mejor en un pipeline es no guardar ninguno. Muchos proveedores de CI se identifican con **OIDC** y reciben un permiso temporal en cada ejecución."
+        },
+        {
+          "id": "kubernetes.m7.l2.s7",
+          "type": "truefalse",
+          "prompt": "Un token creado con `kubectl create token` sirve hasta que borras la ServiceAccount.",
+          "answer": false,
+          "explain": "Caduca, por defecto en una hora. Es justo lo que lo hace más seguro que los tokens guardados en Secrets."
+        },
+        {
+          "id": "kubernetes.m7.l2.s8",
+          "type": "lab",
+          "title": "Un vigía con su carné",
+          "mode": "editor",
+          "brief": "La app **`vigia`** lista los Pods de **`tienda`**, pero no arranca: se queja de que no tiene permiso. Crea la ServiceAccount **`vigia`**, dale con un RoleBinding el Role **`ver-pods`**, que ya existe, y haz que `deployment.yaml` la use. Que `default` siga **sin** permisos.",
+          "goals": [
+            {
+              "text": "La ServiceAccount `vigia` puede listar Pods",
+              "check": {
+                "can": {
+                  "as": "system:serviceaccount:tienda:vigia",
+                  "verb": "list",
+                  "resource": "pods"
+                }
+              }
+            },
+            {
+              "text": "`vigia` corre con su propia identidad y está lista",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "vigia",
+                      "match": {
+                        "spec.template.spec.serviceAccountName": "vigia"
+                      }
+                    }
+                  },
+                  {
+                    "workload": {
+                      "name": "vigia",
+                      "ready": 1
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`default` sigue sin poder listarlos",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "vigia",
+                      "ready": 1
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "system:serviceaccount:tienda:default",
+                      "verb": "list",
+                      "resource": "pods",
+                      "allowed": false
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl logs deploy/vigia` te dice con qué identidad corre ahora.",
+            "`kubectl create serviceaccount vigia` y `kubectl create rolebinding vigia-ver-pods --role=ver-pods --serviceaccount=tienda:vigia`.",
+            "En el `spec` del Pod, a la altura de `containers`: `serviceAccountName: vigia`. Aplica y mira los logs."
+          ],
+          "solution": [
+            "kubectl logs deploy/vigia",
+            "kubectl create serviceaccount vigia",
+            "kubectl create rolebinding vigia-ver-pods --role=ver-pods --serviceaccount=tienda:vigia",
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/vigia",
+            "kubectl logs deploy/vigia",
+            "kubectl auth can-i list pods --as=system:serviceaccount:tienda:default"
+          ],
+          "outro": "Una app, una identidad, un permiso. Cuando algo falle, el propio error te dirá quién ha sido.",
+          "setup": {
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: ver-pods\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"pods\"]\n    verbs: [\"get\", \"list\", \"watch\"]\n",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: vigia\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: vigia\n  template:\n    metadata:\n      labels:\n        app: vigia\n    spec:\n      # aquí: la identidad con la que corre\n      containers:\n        - name: vigia\n          image: ghcr.io/acme/vigia:1.0\n"
+            ]
+          },
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: vigia\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: vigia\n  template:\n    metadata:\n      labels:\n        app: vigia\n    spec:\n      # aquí: la identidad con la que corre\n      containers:\n        - name: vigia\n          image: ghcr.io/acme/vigia:1.0\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: vigia\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: vigia\n  template:\n    metadata:\n      labels:\n        app: vigia\n    spec:\n      serviceAccountName: vigia\n      containers:\n        - name: vigia\n          image: ghcr.io/acme/vigia:1.0\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m7.l3",
+      "title": "SecurityContext",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "runAsNonRoot",
+        "capabilities",
+        "readOnlyRootFilesystem"
+      ],
+      "context": "Si alguien se cuela en tu contenedor, ¿qué puede hacer desde ahí? Estas cuatro líneas deciden si es un susto o un desastre.",
+      "steps": [
+        {
+          "id": "kubernetes.m7.l3.s1",
+          "type": "theory",
+          "title": "Que entrar no sirva de mucho",
+          "body": "Un contenedor comparte el kernel con su nodo. Si corre como **root** y alguien aprovecha un fallo de la app, parte con ventaja para salir de él.\n\nEl **`securityContext`** recorta lo que el proceso puede hacer. Los cuatro ajustes que deberían ir casi siempre:\n\n- `runAsNonRoot: true`: no arranca si la imagen usa root.\n- `allowPrivilegeEscalation: false`: no puede ganar privilegios después.\n- `capabilities: drop: [\"ALL\"]`: renuncia a los permisos especiales del kernel.\n- `readOnlyRootFilesystem: true`: no puede escribir en su disco.\n\nVan en cada contenedor. Algunos, como los del usuario, también pueden ir a nivel de Pod."
+        },
+        {
+          "id": "kubernetes.m7.l3.s2",
+          "type": "mcq",
+          "prompt": "¿Qué consigues con `readOnlyRootFilesystem: true`?",
+          "options": [
+            "Que la imagen no se pueda descargar otra vez",
+            "Que un atacante no pueda dejar programas ni cambiar ficheros de la app",
+            "Que los volúmenes sean de solo lectura",
+            "Que la app no pueda leer sus ficheros"
+          ],
+          "answer": 1,
+          "explain": "Solo afecta al disco del contenedor. Los volúmenes siguen admitiendo escritura, salvo que también los montes de solo lectura."
+        },
+        {
+          "id": "kubernetes.m7.l3.s3",
+          "type": "theory",
+          "title": "Cuando deja de arrancar",
+          "body": "Endurecer una app tiene truco: muchas imágenes cuentan con ser root o con escribir en su disco. Los dos fallos típicos:\n\n- `CreateContainerConfigError`, con `container has runAsNonRoot and image will run as root`. La imagen usa root. Usa una preparada para no hacerlo, o indica un `runAsUser` que le valga.\n- `CrashLoopBackOff`, con `Read-only file system` en los logs. Necesita escribir en alguna carpeta. Móntale ahí un **`emptyDir`** en vez de quitar la protección.\n\n`/tmp` es la carpeta que más veces hace falta.",
+          "code": {
+            "lang": "yaml",
+            "text": "containers:\n  - name: blog\n    image: registro.example.com/blog:3.0\n    securityContext:\n      runAsNonRoot: true\n      readOnlyRootFilesystem: true\n    volumeMounts:\n      - name: tmp\n        mountPath: /tmp"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l3.s4",
+          "type": "predict",
+          "prompt": "La imagen `nginx:1.27` usa root. La despliegas con `runAsNonRoot: true`. ¿Qué ves?",
+          "command": "kubectl get pods",
+          "options": [
+            "NAME                   READY   STATUS                       RESTARTS   AGE\nweb-7d9f8c6b5d-x2k4p   1/1     Running                      0          20s",
+            "NAME                   READY   STATUS                       RESTARTS   AGE\nweb-7d9f8c6b5d-x2k4p   0/1     ImagePullBackOff             0          20s",
+            "NAME                   READY   STATUS                       RESTARTS   AGE\nweb-7d9f8c6b5d-x2k4p   0/1     CreateContainerConfigError   0          20s",
+            "NAME                   READY   STATUS                       RESTARTS   AGE\nweb-7d9f8c6b5d-x2k4p   0/1     OOMKilled                    1          20s"
+          ],
+          "answer": 2,
+          "explain": "El kubelet se niega a crearlo. No cambia el usuario por ti: solo comprueba que no sea root."
+        },
+        {
+          "id": "kubernetes.m7.l3.s5",
+          "type": "truefalse",
+          "prompt": "Si una app falla con `Read-only file system`, lo correcto es quitar `readOnlyRootFilesystem`.",
+          "answer": false,
+          "explain": "Averigua qué carpeta necesita y monta ahí un `emptyDir`. El resto del disco sigue protegido."
+        },
+        {
+          "id": "kubernetes.m7.l3.s6",
+          "type": "theory",
+          "title": "Lo que nunca deberías ver",
+          "body": "Tres opciones que, en una app normal, son una señal de alarma:\n\n- `privileged: true`: el contenedor tiene casi el mismo poder que el nodo.\n- `hostNetwork` o `hostPID`: se mezcla con la red o los procesos de la máquina.\n- Un `hostPath` con escritura.\n\nTienen usos legítimos en herramientas del clúster, como un agente de red. Si las pide una aplicación, alguien ha tomado un atajo.\n\n`kubectl exec <pod> -- id` te dice con qué usuario corre un contenedor de verdad."
+        },
+        {
+          "id": "kubernetes.m7.l3.s7",
+          "type": "fill",
+          "prompt": "Comprueba con qué usuario corre la app:",
+          "template": "kubectl exec deploy/web -- ___",
+          "answers": [
+            "id",
+            "whoami"
+          ],
+          "explain": "`uid=0(root)` es lo que no quieres ver. La configuración promete; esto lo demuestra."
+        },
+        {
+          "id": "kubernetes.m7.l3.s8",
+          "type": "lab",
+          "title": "Cinturón y tirantes",
+          "mode": "editor",
+          "brief": "**`web`** usa una imagen de nginx preparada para correr sin root. Completa `deployment.yaml` con los **cuatro** ajustes de seguridad: sin root, sin ganar privilegios, sin *capabilities* y con el disco de solo lectura. nginx necesita escribir en **`/tmp`**: el volumen **`tmp`** ya está declarado.",
+          "goals": [
+            {
+              "text": "El contenedor tiene los cuatro ajustes",
+              "check": {
+                "resource": {
+                  "kind": "Deployment",
+                  "name": "web",
+                  "match": {
+                    "spec.template.spec.containers.0.securityContext.runAsNonRoot": true,
+                    "spec.template.spec.containers.0.securityContext.allowPrivilegeEscalation": false,
+                    "spec.template.spec.containers.0.securityContext.readOnlyRootFilesystem": true,
+                    "spec.template.spec.containers.0.securityContext.capabilities.drop.0": "ALL"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`web` arranca así",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "web",
+                      "ready": 1
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "web",
+                      "match": {
+                        "spec.template.spec.containers.0.securityContext.readOnlyRootFilesystem": true
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Comprueba con qué usuario corre",
+              "check": {
+                "ran": "^kubectl exec .* -- (id|whoami)$"
+              }
+            }
+          ],
+          "hints": [
+            "`securityContext` va dentro del contenedor, a la altura de `image`. `capabilities` lleva dentro `drop: [\"ALL\"]`.",
+            "Si entra en `CrashLoopBackOff`, mira los logs: intenta escribir en `/tmp`. Móntale el volumen `tmp` con `volumeMounts`.",
+            "Cuando esté lista: `kubectl exec deploy/web -- id`."
+          ],
+          "solution": [
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/web",
+            "kubectl exec deploy/web -- id"
+          ],
+          "outro": "Misma app, mucho menos que aprovechar. Esto debería ser tu plantilla de partida.",
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      volumes:\n        - name: tmp\n          emptyDir: {}\n      containers:\n        - name: web\n          image: nginxinc/nginx-unprivileged:1.27\n          # aquí: securityContext y volumeMounts\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      volumes:\n        - name: tmp\n          emptyDir: {}\n      containers:\n        - name: web\n          image: nginxinc/nginx-unprivileged:1.27\n          securityContext:\n            runAsNonRoot: true\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [\"ALL\"]\n          volumeMounts:\n            - name: tmp\n              mountPath: /tmp\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m7.l4",
+      "title": "Pod Security",
+      "level": "M",
+      "minutes": 9,
+      "tags": [
+        "pod security",
+        "restricted",
+        "namespace"
+      ],
+      "context": "Confiar en que todo el mundo escriba bien su YAML no es un plan. Pod Security lo comprueba por ti al entrar.",
+      "steps": [
+        {
+          "id": "kubernetes.m7.l4.s1",
+          "type": "theory",
+          "title": "Tres niveles por namespace",
+          "body": "**Pod Security** revisa cada Pod antes de aceptarlo. Se activa con una **label en el namespace**, sin instalar nada, y hay tres niveles:\n\n- `privileged`: sin límites. Es lo que hay si no pones nada.\n- `baseline`: bloquea lo claramente peligroso, como `privileged` o `hostPath`.\n- `restricted`: exige las buenas prácticas de la lección anterior.\n\nPara apps normales, la meta es `restricted`. Además de lo que ya conoces, pide un `seccompProfile`: un filtro de llamadas al kernel. `RuntimeDefault` es el que trae el runtime."
+        },
+        {
+          "id": "kubernetes.m7.l4.s2",
+          "type": "mcq",
+          "prompt": "¿Qué nivel bloquea un contenedor `privileged`, pero todavía acepta uno que corre como root?",
+          "options": [
+            "`privileged`",
+            "`restricted`",
+            "Ninguno",
+            "`baseline`"
+          ],
+          "answer": 3,
+          "explain": "`baseline` para lo más grave. Que el contenedor no sea root solo lo exige `restricted`."
+        },
+        {
+          "id": "kubernetes.m7.l4.s3",
+          "type": "theory",
+          "title": "Avisar antes de prohibir",
+          "body": "La label también dice **qué hacer** con lo que no cumple:\n\n- `enforce`: lo rechaza.\n- `warn`: lo acepta, pero avisa a quien lo aplica.\n- `audit`: lo acepta y lo apunta en el registro de auditoría.\n\nEn un namespace con apps funcionando, empieza por `warn`, corrige lo que salga y activa `enforce` al final. Los Pods que ya corren **no se tocan**: se comprueba al crearlos. El susto llega el día que un nodo cae y hay que recrearlos.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl label namespace blog \\\n  pod-security.kubernetes.io/warn=restricted\nkubectl label namespace blog \\\n  pod-security.kubernetes.io/enforce=baseline"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l4.s4",
+          "type": "truefalse",
+          "prompt": "Al poner `enforce=restricted`, Kubernetes para los Pods del namespace que no cumplen.",
+          "answer": false,
+          "explain": "Siguen corriendo. Pero no podrán volver a crearse, así que el problema aparece más tarde y peor."
+        },
+        {
+          "id": "kubernetes.m7.l4.s5",
+          "type": "theory",
+          "title": "El rechazo no siempre se ve",
+          "body": "Si aplicas un **Pod** suelto que incumple, el error sale al momento: `violates PodSecurity \"restricted:latest\"` y la lista de lo que falta.\n\nCon un **Deployment** es más traicionero. El Deployment se acepta, y quien choca es su **ReplicaSet** al crear los Pods. `kubectl get deploy` muestra `0/1` y **no hay ningún Pod** que mirar.\n\nEl motivo está en los eventos: `kubectl describe replicaset` o `kubectl get events`. Cuando un Deployment no crea Pods, mira siempre ahí.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get deploy,rs,pods\nkubectl describe replicaset -l app=blog"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l4.s6",
+          "type": "mcq",
+          "prompt": "Aplicas un Deployment sin errores, pero marca `0/2` y `kubectl get pods` no muestra ninguno. ¿Dónde está el motivo?",
+          "options": [
+            "En los logs del Deployment",
+            "En los eventos del ReplicaSet",
+            "En `kubectl logs --previous`",
+            "En el Service"
+          ],
+          "answer": 1,
+          "explain": "No hay contenedor del que sacar logs, porque ni siquiera hay Pod. Quien lo intentó y falló es el ReplicaSet."
+        },
+        {
+          "id": "kubernetes.m7.l4.s7",
+          "type": "lab",
+          "title": "Sube el listón",
+          "mode": "editor",
+          "brief": "Activa en el namespace **`tienda`** el nivel **`restricted`** en modo **`enforce`**. Después aplica `deployment.yaml`, mira por qué **`api`** no llega a crear ningún Pod y añade lo que falta hasta que funcione.",
+          "goals": [
+            {
+              "text": "`tienda` exige `restricted`",
+              "check": {
+                "resource": {
+                  "kind": "Namespace",
+                  "name": "tienda",
+                  "match": {
+                    "metadata.labels[pod-security.kubernetes.io/enforce]": "restricted"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Encuentra el motivo en los eventos",
+              "check": {
+                "ran": "^kubectl (describe (rs|replicasets?)\\b|get (events?|ev)\\b|events\\b)"
+              }
+            },
+            {
+              "text": "`api` funciona cumpliendo el nivel",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "api",
+                      "ready": 1
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Namespace",
+                      "name": "tienda",
+                      "match": {
+                        "metadata.labels[pod-security.kubernetes.io/enforce]": "restricted"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl label namespace tienda pod-security.kubernetes.io/enforce=restricted`",
+            "Sin Pods no hay logs. `kubectl describe replicaset -l app=api` enumera lo que falta.",
+            "En el `securityContext` del contenedor: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities` con `drop: [\"ALL\"]` y `seccompProfile` con `type: RuntimeDefault`."
+          ],
+          "solution": [
+            "kubectl label namespace tienda pod-security.kubernetes.io/enforce=restricted",
+            "kubectl apply -f deployment.yaml",
+            "kubectl describe replicaset -l app=api",
+            "kubectl get deploy,pods"
+          ],
+          "outro": "El mensaje de error es, literalmente, la lista de la compra. Léelo entero antes de buscar en internet.",
+          "setup": {
+            "namespace": "tienda"
+          },
+          "files": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n          # aquí: lo que pide el nivel restricted\n"
+          },
+          "editable": [
+            "deployment.yaml"
+          ],
+          "openFile": "deployment.yaml",
+          "solutionFiles": {
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: ghcr.io/acme/api:1.0\n          securityContext:\n            runAsNonRoot: true\n            allowPrivilegeEscalation: false\n            capabilities:\n              drop: [\"ALL\"]\n            seccompProfile:\n              type: RuntimeDefault\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m7.l5",
+      "title": "NetworkPolicy",
+      "level": "M",
+      "minutes": 11,
+      "tags": [
+        "networkpolicy",
+        "ingress",
+        "egress"
+      ],
+      "context": "Por defecto, cualquier Pod puede hablar con tu base de datos. Sí, también el del blog que nadie ha actualizado desde 2023.",
+      "steps": [
+        {
+          "id": "kubernetes.m7.l5.s1",
+          "type": "theory",
+          "title": "La red, de serie, está abierta",
+          "body": "Dentro de un clúster **todos los Pods se ven entre sí**, aunque estén en namespaces distintos. Un namespace ordena, pero no aísla.\n\nUna **NetworkPolicy** limita qué tráfico llega a unos Pods o sale de ellos. Funciona así:\n\n- Un Pod **sin** políticas acepta todo.\n- En cuanto **una** política lo selecciona, pasa a rechazarlo todo **salvo** lo que alguna permita.\n- Las políticas se **suman**: si una lo permite, pasa.\n\nLas aplica el complemento de red del clúster (Calico, Cilium, OVN…). Si el tuyo no las soporta, se guardan sin error y **no protegen nada**.",
+          "diagram": "network-policy.svg"
+        },
+        {
+          "id": "kubernetes.m7.l5.s2",
+          "type": "truefalse",
+          "prompt": "Dos Pods de namespaces distintos no pueden comunicarse si no lo permites.",
+          "answer": false,
+          "explain": "Pueden, salvo que una NetworkPolicy lo impida. Es una de las confusiones más habituales con los namespaces."
+        },
+        {
+          "id": "kubernetes.m7.l5.s3",
+          "type": "theory",
+          "title": "Leer una política",
+          "body": "Tres preguntas, en este orden:\n\n- ¿**A quién protege**? `podSelector`, a nivel del `spec`.\n- ¿**En qué sentido**? `policyTypes`: `Ingress` es lo que entra y `Egress`, lo que sale.\n- ¿**Qué permite**? Cada regla, con sus orígenes (`from`) y sus `ports`.\n\n`Ingress` aquí significa «tráfico entrante»: no tiene nada que ver con el objeto Ingress de los dominios.\n\nY el puerto es el del **Pod**, no el del Service.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  podSelector:\n    matchLabels:\n      app: cache\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              app: blog\n      ports:\n        - port: 6379"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l5.s4",
+          "type": "mcq",
+          "prompt": "En el ejemplo anterior, ¿quién puede conectar con los Pods `app=cache`?",
+          "options": [
+            "Solo los Pods `app=blog` del mismo namespace, y solo al 6379",
+            "Cualquier Pod, al 6379",
+            "Los Pods `app=blog` de todos los namespaces",
+            "Nadie: falta una regla de salida"
+          ],
+          "answer": 0,
+          "explain": "Un `podSelector` solo, dentro de `from`, busca en el namespace de la política. Para otros hace falta `namespaceSelector`."
+        },
+        {
+          "id": "kubernetes.m7.l5.s5",
+          "type": "order",
+          "prompt": "Vas a aislar un namespace que está en producción. Ordena los pasos para no cortar nada:",
+          "items": [
+            "Averiguar quién habla con quién",
+            "Crear las políticas que permiten ese tráfico",
+            "Comprobar que las apps siguen conectando",
+            "Añadir una política que selecciona todos los Pods y no permite nada"
+          ],
+          "explain": "Primero los permisos y al final el cierre. Al revés, tendrías una caída hasta terminar de escribirlas."
+        },
+        {
+          "id": "kubernetes.m7.l5.s6",
+          "type": "theory",
+          "title": "Timeout, no refused",
+          "body": "Cuando una política bloquea, los paquetes se **descartan en silencio**. El cliente no recibe respuesta y espera hasta cansarse. Es la forma de distinguirlo:\n\n- **Connection refused**: llegaste, y allí no escucha nadie. Puerto o app.\n- **Timed out**: no llegaste. Política de red o cortafuegos.\n\nSe prueba con `nc -zv <host> <puerto>`, que solo intenta conectar.\n\nLa trampa clásica: al limitar la **salida** de un Pod se corta también el **DNS**. Permite siempre el puerto 53, o dejará de resolver nombres.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl exec blog -- nc -zv cache 6379"
+          }
+        },
+        {
+          "id": "kubernetes.m7.l5.s7",
+          "type": "mcq",
+          "prompt": "Tras aplicar una política de `Egress`, la app falla con `Could not resolve host`. ¿Por qué?",
+          "options": [
+            "El Service se ha borrado",
+            "CoreDNS está caído",
+            "La política no permite salir al puerto 53 del DNS",
+            "Falta un `podSelector` en el Service"
+          ],
+          "answer": 2,
+          "explain": "Con la salida limitada, preguntar por un nombre también es tráfico que hay que permitir."
+        },
+        {
+          "id": "kubernetes.m7.l5.s8",
+          "type": "fill",
+          "prompt": "Comprueba si se llega al puerto 5432 de `db`:",
+          "template": "kubectl exec web -- nc ___ db 5432",
+          "answers": [
+            "-zv",
+            "-vz",
+            "-z"
+          ],
+          "explain": "`-z` conecta sin enviar nada y `-v` cuenta lo que pasa."
+        },
+        {
+          "id": "kubernetes.m7.l5.s9",
+          "type": "lab",
+          "title": "La base de datos no recibe visitas",
+          "mode": "editor",
+          "brief": "La base de datos **`db`** acepta conexiones de cualquiera. Completa `politica.yaml` para que **solo** los Pods con **`app=api`** lleguen a su puerto **5432**. Compruébalo desde los Pods **`api`** y **`web`** con `nc -zv db 5432`: uno tiene que conectar y el otro no.",
+          "goals": [
+            {
+              "text": "`api` llega a `db`",
+              "check": {
+                "all": [
+                  {
+                    "resource": {
+                      "kind": "NetworkPolicy"
+                    }
+                  },
+                  {
+                    "event": "^nc:api>db:5432:ok$"
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`web` se queda esperando",
+              "check": {
+                "event": "^nc:web>db:5432:timeout$"
+              }
+            },
+            {
+              "text": "La política protege solo a `db`",
+              "check": {
+                "all": [
+                  {
+                    "reachable": {
+                      "from": "api",
+                      "to": "db",
+                      "port": 5432
+                    }
+                  },
+                  {
+                    "reachable": {
+                      "from": "web",
+                      "to": "db",
+                      "port": 5432,
+                      "allowed": false
+                    }
+                  },
+                  {
+                    "reachable": {
+                      "from": "web",
+                      "to": "api",
+                      "port": 3000
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Tres huecos: a quién protege, quién entra y por qué puerto.",
+            "`podSelector` de arriba: `app: db`. El de dentro de `from`: `app: api`. El puerto es el 5432.",
+            "`kubectl exec api -- nc -zv db 5432` y `kubectl exec web -- nc -zv db 5432`."
+          ],
+          "solution": [
+            "kubectl exec web -- nc -zv db 5432",
+            "kubectl apply -f politica.yaml",
+            "kubectl describe networkpolicy db-solo-api",
+            "kubectl exec api -- nc -zv db 5432",
+            "kubectl exec web -- nc -zv db 5432"
+          ],
+          "outro": "Antes entraba cualquiera. Ahora, si alguien se cuela en `web`, la base de datos ni le contesta.",
+          "setup": {
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: db\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: db\n  template:\n    metadata:\n      labels:\n        app: db\n    spec:\n      containers:\n        - name: db\n          image: postgres:16\n          ports:\n            - containerPort: 5432\n          env:\n            - name: POSTGRES_PASSWORD\n              value: cambiame\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: db\nspec:\n  selector:\n    app: db\n  ports:\n    - port: 5432\n      targetPort: 5432\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: api\n  labels:\n    app: api\nspec:\n  containers:\n    - name: api\n      image: ghcr.io/acme/herramientas:1.0\n",
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\n  labels:\n    app: web\nspec:\n  containers:\n    - name: web\n      image: ghcr.io/acme/herramientas:1.0\n"
+            ]
+          },
+          "files": {
+            "politica.yaml": "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-solo-api\nspec:\n  podSelector:\n    matchLabels:\n      app:\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              app:\n      ports:\n        - port:\n"
+          },
+          "editable": [
+            "politica.yaml"
+          ],
+          "openFile": "politica.yaml",
+          "solutionFiles": {
+            "politica.yaml": "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-solo-api\nspec:\n  podSelector:\n    matchLabels:\n      app: db\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              app: api\n      ports:\n        - port: 5432\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m7.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: Forbidden en el pipeline",
+      "level": "M",
+      "minutes": 10,
+      "tags": [
+        "rbac",
+        "serviceaccount",
+        "forbidden"
+      ],
+      "context": "«Pero si le di permisos ayer.» Puede ser. La cuestión es a quién.",
+      "steps": [
+        {
+          "id": "kubernetes.m7.t1.s1",
+          "type": "lab",
+          "title": "El pipeline sin permisos",
+          "mode": "troubleshoot",
+          "brief": "El Job **`despliegue`** actualiza el Deployment `web` de **`tienda`**, pero falla con `Forbidden`. Alguien creó ayer un Role y un RoleBinding para arreglarlo, y sigue igual. Encuentra el error, corrige `permisos.yaml` y vuelve a lanzar el Job hasta que **termine bien**, sin dar más permisos de los necesarios.",
+          "goals": [
+            {
+              "text": "Lee el error: quién, qué y dónde",
+              "check": {
+                "ran": "^kubectl logs "
+              }
+            },
+            {
+              "text": "La ServiceAccount `ci` puede modificar Deployments",
+              "check": {
+                "can": {
+                  "as": "system:serviceaccount:tienda:ci",
+                  "verb": "patch",
+                  "resource": "deployments"
+                }
+              }
+            },
+            {
+              "text": "Sin pasarse: no puede leer Secrets",
+              "check": {
+                "all": [
+                  {
+                    "can": {
+                      "as": "system:serviceaccount:tienda:ci",
+                      "verb": "patch",
+                      "resource": "deployments"
+                    }
+                  },
+                  {
+                    "can": {
+                      "as": "system:serviceaccount:tienda:ci",
+                      "verb": "get",
+                      "resource": "secrets",
+                      "allowed": false
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "El Job `despliegue` termina bien",
+              "check": {
+                "resource": {
+                  "kind": "Job",
+                  "name": "despliegue",
+                  "match": {
+                    "status.succeeded": 1
+                  }
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl logs job/despliegue` dice el usuario exacto. Compáralo con `kubectl describe rolebinding desplegar`.",
+            "El RoleBinding da el permiso a `default`, pero el Job corre como `ci`.",
+            "Cambia el sujeto a `ci` en `permisos.yaml` y aplícalo. El Job ya se rindió: `kubectl delete job despliegue` y `kubectl apply -f job.yaml`."
+          ],
+          "solution": [
+            "kubectl logs job/despliegue",
+            "kubectl auth can-i patch deployments --as=system:serviceaccount:tienda:ci",
+            "kubectl describe rolebinding desplegar",
+            "kubectl apply -f permisos.yaml",
+            "kubectl delete job despliegue",
+            "kubectl apply -f job.yaml",
+            "kubectl wait --for=condition=complete job/despliegue"
+          ],
+          "outro": "El Role estaba bien y el binding también existía. Solo apuntaba a otra persona.",
+          "setup": {
+            "namespace": "tienda",
+            "manifests": [
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n        - name: web\n          image: nginx:1.27\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: ci\n",
+              "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: desplegar\nrules:\n  - apiGroups: [\"apps\"]\n    resources: [\"deployments\"]\n    verbs: [\"get\", \"list\", \"patch\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: desplegar\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: desplegar\nsubjects:\n  - kind: ServiceAccount\n    name: default\n    namespace: tienda\n",
+              "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: despliegue\nspec:\n  backoffLimit: 2\n  template:\n    spec:\n      serviceAccountName: ci\n      restartPolicy: Never\n      containers:\n        - name: desplegador\n          image: ghcr.io/acme/desplegador:1.0\n"
+            ]
+          },
+          "files": {
+            "permisos.yaml": "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: desplegar\nrules:\n  - apiGroups: [\"apps\"]\n    resources: [\"deployments\"]\n    verbs: [\"get\", \"list\", \"patch\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: desplegar\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: desplegar\nsubjects:\n  - kind: ServiceAccount\n    name: default\n    namespace: tienda\n",
+            "job.yaml": "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: despliegue\nspec:\n  backoffLimit: 2\n  template:\n    spec:\n      serviceAccountName: ci\n      restartPolicy: Never\n      containers:\n        - name: desplegador\n          image: ghcr.io/acme/desplegador:1.0\n"
+          },
+          "editable": [
+            "permisos.yaml"
+          ],
+          "openFile": "permisos.yaml",
+          "solutionFiles": {
+            "permisos.yaml": "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: desplegar\nrules:\n  - apiGroups: [\"apps\"]\n    resources: [\"deployments\"]\n    verbs: [\"get\", \"list\", \"patch\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: desplegar\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: desplegar\nsubjects:\n  - kind: ServiceAccount\n    name: ci\n    namespace: tienda\n"
+          }
+        }
+      ]
+    }
+  ]
+}

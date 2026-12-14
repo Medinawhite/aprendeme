@@ -3,7 +3,8 @@ import { parseAllDocuments } from 'yaml';
 import { defaultService } from './controllers';
 import { apiVersionOf, fieldsOf, isLaterKind, kindOf, pluralName, type KindDef } from './data';
 import { createPod } from './kubelet';
-import { addObj, clone, encode64, find, matches, quantity, removeObj, stable, type Json, type K8sState, type Obj } from './state';
+import { admitPod, podSecurityWarning } from './security';
+import { addNamespace, addObj, clone, encode64, find, matches, quantity, removeObj, stable, type Json, type K8sState, type Obj } from './state';
 import { defaultClaim, usersOf } from './storage';
 import { parseCron, validZone } from './workloads';
 
@@ -140,6 +141,20 @@ function semantic(o: Json, kind: KindDef, issues: Issue[]): void {
         });
       });
   }
+  if (kind.kind === 'Ingress')
+    ((o.spec?.rules ?? []) as Json[]).forEach((r, i) =>
+      ((r.http?.paths ?? []) as Json[]).forEach((p, j) => {
+        const at = `spec.rules[${i}].http.paths[${j}]`;
+        if (!p.pathType) issues.push({ path: `${at}.pathType`, message: 'Required value: pathType must be specified' });
+        else if (!['Exact', 'Prefix', 'ImplementationSpecific'].includes(p.pathType)) issues.push({ path: `${at}.pathType`, message: `Unsupported value: "${p.pathType}": supported values: "Exact", "ImplementationSpecific", "Prefix"` });
+        if (p.path && !p.path.startsWith('/')) issues.push({ path: `${at}.path`, message: `Invalid value: "${p.path}": must be an absolute path` });
+        const port = p.backend?.service?.port;
+        if (p.backend?.service && !port?.number && !port?.name) issues.push({ path: `${at}.backend`, message: 'Required value: port name or number is required' });
+      }),
+    );
+  if (kind.kind === 'PodDisruptionBudget' && o.spec?.minAvailable !== undefined && o.spec?.maxUnavailable !== undefined) issues.push({ path: 'spec', message: `Invalid value: {"minAvailable":${JSON.stringify(o.spec.minAvailable)},"maxUnavailable":${JSON.stringify(o.spec.maxUnavailable)}}: minAvailable and maxUnavailable cannot be both set` });
+  if (kind.kind === 'HorizontalPodAutoscaler' && o.spec && (o.spec.minReplicas ?? 1) > o.spec.maxReplicas) issues.push({ path: 'spec.maxReplicas', message: `Invalid value: ${o.spec.maxReplicas}: must be greater than or equal to \`minReplicas\`` });
+  if (kind.kind === 'NetworkPolicy' && o.spec && !('podSelector' in o.spec)) issues.push({ path: 'spec.podSelector', message: 'Required value' });
   if (kind.kind === 'PersistentVolumeClaim') claimIssues(o.spec, 'spec', issues);
   if (kind.kind === 'StatefulSet') ((o.spec?.volumeClaimTemplates ?? []) as Json[]).forEach((t, i) => claimIssues(t.spec, `spec.volumeClaimTemplates[${i}].spec`, issues));
   if (kind.kind === 'CronJob' && o.spec) {
@@ -237,7 +252,12 @@ export function createObject(s: K8sState, { kind, obj }: Checked, ns: string, fi
   const name = obj.metadata.name;
   if (namespace) ensureNamespace(s, namespace, 'creating', file);
   if (find(s, kind.kind, namespace, name)) throw new KubeError(`Error from server (AlreadyExists): ${file ? `error when creating "${file}": ` : ''}${pluralName(kind)} "${name}" already exists`);
-  if (kind.kind === 'Pod') return createPod(s, { name, namespace: namespace!, labels: obj.metadata.labels, annotations: obj.metadata.annotations, spec: clone(obj.spec) });
+  if (kind.kind === 'Namespace') return addNamespace(s, name, obj.metadata.labels, obj.metadata.annotations);
+  if (kind.kind === 'Pod') {
+    const a = admitPod(s, namespace!, clone(obj.spec));
+    if (a.error) throw new KubeError(`Error from server (Forbidden): ${file ? `error when creating "${file}": ` : ''}pods "${name}" is forbidden: ${a.error}`);
+    return createPod(s, { name, namespace: namespace!, labels: obj.metadata.labels, annotations: a.annotations ? { ...obj.metadata.annotations, ...a.annotations } : obj.metadata.annotations, spec: a.spec });
+  }
   const created = addObj(s, { ...clone(body(obj)), apiVersion: obj.apiVersion, kind: kind.kind, metadata: { name, ...(namespace ? { namespace } : {}), ...(obj.metadata.labels ? { labels: clone(obj.metadata.labels) } : {}), ...(obj.metadata.annotations ? { annotations: clone(obj.metadata.annotations) } : {}) } });
   if (kind.kind === 'Service') defaultService(s, created);
   if (kind.kind === 'PersistentVolumeClaim') defaultClaim(s, created);
@@ -269,6 +289,27 @@ export function merge3(live: Json, last: Json, want: Json): Json {
   return want;
 }
 
+/** Con el modo `warn` de Pod Security, avisa al crear algo cuyos Pods no cumplirían. */
+export function podWarning(s: K8sState, { kind, obj }: Checked, ns: string | undefined): string | undefined {
+  const path = podSpecPath(kind.kind);
+  const spec = path?.split('.').reduce((v: Json, k) => v?.[k], obj);
+  return spec && ns && kind.kind !== 'Pod' ? podSecurityWarning(s, ns, spec) : undefined;
+}
+
+/** Mezcla de `kubectl patch` y de Kustomize: las listas con `name` se casan por nombre y `null` borra. */
+export function strategicMerge(live: Json, want: Json): Json {
+  if (Array.isArray(want) && Array.isArray(live)) {
+    const key = mergeKey([...want, ...live]);
+    if (key) return [...live.map((l) => { const w = want.find((x) => x[key] === l[key]); return w ? strategicMerge(l, w) : l; }), ...want.filter((w) => !live.some((l) => l[key] === w[key]))];
+  }
+  if (want && typeof want === 'object' && !Array.isArray(want)) {
+    const base = { ...(live && typeof live === 'object' ? live : {}) };
+    for (const [k, v] of Object.entries(want)) if (v === null) delete base[k]; else base[k] = strategicMerge(base[k], v);
+    return base;
+  }
+  return want;
+}
+
 export type ApplyResult = 'created' | 'configured' | 'unchanged';
 
 /** Cambia el contenido de un objeto. Devuelve si ha cambiado algo. */
@@ -278,6 +319,7 @@ export function updateObject(s: K8sState, live: Obj, next: { labels?: Json; anno
   if (key(next.body, next.labels, next.annotations) === key(body(live), live.metadata.labels, live.metadata.annotations)) return false;
   if (live.kind === 'Deployment' && stable(live.spec.selector) !== stable(next.body.spec?.selector))
     throw new KubeError(`The Deployment "${live.metadata.name}" is invalid: spec.selector: Invalid value: ${JSON.stringify(next.body.spec?.selector)}: field is immutable`);
+  if (['RoleBinding', 'ClusterRoleBinding'].includes(live.kind) && stable(live.roleRef) !== stable(next.body.roleRef)) throw new KubeError(`The ${live.kind} "${live.metadata.name}" is invalid: roleRef: Invalid value: ${JSON.stringify(next.body.roleRef)}: cannot change roleRef`);
   if (live.kind === 'StatefulSet') {
     const { replicas: _r, template: _t, updateStrategy: _u, minReadySeconds: _m, revisionHistoryLimit: _h, persistentVolumeClaimRetentionPolicy: _p, ordinals: _o, ...fixed } = live.spec;
     if (Object.keys({ ...fixed, ...next.body.spec }).some((k) => !['replicas', 'template', 'updateStrategy', 'minReadySeconds', 'revisionHistoryLimit', 'persistentVolumeClaimRetentionPolicy', 'ordinals'].includes(k) && stable(live.spec[k]) !== stable(next.body.spec[k])))
@@ -323,7 +365,8 @@ export function applyObject(s: K8sState, checked: Checked, ns: string, file: str
   if (!live) {
     const created = createObject(s, checked, ns, file);
     s.applied[created.metadata.uid] = clone(want);
-    return { result: 'created', obj: created };
+    const unsafe = podWarning(s, checked, namespace);
+    return { result: 'created', obj: created, ...(unsafe ? { warning: unsafe } : {}) };
   }
   const last = s.applied[live.metadata.uid];
   const changed = updateObject(s, live, { labels: merge3(live.metadata.labels, last?.labels, want.labels ?? {}), annotations: merge3(live.metadata.annotations, last?.annotations, want.annotations ?? {}), body: merge3(body(live), last?.body, want.body) });

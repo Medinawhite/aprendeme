@@ -1,6 +1,8 @@
 /** Checks propios de los labs (kubernetes-spec §4.10). Miran el estado, no lo que se ha tecleado. */
 import { currentRs, podsOf } from './controllers';
-import { findKind } from './data';
+import { findImage, findKind } from './data';
+import { latest } from './helm';
+import { can, identity, networkAllows, requestFor } from './security';
 import { containerReady, podReady, readyEndpoints, requestFromHost } from './net';
 import { find, list, parseSelector, type Json, type K8sState, type Obj } from './state';
 import { findObject, objectsOf, render, sameImage, viewPod } from './view';
@@ -23,8 +25,10 @@ export const at = (o: Json, path: string): Json => (path.match(/\[[^\]]+\]|[^.[\
 
 interface ResourceArg { kind: string; name?: string; namespace?: string; exists?: boolean; match?: Record<string, Json> }
 interface WorkloadArg { name: string; kind?: 'Deployment' | 'StatefulSet' | 'DaemonSet'; namespace?: string; ready?: number; image?: Json; env?: Record<string, Json> }
-interface PodArg { name?: string; selector?: string; namespace?: string; image?: Json; phase?: string; ready?: boolean; reason?: Json; node?: string }
+interface PodArg { name?: string; selector?: string; namespace?: string; image?: Json; phase?: string; ready?: boolean; reason?: Json; node?: string; uid?: Json; scc?: string }
 interface HttpArg { host: string; path?: string; scheme?: string; port?: number; status: number }
+
+const podsNamed = (s: K8sState, ns: string, name: string): Obj[] => list(s, 'Pod', ns).filter((p) => p.metadata.name === name || p.metadata.labels?.app === name);
 
 export const kubernetesChecks = {
   resource(s: K8sState, a: ResourceArg): boolean {
@@ -51,7 +55,8 @@ export const kubernetesChecks = {
       const cs = s.rt[p.metadata.uid]!.containers.filter((c) => !c.init);
       return (
         (!name || name.test(p.metadata.name)) && (!a.selector || parseSelector(a.selector)(p.metadata.labels)) && (a.image === undefined || cs.some((c) => image(specOf(p, c).image, a.image))) &&
-        (!a.phase || v.phase === a.phase) && (a.ready === undefined || cs.every((c) => containerReady(p, c)) === a.ready) && (a.reason === undefined || expected(v.status, a.reason)) && (!a.node || p.spec.nodeName === a.node)
+        (!a.phase || v.phase === a.phase) && (a.ready === undefined || cs.every((c) => containerReady(p, c)) === a.ready) && (a.reason === undefined || expected(v.status, a.reason)) && (!a.node || p.spec.nodeName === a.node) &&
+        (a.uid === undefined || cs.some((c) => expected(identity(p.spec, specOf(p, c), findImage(specOf(p, c).image)).uid, a.uid))) && (!a.scc || p.metadata.annotations?.['openshift.io/scc'] === a.scc)
       );
     });
   },
@@ -68,8 +73,20 @@ export const kubernetesChecks = {
     const c = s.contexts.find((x) => x.name === s.currentContext)!;
     return (a.namespace === undefined || s.namespace === a.namespace) && (a.user === undefined || c.user === a.user);
   },
-  // Llegan con sus módulos (RBAC, NetworkPolicy y Helm).
-  can: (): boolean => false,
-  reachable: (): boolean => false,
-  release: (): boolean => false,
+  can(s: K8sState, a: { as: string; verb: string; resource: string; namespace?: string; allowed?: boolean }): boolean {
+    const [base, sub] = a.resource.split('/') as [string, string?];
+    const k = findKind(base)!;
+    return can(s, a.as, requestFor(k, a.verb, a.namespace ?? s.namespace, undefined, sub)) === (a.allowed ?? true);
+  },
+  /** Entre Pods (o de un Pod a un Service) en ese puerto, con las NetworkPolicies puestas. */
+  reachable(s: K8sState, a: { from: string; to: string; port: number; namespace?: string; allowed?: boolean }): boolean {
+    const ns = a.namespace ?? s.namespace;
+    const from = podsNamed(s, ns, a.from)[0];
+    const to = podsNamed(s, ns, a.to)[0];
+    return Boolean(from && to) && networkAllows(s, from, to!, a.port) === (a.allowed ?? true);
+  },
+  release(s: K8sState, a: { name: string; namespace?: string; status?: string; revision?: Json }): boolean {
+    const r = latest(s, a.namespace ?? s.namespace, a.name);
+    return Boolean(r) && (!a.status || r!.status === a.status) && (a.revision === undefined || expected(r!.revision, a.revision));
+  },
 };

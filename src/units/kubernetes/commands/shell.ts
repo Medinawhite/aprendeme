@@ -2,7 +2,9 @@
 import { listDir, normalizePath, parseLine, ShellSyntaxError, type TermLine } from '@core/sim';
 import { requestFromHost } from '../net';
 import { decode64, encode64, errLines, fail, ok, out, sim, simFail, type K8sState, type Out } from '../state';
+import { git } from '../gitops';
 import { curl } from './container';
+import { helm } from './helm';
 import { kubectl } from './kubectl';
 
 export const HELP = [
@@ -14,6 +16,8 @@ export const HELP = [
   '  kubectl logs / exec    mira dentro de un Pod (exec -it POD -- sh abre una terminal)',
   '  kubectl --help         el resto de comandos de kubectl',
   '  kubectl explain …      documentación de los campos: kubectl explain pod.spec',
+  '  helm …                 instala y actualiza charts (helm --help)',
+  '  git …                  status, diff, add, commit y push, en los labs con repositorio',
   '  curl URL               peticiones a la IP de un nodo o a un port-forward',
   '  ls, cat, echo, grep, head, tail, base64, history, clear, help',
   '',
@@ -94,7 +98,8 @@ const commands: Record<string, Cmd> = {
   vim: () => simFail('edita los ficheros en el editor del lab.'),
   vi: () => simFail('edita los ficheros en el editor del lab.'),
   docker: () => simFail('docker no está disponible en este lab: aquí los contenedores los gestiona Kubernetes.'),
-  helm: () => simFail('helm llega en el módulo de entrega.'),
+  helm: (s, args) => helm(s, args),
+  git: (s, args) => git(s, args),
   nslookup: () => simFail('el DNS del clúster solo funciona desde dentro: kubectl exec <pod> -- nslookup <nombre>'),
   rm(s, args) {
     for (const p of args.filter((a) => !a.startsWith('-'))) {

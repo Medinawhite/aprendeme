@@ -1,12 +1,14 @@
 /** Controladores (kubernetes-spec §4.5): acercan lo que hay a lo declarado. Se ejecutan tras cada comando y con cada segundo del reloj. */
 import { nextInt } from '@core/sim';
-import { createPod, stepPod } from './kubelet';
+import { applications } from './gitops';
+import { spawnPod, stepPod } from './kubelet';
 import { podFinished, podReady } from './net';
+import { autoscalers, placementReason, placementScore } from './scaling';
 import { claims, provisionPending, volumesForScheduling } from './storage';
+import { REVISION } from './viewkit';
 import { cronJobs, daemonSets, jobs, selectsNode, statefulSets, untolerated } from './workloads';
-import { addObj, byUid, clone, find, list, matches, ownedBy, quantity, record, removeObj, suffix, templateHash, type Json, type K8sState, type Obj } from './state';
+import { addObj, byUid, clone, find, list, matches, ownedBy, quantity, record, removeObj, templateHash, type Json, type K8sState, type Obj } from './state';
 
-export const REVISION = 'deployment.kubernetes.io/revision';
 export const HASH = 'pod-template-hash';
 
 /** `25%` o un número, sobre el total de réplicas. */
@@ -122,10 +124,11 @@ function replicaSets(s: K8sState): boolean {
     const diff = (rs.spec.replicas ?? 1) - pods.length;
     if (diff > 0) {
       for (let i = 0; i < diff; i++) {
-        const pod = createPod(s, { name: `${rs.metadata.name}-${suffix(s.rng, 5)}`, namespace: rs.metadata.namespace!, labels: clone(rs.spec.template.metadata?.labels), annotations: clone(rs.spec.template.metadata?.annotations), spec: clone(rs.spec.template.spec), owner: rs.metadata.uid });
+        const pod = spawnPod(s, rs, { prefix: `${rs.metadata.name}-`, labels: clone(rs.spec.template.metadata?.labels), annotations: clone(rs.spec.template.metadata?.annotations), spec: clone(rs.spec.template.spec) }, 'replicaset-controller');
+        if (!pod) break;
         record(s, rs, 'Normal', 'SuccessfulCreate', `Created pod: ${pod.metadata.name}`, 'replicaset-controller');
+        changed = true;
       }
-      changed = true;
     } else if (diff < 0) {
       const order = [...pods].sort((a, b) => Number(podReady(s, a)) - Number(podReady(s, b)) || b.metadata.created - a.metadata.created);
       for (const p of order.slice(0, -diff)) {
@@ -166,8 +169,11 @@ function schedule(s: K8sState, pod: Obj): boolean {
     }
     const reasons: string[] = [];
     const taint = untolerated(pod.spec, n);
-    if (taint) reasons.push(`node(s) had untolerated taint(s)`);
+    const place = placementReason(s, pod, n);
+    if (n.unschedulable && !pin) reasons.push('node(s) were unschedulable');
+    else if (taint) reasons.push(`node(s) had untolerated taint(s)`);
     else if (!selectsNode(pod.spec, n)) reasons.push("node(s) didn't match Pod's node affinity/selector");
+    else if (place) reasons.push(place);
     else if (volumes.nodes.some((x) => x !== n.name)) reasons.push("node(s) didn't match PersistentVolume's node affinity");
     else {
       const used = nodeUsage(s, n.name);
@@ -181,7 +187,7 @@ function schedule(s: K8sState, pod: Obj): boolean {
     const detail = [...why].map(([r, n]) => `${n} ${r}`).join(', ');
     return unschedulable(s, pod, `0/${total} nodes are available: ${detail}. no new claims to deallocate, ${tail}`);
   }
-  const best = fits.map((n) => ({ n, count: nodeUsage(s, n.name).pods.filter((p) => !s.rt[p.metadata.uid]?.fixed).length })).sort((a, b) => a.count - b.count)[0]!.n;
+  const best = fits.map((n) => ({ n, score: placementScore(s, pod, n), count: nodeUsage(s, n.name).pods.filter((p) => !s.rt[p.metadata.uid]?.fixed).length })).sort((a, b) => b.score - a.score || a.count - b.count)[0]!.n;
   // Los discos que esperaban a su primer Pod se crean ahora, en el nodo elegido.
   if (!provisionPending(s, volumes.pending, best.name)) return false;
   pod.spec.nodeName = best.name;
@@ -227,6 +233,8 @@ export function advance(s: K8sState, seconds: number): void {
     s.clock++;
     for (const p of list(s, 'Pod')) stepPod(s, p);
     cronJobs(s);
+    autoscalers(s);
+    applications(s);
     settle(s);
   }
 }
