@@ -21,6 +21,9 @@ export default defineConfig({
         // El contenido y las librerías cambian a ritmos distintos que el código: chunks separados se cachean mejor.
         codeSplitting: {
           groups: [
+            // Un chunk por unidad: tocar una no obliga a descargar las demás.
+            { name: 'content-docker', test: /[\\/]content[\\/]units[\\/]docker[\\/].*\.json$/, priority: 1 },
+            { name: 'content-kubernetes', test: /[\\/]content[\\/]units[\\/]kubernetes[\\/].*\.json$/, priority: 1 },
             { name: 'content', test: /[\\/]content[\\/].*\.json$/ },
             // CodeMirror solo lo usa el editor de los labs, que se carga bajo demanda.
             { name: 'codemirror', test: /[\\/]node_modules[\\/](@codemirror|@lezer|crelt|style-mod|w3c-keyname)[\\/]/, priority: 1 },

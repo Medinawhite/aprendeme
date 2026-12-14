@@ -1,3 +1,3 @@
 export type { UnitPlugin, UnitRegistry } from './types';
-export { useUnitPlugin } from './context';
+export { useUnitPlugin, useUnitSimulator } from './context';
 export { UnitRegistryProvider } from './UnitRegistryProvider';

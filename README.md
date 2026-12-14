@@ -36,6 +36,10 @@ aprendeme/
 
 9 módulos · 40 lecciones · 8 troubleshooting · 46 labs · 277 pasos · 11 logros · 14 diagramas.
 
+## Unidad Kubernetes y OpenShift (borrador)
+
+12 módulos · 52 lecciones · 11 troubleshooting · 61 labs · 457 pasos · 14 logros · 21 diagramas. Solo se ve con `?dev` hasta que se publique (`status` en `content/units.json`).
+
 Las entrevistas Junior y Mid están suspendidas; lo que había se guarda en `archivo/entrevistas/`, que la app no carga.
 
 ## Cómo empezar con Claude Code

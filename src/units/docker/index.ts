@@ -3,7 +3,6 @@
  * Determinista: misma secuencia de comandos ⇒ misma salida (PRNG con semilla por lab).
  */
 import { normalizePath, type SimResult, type UnitSimulator } from '@core/sim';
-import type { UnitPlugin } from '@core/units';
 import { dockerChecks } from './checks';
 import { execLine, sessionPrompt } from './commands/container';
 import { confirmPending } from './commands/docker';
@@ -116,9 +115,4 @@ export const dockerSimulator: UnitSimulator<DockerState> = {
     { text: 'Docker 27.3.1 (simulado) · tu directorio de trabajo es ~/lab', kind: 'dim' },
     { text: 'Escribe help para ver los comandos disponibles.', kind: 'dim' },
   ],
-};
-
-export const dockerUnit: UnitPlugin = {
-  id: 'docker',
-  simulator: dockerSimulator as UnitPlugin['simulator'],
 };

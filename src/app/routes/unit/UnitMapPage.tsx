@@ -265,8 +265,8 @@ function UnitMap({ unit }: { unit: UnitContent }) {
               Sandbox
             </h2>
             <p className={styles.muted}>
-              {plugin?.simulator
-                ? `Una consola de ${entry.title} libre, sin objetivos, para trastear. Llegará pronto; de momento, practica en los labs.`
+              {plugin?.loadSimulator
+                ? `Una consola de ${entry.title} libre, sin objetivos, para trastear.`
                 : `Esta unidad no tiene consola simulada.`}
             </p>
             <Link to={paths.sandbox(entry.id)} className={styles.sandbox}>

@@ -3,7 +3,6 @@
  * Los comandos escriben objetos; los controladores los reconcilian. Determinista: PRNG con semilla por lab.
  */
 import { createRng, nextInt, normalizePath, type SimResult, type UnitSimulator } from '@core/sim';
-import type { UnitPlugin } from '@core/units';
 import { applyObject, checkManifest, parseManifest } from './api';
 import { kubernetesChecks } from './checks';
 import { contextFor, leaveHint, sessionPrompt } from './commands/container';
@@ -154,5 +153,3 @@ export const kubernetesSimulator: UnitSimulator<K8sState> = {
     { text: 'Escribe help para ver los comandos disponibles.', kind: 'dim' },
   ],
 };
-
-export const kubernetesUnit: UnitPlugin = { id: 'kubernetes', simulator: kubernetesSimulator as UnitPlugin['simulator'] };

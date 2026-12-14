@@ -171,7 +171,7 @@ export interface UnitSimulator<State = unknown> {
 }
 ```
 
-`status`: `available` o `draft` (las `draft` solo se ven con `?dev`). Añadir una unidad = añadir su entrada aquí + su carpeta en `content/units/<id>/` + (opcional) su plugin en `src/units/<id>/` registrado en `registry.ts`.
+`status`: `available` o `draft` (las `draft` solo se ven con `?dev`). Añadir una unidad = añadir su entrada aquí + su carpeta en `content/units/<id>/` + (opcional) su plugin en `src/units/<id>/` registrado en `registry.ts` con `loadSimulator`, que lo descarga solo al abrir un lab o el sandbox de esa unidad.
 
 ### 4.4 Motor de checks (objetivos de los labs)
 

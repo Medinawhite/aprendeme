@@ -1,0 +1,147 @@
+{
+  "unit": "kubernetes",
+  "achievements": [
+    {
+      "id": "kubernetes.first-deployment",
+      "title": "Primer despliegue",
+      "description": "Escribe tu primer Deployment y míralo reponerse.",
+      "icon": "rocket",
+      "rule": {
+        "type": "lesson-completed",
+        "lesson": "kubernetes.m2.l3"
+      }
+    },
+    {
+      "id": "kubernetes.connected",
+      "title": "Todo conectado",
+      "description": "Completa el módulo de Services y configuración.",
+      "icon": "network",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m3"
+      }
+    },
+    {
+      "id": "kubernetes.diagnostician",
+      "title": "Forense de Pods",
+      "description": "Completa el módulo de diagnóstico.",
+      "icon": "magnifier",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m4"
+      }
+    },
+    {
+      "id": "kubernetes.storage-keeper",
+      "title": "Datos a salvo",
+      "description": "Completa el módulo de datos y otros workloads.",
+      "icon": "database",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m5"
+      }
+    },
+    {
+      "id": "kubernetes.gatekeeper",
+      "title": "Portero del clúster",
+      "description": "Completa el módulo de entrada de tráfico.",
+      "icon": "key",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m6"
+      }
+    },
+    {
+      "id": "kubernetes.least-privilege",
+      "title": "Mínimo privilegio",
+      "description": "Completa el módulo de seguridad.",
+      "icon": "shield",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m7"
+      }
+    },
+    {
+      "id": "kubernetes.capacity-planner",
+      "title": "Todo en su nodo",
+      "description": "Completa el módulo de escalado y scheduling.",
+      "icon": "gauge",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m8"
+      }
+    },
+    {
+      "id": "kubernetes.delivery",
+      "title": "Entrega continua",
+      "description": "Completa el módulo de entrega.",
+      "icon": "git-branch",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m9"
+      }
+    },
+    {
+      "id": "kubernetes.openshift",
+      "title": "Bienvenido a OpenShift",
+      "description": "Completa el módulo esencial de OpenShift.",
+      "icon": "layers",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m10"
+      }
+    },
+    {
+      "id": "kubernetes.arbitrary-uid",
+      "title": "UID cualquiera",
+      "description": "Completa el módulo de imágenes y SCC.",
+      "icon": "file-code",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m11"
+      }
+    },
+    {
+      "id": "kubernetes.operator",
+      "title": "Operador de guardia",
+      "description": "Completa el módulo de OpenShift en producción.",
+      "icon": "sparkle",
+      "rule": {
+        "type": "module-completed",
+        "module": "kubernetes.m12"
+      }
+    },
+    {
+      "id": "kubernetes.troubleshooter",
+      "title": "Doctor Kube",
+      "description": "Resuelve 3 labs de troubleshooting de Kubernetes.",
+      "icon": "wrench",
+      "rule": {
+        "type": "troubleshooting-count",
+        "unit": "kubernetes",
+        "count": 3
+      }
+    },
+    {
+      "id": "kubernetes.on-call",
+      "title": "Busca del clúster",
+      "description": "Resuelve los 11 troubleshooting de Kubernetes y OpenShift.",
+      "icon": "siren",
+      "rule": {
+        "type": "troubleshooting-count",
+        "unit": "kubernetes",
+        "count": 11
+      }
+    },
+    {
+      "id": "kubernetes.helmsman",
+      "title": "Timonel",
+      "description": "Completa toda la unidad de Kubernetes y OpenShift.",
+      "icon": "ship-wheel",
+      "rule": {
+        "type": "unit-completed",
+        "unit": "kubernetes"
+      }
+    }
+  ]
+}

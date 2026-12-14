@@ -19,7 +19,7 @@
 
 **Conocimientos previos:** ninguno obligatorio. La unidad es independiente de Docker: M1 repasa en una tarjeta qué es un contenedor y una imagen.
 
-**Cifras previstas:** 12 módulos · 52 lecciones · 11 troubleshooting · 2 entrevistas · 65 labs (50 de lección, 11 de troubleshooting y 4 de entrevista) · 21 diagramas.
+**Cifras:** 12 módulos · 52 lecciones · 11 troubleshooting · 61 labs (50 de lección y 11 de troubleshooting) · 457 pasos · 21 diagramas · 14 logros. Sin entrevistas (suspendidas, academia-spec §8).
 
 ## 2. Temario (IDs)
 
@@ -147,7 +147,7 @@ Entrada en `content/units.json`: `id: "kubernetes"`, `title: "Kubernetes y OpenS
 
 ## 4. Simulador (`src/units/kubernetes/`)
 
-**Estado:** hecho lo que piden M1–M5. Lo que queda del bloque B (M6–M9) y el C (M10–M12) responde `(simulación) … llega en un módulo posterior`.
+**Estado:** completo, M1–M12. La unidad sigue en `draft` hasta que se apruebe publicarla.
 
 | Fichero | Contiene |
 |---|---|
@@ -156,9 +156,13 @@ Entrada en `content/units.json`: `id: "kubernetes"`, `title: "Kubernetes y OpenS
 | `controllers.ts`, `kubelet.ts` | Deployment, ReplicaSet y scheduler · contenedores, probes y reinicios |
 | `workloads.ts` | StatefulSet, DaemonSet, Job y CronJob |
 | `storage.ts`, `volumes.ts` | PVC, PV y StorageClass · ficheros que ve cada contenedor y volumen que los guarda |
-| `net.ts` | DNS, endpoints y peticiones |
-| `view.ts` | Tablas de `get`, `describe` y salida YAML/JSON |
-| `commands/` | `kubectl.ts`, `container.ts` (dentro de un Pod) y `shell.ts` (host) |
+| `net.ts`, `entry.ts` | DNS, endpoints y peticiones · Ingress, Gateway API y Routes |
+| `security.ts` | RBAC, Pod Security, SCC, identidad del proceso y NetworkPolicy |
+| `scaling.ts` | HPA, affinity, reparto y PodDisruptionBudget |
+| `gotemplate.ts`, `helm.ts`, `kustomize.ts`, `gitops.ts` | Plantillas, releases, overlays y Argo CD con un `git` mínimo |
+| `openshift.ts`, `operators.ts` | Projects, ImageStreams y builds · OLM, el Operator de `Database` y Tekton |
+| `viewkit.ts`, `views-m6.ts`, `view.ts` | Tablas de `get`, `describe` y salida YAML/JSON |
+| `commands/` | `kubectl.ts`, `args.ts`, `auth.ts`, `nodes.ts`, `helm.ts`, `oc.ts`, `container.ts` (dentro de un Pod) y `shell.ts` (host) |
 | `checks.ts` | Checks propios |
 
 Implementa `UnitSimulator` (academia-spec §4.2). **Cada lab debe resolverse ejecutando su `solution`**; el golden test lo comprueba. No importa nada de `src/units/docker/`: lo común sale de `src/core/sim`.
@@ -203,10 +207,9 @@ Los Events de Kubernetes son objetos del almacén. `events` (en minúscula) son 
 | `manifests` | `["…yaml…"]` | YAML (admite `---`) aplicado y reconciliado antes de empezar, como si llevara tiempo corriendo. |
 | `nodes` | `[{"name": "worker-1", "cpu": "2", "memory": "4Gi", "labels": {}, "taints": []}]` | Sustituye los nodos por defecto. |
 | `load` | `{"tienda/api": 180}` | Uso de CPU en % de su request. |
-| `user` | `"ana"` | Identidad inicial. Por defecto, administrador. |
-| `releases` | `[{"name": "web", "chart": "./chart", "revision": 3, "status": "failed"}]` | Releases de Helm ya instaladas. |
-| `git` | `{"https://git.example.com/tienda.git": "…yaml…"}` | Repositorio que observa una Application de GitOps. |
-| `fault` | `{"image": "api:2.0", "missingEnv": "DATABASE_URL"}` | Ajusta el comportamiento de una imagen solo en ese lab. |
+| `user` | `"kubeadmin"` | Identidad inicial. Por defecto, `admin` en Kubernetes y `ana` (sin permisos de clúster) en OpenShift. |
+| `git` | `{"https://git.example.com/tienda.git": "repo"}` | Repositorio que observa una Application. El valor es la carpeta del lab que hace de copia de trabajo; los cambios llegan con `git commit` y `git push`. |
+| `commands` | `["helm install web ./chart"]` | Comandos ya ejecutados al empezar, después de los manifiestos, con 90 s entre uno y otro. |
 
 Nodos por defecto: `control-plane` (con taint `node-role.kubernetes.io/control-plane:NoSchedule`), `worker-1` y `worker-2` (4 CPU, 8 Gi), con `INTERNAL-IP` `10.0.0.10`, `10.0.0.11` y `10.0.0.12`. Los labs citan esas IP. `setup.manifests` se aplica en orden, con 90 s entre uno y otro y 240 s antes de empezar: dos versiones del mismo Deployment dejan dos revisiones, y la segunda queda a medias si no arranca (m2.t1).
 
@@ -225,6 +228,10 @@ Un contenedor con `while true; do …; sleep N; done` ejecuta el cuerpo cada N s
 Un initContainer con `until nslookup <nombre>; do …; done` espera hasta que ese nombre resuelva y escribe el `echo` del bucle en sus logs (m4.l2).
 
 Una `ref` ausente del catálogo produce `ErrImagePull` y después `ImagePullBackOff`, con el mensaje de *manifest unknown* en los eventos del Pod.
+
+Desde M6: `writesTo`, `writeError` y `groupWritable` (en qué rutas escribe y si el grupo 0 puede), `needs` (lo que pide al API con su ServiceAccount) y `docRoot`. `sim/cluster.json` añade las IP de entrada (`entry`), los objetos de serie (`objects`: ClusterRoles, clases, SCC, ClusterOperators…) y el clúster `openshift`. `sim/openshift.json` tiene usuarios, repositorios para S2I y paquetes de OLM.
+
+Las imágenes de ImageStreams y builds se guardan por digest, calculado sobre su propia definición. Un build de Dockerfile deduce usuario, puerto y permisos de las instrucciones, y de los `.js`, las rutas en las que escribe la app.
 
 ### 4.5 Controladores
 
@@ -335,7 +342,9 @@ El contenido los cita y un test los fija. Antes de implementar cada bloque se co
 | `helm:<acción>:<release>:<ok\|failed>` | `install`, `upgrade`, `rollback` |
 | `can-i:<usuario>:<verbo>:<recurso>:yes\|no` | `auth can-i` |
 | `build:<bc>:complete\|failed` · `pipelinerun:<nombre>:succeeded\|failed` | Builds y pipelines |
-| `gitops:<app>:reverted` | GitOps deshace un cambio manual |
+| `gitops:<app>:reverted\|synced` | GitOps deshace un cambio manual · aplica un commit |
+| `git:push` · `login:<usuario>` | `git push` · `oc login` |
+| `curl:…:cert` | HTTPS sin `-k` con un certificado de pruebas |
 
 ### 4.10 Checks propios (`sim/checks.json`)
 
@@ -361,6 +370,13 @@ El mismo fichero declara en `"cli"` los comandos de la unidad y sus grupos: `{"k
 4. **Mensajes literales** de §4.8 y cualquier otro que cite el contenido.
 
 ### 4.12 Simplificaciones
+
+- El agente de GitOps mira el repositorio cada 20 s y deshace cambios a los 5 s (en Argo CD, minutos y segundos).
+- El HPA usa una carga fija por app (`setup.load`) repartida entre sus Pods.
+- El Ingress no redirige a HTTPS por su cuenta.
+- `helm` solo instala charts de la carpeta del lab.
+- En OpenShift, los Pods creados a mano pasan por la SCC de su ServiceAccount, también los de `kubeadmin`.
+- `oc adm upgrade` solo informa.
 
 Los Pods se borran al instante, sin pasar por `Terminating`; un PVC en uso sí espera. Borrarlo no bloquea la terminal: se avisa y se sigue. `rollout history` y `undo` solo funcionan con Deployments. En un Job fallido la columna DURATION sigue creciendo: es el comportamiento real.
 
@@ -428,17 +444,18 @@ Ninguno lleva lógica de Kubernetes al núcleo:
 1. **`tools/validate_content.py`:** el aviso de «comando sin explicar» solo reconoce `docker …`. Debe leer las CLIs de cada unidad de `sim/checks.json` (`"cli"`), y añadir esa clave a Docker.
 2. **`src/core/ui/icons.ts`:** iconos nuevos para la unidad y sus logros (`ship-wheel`, `gauge`, `key`, `git-branch`).
 
-## 9. Pendiente de verificar
+## 9. Datos verificados
 
-La documentación de Red Hat no se pudo leer al escribir esta spec. Confirmar antes de escribir el módulo indicado:
+Comprobado el 14 de diciembre de 2026. La documentación de Red Hat no deja leerse entera de forma automática: lo marcado con * sale de los extractos del buscador.
 
-| Dato | Módulo |
+| Dato | Resultado |
 |---|---|
-| Si en OpenShift 5 se instala con OLM clásico (Subscription, CSV) o con OLM v1 (ClusterExtension). Puede cambiar el lab m12.l2 y m12.t1. | M12 |
-| La SCC por defecto en OpenShift 5: se asume `restricted-v2`, la de 4.x. | M11 |
-| Estado de BuildConfig, S2I e ImageStreams en OpenShift 5. | M11 |
-| Si Gateway API está soportada de serie en OpenShift, y desde qué versión. | M6, M10 |
+| SCC por defecto en OpenShift 5.0 | `restricted-v2` para todo usuario autenticado. Existe además `restricted-v3`, que exige *user namespaces*.* |
+| OLM en OpenShift 5.0 | OLM v1 (`ClusterExtension`) es GA. La documentación de 5.0 lo describe junto al clásico, y la consola aún no enseña lo instalado con v1.* No se ha encontrado una frase que diga hasta cuándo sigue el clásico: si una versión lo retira, revisar m12.l2 y m12.t1. |
+| BuildConfig y S2I | Siguen existiendo. Red Hat orienta lo nuevo a Builds for OpenShift (Shipwright) y Pipelines.* |
+| DeploymentConfig | Obsoleto desde 4.14. |
+| Gateway API en OpenShift | GA desde 4.19, con el controlador `openshift.io/gateway-controller/v1`.* |
 
-Los formatos de tabla y los mensajes de M5 están contrastados con el código fuente de Kubernetes 1.36.0 (`printers.go`, `validation.go`, `pv_controller.go`, `rollout_status.go`).
+Los formatos de tabla y los mensajes principales están contrastados con el código fuente de Kubernetes 1.36.0, Helm 4.0.0 y `oc` (rama `main`).
 
 Ya confirmado: OpenShift 5.0 se basa en Kubernetes 1.36 (blog de Red Hat); DeploymentConfig está obsoleto desde 4.14 (Red Hat); Helm 3 deja de recibir parches el 10 de febrero de 2027 y Helm 4 documenta `--rollback-on-failure` (helm.sh); que `--atomic` siga funcionando con aviso solo lo dicen blogs; Kubernetes anunció la retirada de ingress-nginx, con mantenimiento hasta marzo de 2026, y recomienda Gateway API (kubernetes.io).
