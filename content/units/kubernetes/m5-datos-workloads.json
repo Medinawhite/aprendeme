@@ -1,0 +1,942 @@
+{
+  "id": "kubernetes.m5",
+  "unit": "kubernetes",
+  "title": "Datos y otros workloads",
+  "level": "J/M",
+  "summary": "Guardar datos que sobreviven al Pod y elegir bien entre Deployment, StatefulSet, DaemonSet, Job y CronJob.",
+  "lessons": [
+    {
+      "id": "kubernetes.m5.l1",
+      "title": "Volúmenes",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "volumes",
+        "emptyDir",
+        "sidecar"
+      ],
+      "context": "«He reiniciado y han desaparecido los ficheros.» Entender cuánto vive cada cosa te evita esa conversación.",
+      "steps": [
+        {
+          "id": "kubernetes.m5.l1.s1",
+          "type": "theory",
+          "title": "Lo que se escribe, se pierde",
+          "body": "Cada contenedor escribe en su propio disco, y ese disco **dura lo que el contenedor**. Si se reinicia por un fallo, empieza otra vez desde la imagen: los ficheros que había creado ya no están.\n\nPara guardar algo fuera se usa un **volumen**: una carpeta que pertenece al Pod, o a algo externo, y que se monta dentro del contenedor. Se declara en dos sitios:\n\n- `volumes`, en el `spec` del Pod: qué volumen es y cómo se llama.\n- `volumeMounts`, en cada contenedor: en qué carpeta lo quiere ver (`mountPath`).\n\nLos une el **nombre**, que tiene que ser el mismo en los dos."
+        },
+        {
+          "id": "kubernetes.m5.l1.s2",
+          "type": "truefalse",
+          "prompt": "Si un contenedor se reinicia, conserva los ficheros que había creado en su disco.",
+          "answer": false,
+          "explain": "Arranca de nuevo desde la imagen. Solo se salva lo que estuviera en un volumen."
+        },
+        {
+          "id": "kubernetes.m5.l1.s3",
+          "type": "theory",
+          "title": "emptyDir: una carpeta para el Pod",
+          "body": "El tipo más simple es **`emptyDir`**. Nace vacío cuando el Pod llega a un nodo y se borra cuando el Pod desaparece:\n\n- ¿Se reinicia el contenedor? Los datos **siguen**.\n- ¿Se borra el Pod? Los datos **se pierden**.\n\nSirve para caché, ficheros temporales y para compartir datos entre contenedores del mismo Pod. Nunca para lo que no puedas perder.\n\nLos ConfigMaps y Secrets montados como ficheros también son volúmenes. Solo cambia el tipo.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  volumes:\n    - name: cache\n      emptyDir: {}\n  containers:\n    - name: blog\n      image: httpd:2.4\n      volumeMounts:\n        - name: cache\n          mountPath: /tmp/cache"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l1.s4",
+          "type": "mcq",
+          "prompt": "Un contenedor con un `emptyDir` falla y el kubelet lo reinicia. ¿Qué pasa con los ficheros del volumen?",
+          "options": [
+            "Se borran, porque el contenedor es nuevo",
+            "Se guardan en etcd hasta que vuelva",
+            "Se quedan: el Pod sigue siendo el mismo",
+            "Se copian a otro nodo"
+          ],
+          "answer": 2,
+          "explain": "Reiniciar un contenedor no crea otro Pod. El `emptyDir` vive lo que viva el Pod."
+        },
+        {
+          "id": "kubernetes.m5.l1.s5",
+          "type": "spot-bug",
+          "prompt": "El API server rechaza este Pod. ¿Qué línea está mal?",
+          "lang": "yaml",
+          "code": "spec:\n  volumes:\n    - name: cache\n      emptyDir: {}\n  containers:\n    - name: blog\n      image: httpd:2.4\n      volumeMounts:\n        - name: datos\n          mountPath: /tmp/cache",
+          "answerLine": 9,
+          "explain": "El volumen se llama `cache` y el contenedor pide `datos`. El error es `spec.containers[0].volumeMounts[0].name: Not found: \"datos\"`."
+        },
+        {
+          "id": "kubernetes.m5.l1.s6",
+          "type": "theory",
+          "title": "Dos contenedores, un Pod",
+          "body": "Los contenedores de un Pod comparten red y pueden compartir volúmenes. Por eso a veces se añade un ayudante al lado de la app, lo que se llama **sidecar**: uno que envía logs, refresca ficheros o hace de proxy.\n\nCada contenedor puede montar el mismo volumen en una **ruta distinta**. Lo que uno escribe en la suya, el otro lo lee en la suya.\n\nCon varios contenedores, dile a `kubectl` cuál quieres con `-c`. Sirve en `logs` y en `exec`. Para usar redirecciones dentro del contenedor, pásale la orden entera a `sh -c`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl logs blog -c ayudante\nkubectl exec blog -c ayudante -- sh -c 'echo hola > /tmp/cache/a.txt'"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l1.s7",
+          "type": "fill",
+          "prompt": "El Pod `web` tiene los contenedores `nginx` y `escritor`. Lista una carpeta en el segundo:",
+          "template": "kubectl exec web ___ escritor -- ls /salida",
+          "answers": [
+            "-c",
+            "--container"
+          ],
+          "explain": "Sin `-c`, `kubectl` elige el primero de la lista y te lo dice: `Defaulted container \"nginx\" out of: nginx, escritor`."
+        },
+        {
+          "id": "kubernetes.m5.l1.s8",
+          "type": "lab",
+          "title": "Uno escribe y otro publica",
+          "mode": "editor",
+          "brief": "El Pod **`web`** tiene dos contenedores: **`escritor`** genera una página cada 5 segundos en `/salida` y **`nginx`** sirve lo que haya en `/usr/share/nginx/html`. Completa `pod.yaml` para que compartan un `emptyDir` llamado **`pagina`** y aplícalo. Después crea `nota.txt` **desde `escritor`** y léela **desde `nginx`**.",
+          "goals": [
+            {
+              "text": "`web` tiene sus dos contenedores listos y comparten `pagina`",
+              "check": {
+                "all": [
+                  {
+                    "pod": {
+                      "name": "web",
+                      "ready": true
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Pod",
+                      "name": "web",
+                      "match": {
+                        "spec.volumes.0.name": "pagina",
+                        "spec.containers.0.volumeMounts.0.name": "pagina",
+                        "spec.containers.1.volumeMounts.0.name": "pagina"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`escritor` crea `nota.txt` en `/salida`",
+              "check": {
+                "event": "^fs-write:web:/salida/nota\\.txt$"
+              }
+            },
+            {
+              "text": "`nginx` la lee en su carpeta",
+              "check": {
+                "event": "^fs-read:web:/usr/share/nginx/html/nota\\.txt:ok$"
+              }
+            }
+          ],
+          "hints": [
+            "Son tres cambios: el volumen en el `spec` del Pod y un `volumeMounts` en cada contenedor.",
+            "El nombre `pagina` se repite en los tres sitios. Solo cambia `mountPath`. Si ya lo habías aplicado sin terminar, `kubectl delete pod web` antes: los volúmenes de un Pod no se pueden cambiar.",
+            "`kubectl exec web -c escritor -- sh -c 'echo hola > /salida/nota.txt'` y `kubectl exec web -c nginx -- cat /usr/share/nginx/html/nota.txt`"
+          ],
+          "solution": [
+            "kubectl apply -f pod.yaml",
+            "kubectl get pod web",
+            "kubectl exec web -c nginx -- curl localhost",
+            "kubectl exec web -c escritor -- sh -c 'echo hola > /salida/nota.txt'",
+            "kubectl exec web -c nginx -- cat /usr/share/nginx/html/nota.txt"
+          ],
+          "outro": "Dos rutas, la misma carpeta. Si borras el Pod y lo vuelves a crear, la nota ya no estará: es un `emptyDir`.",
+          "files": {
+            "pod.yaml": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\nspec:\n  # aquí: declara el volumen pagina\n  containers:\n    - name: escritor\n      image: busybox:1.36\n      command: [\"sh\", \"-c\", \"while true; do date > /salida/index.html; sleep 5; done\"]\n      # aquí: monta el volumen en /salida\n    - name: nginx\n      image: nginx:1.27\n      # aquí: monta el mismo volumen en /usr/share/nginx/html\n"
+          },
+          "editable": [
+            "pod.yaml"
+          ],
+          "openFile": "pod.yaml",
+          "solutionFiles": {
+            "pod.yaml": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\nspec:\n  volumes:\n    - name: pagina\n      emptyDir: {}\n  containers:\n    - name: escritor\n      image: busybox:1.36\n      command: [\"sh\", \"-c\", \"while true; do date > /salida/index.html; sleep 5; done\"]\n      volumeMounts:\n        - name: pagina\n          mountPath: /salida\n    - name: nginx\n      image: nginx:1.27\n      volumeMounts:\n        - name: pagina\n          mountPath: /usr/share/nginx/html\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m5.l2",
+      "title": "PV, PVC y StorageClass",
+      "level": "J/M",
+      "minutes": 13,
+      "tags": [
+        "pvc",
+        "pv",
+        "storageclass",
+        "accessModes"
+      ],
+      "context": "Tres siglas que se confunden siempre. En la entrevista te pedirán que expliques quién pide, quién da y quién lo crea.",
+      "steps": [
+        {
+          "id": "kubernetes.m5.l2.s1",
+          "type": "theory",
+          "title": "Pedir un disco sin saber de discos",
+          "body": "Los datos importantes tienen que vivir **más que el Pod**. Kubernetes separa quién pide el disco de quién lo pone:\n\n- **PersistentVolumeClaim** (PVC): la **petición**. «Quiero 5 Gi». La escribe quien despliega la app.\n- **PersistentVolume** (PV): el **disco** de verdad, ya reservado.\n- **StorageClass**: la **receta** para crearlo: qué proveedor se usa y de qué tipo es.\n\nLo normal es la **provisión dinámica**: creas el PVC, la StorageClass fabrica el PV y los dos quedan unidos (`Bound`).\n\n`kubectl get storageclass` enseña las que hay y cuál se usa si no eliges ninguna, marcada con `(default)`.",
+          "diagram": "pvc-flow.svg"
+        },
+        {
+          "id": "kubernetes.m5.l2.s2",
+          "type": "mcq",
+          "prompt": "¿Qué objeto escribe el equipo que despliega una app que necesita disco?",
+          "options": [
+            "Un PersistentVolume",
+            "Un PersistentVolumeClaim",
+            "Una StorageClass",
+            "Un nodo con más espacio"
+          ],
+          "answer": 1,
+          "explain": "La app pide, no fabrica. Las StorageClass las prepara quien administra el clúster, y el PV suele crearse solo."
+        },
+        {
+          "id": "kubernetes.m5.l2.s3",
+          "type": "theory",
+          "title": "El manifiesto de un PVC",
+          "body": "Lo mínimo es cuánto y cómo se va a usar:\n\n- `resources.requests.storage`: el tamaño.\n- `accessModes`: cómo se puede montar.\n  - **ReadWriteOnce** (RWO): lectura y escritura desde **un nodo**. Lo habitual en discos de nube.\n  - **ReadWriteMany** (RWX): desde **varios nodos**. Necesita un almacenamiento en red que lo permita.\n- `storageClassName`: opcional. Sin él se usa la clase por defecto.\n\nDespués, el Pod lo monta como cualquier volumen, con `persistentVolumeClaim` y el nombre del PVC.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: fotos\nspec:\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 5Gi\n---\n# en el spec del Pod\nvolumes:\n  - name: disco\n    persistentVolumeClaim:\n      claimName: fotos"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l2.s4",
+          "type": "truefalse",
+          "prompt": "`ReadWriteOnce` significa que solo **un Pod** puede usar el volumen.",
+          "answer": false,
+          "explain": "Significa un solo **nodo**: dos Pods del mismo nodo podrían compartirlo. Para limitarlo a un único Pod existe `ReadWriteOncePod`."
+        },
+        {
+          "id": "kubernetes.m5.l2.s5",
+          "type": "fill",
+          "prompt": "Monta el PVC `fotos` en un Pod. ¿Qué campo falta?",
+          "template": "volumes:\n  - name: disco\n    persistentVolumeClaim:\n      ___: fotos",
+          "answers": [
+            "claimName"
+          ],
+          "explain": "`name` es el nombre del volumen dentro del Pod y `claimName`, el del PVC. Confundirlos es muy común."
+        },
+        {
+          "id": "kubernetes.m5.l2.s6",
+          "type": "theory",
+          "title": "Pending no siempre es un error",
+          "body": "Recién creado, un PVC puede quedarse en `Pending` con este evento: `waiting for first consumer to be created before binding`.\n\nNo está roto. Muchas StorageClass usan `WaitForFirstConsumer`: esperan a que un Pod pida el volumen para crear el disco **en el nodo o la zona donde va a correr**.\n\nSi lo hicieran antes, el disco podría acabar en una zona y el Pod en otra.\n\nCuando sí hay un problema, `kubectl describe pvc` lo cuenta en los eventos: una clase que no existe, sin espacio, un modo no admitido…",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl get pvc,pv\nkubectl describe pvc fotos"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l2.s7",
+          "type": "mcq",
+          "prompt": "Creas un PVC, todavía sin ningún Pod, y está en `Pending` con `waiting for first consumer`. ¿Qué haces?",
+          "options": [
+            "Borrarlo y pedir menos espacio",
+            "Crear el PV a mano",
+            "Cambiar el modo a ReadWriteMany",
+            "Desplegar el Pod que lo usa"
+          ],
+          "answer": 3,
+          "explain": "Es justo lo que espera. En cuanto el Pod tenga nodo, se crea el disco y el PVC pasa a `Bound`."
+        },
+        {
+          "id": "kubernetes.m5.l2.s8",
+          "type": "theory",
+          "title": "Borrar y cambiar",
+          "body": "Borrar el **Pod** no toca el PVC ni sus datos: el siguiente Pod los encuentra ahí. Borrar el **PVC** es otra historia, y manda la `reclaimPolicy` de su StorageClass:\n\n- `Delete`, lo más común: se borra también el disco. **Adiós datos.**\n- `Retain`: el disco se queda, y alguien decide qué hacer con él.\n\nMientras un Pod lo use, el PVC no se borra: espera en `Terminating`.\n\nUn PVC casi no se puede **modificar**: solo ampliar su tamaño, si la clase lo permite. Para cambiar otra cosa, como la StorageClass, hay que borrarlo y crearlo de nuevo."
+        },
+        {
+          "id": "kubernetes.m5.l2.s9",
+          "type": "truefalse",
+          "prompt": "Borrar un PVC es seguro: con la política `Delete`, el disco y los datos se conservan.",
+          "answer": false,
+          "explain": "`Delete` se lleva el disco. Antes de borrar un PVC, mira la columna `RECLAIM POLICY` de `kubectl get pv`."
+        },
+        {
+          "id": "kubernetes.m5.l2.s10",
+          "type": "lab",
+          "title": "Datos que sobreviven",
+          "mode": "editor",
+          "brief": "La app **`notas`** pierde sus ficheros en cada despliegue. Crea el PVC **`notas-datos`** de **1Gi** y modo `ReadWriteOnce` con `pvc.yaml`, y haz que `deployment.yaml` lo monte en `/datos`. Con los dos aplicados, escribe un fichero en `/datos`, **borra el Pod** y comprueba que el Pod nuevo lo encuentra.",
+          "goals": [
+            {
+              "text": "El PVC `notas-datos` está `Bound`",
+              "check": {
+                "resource": {
+                  "kind": "PersistentVolumeClaim",
+                  "name": "notas-datos",
+                  "match": {
+                    "status.phase": "Bound",
+                    "spec.resources.requests.storage": "1Gi"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`notas` está lista y usa ese PVC",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "name": "notas",
+                      "ready": 1
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "Deployment",
+                      "name": "notas",
+                      "match": {
+                        "spec.template.spec.volumes.0.persistentVolumeClaim.claimName": "notas-datos"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Un Pod nuevo lee lo que escribió el anterior",
+              "check": {
+                "event": "^persisted:notas-datos:\\S+$"
+              }
+            }
+          ],
+          "hints": [
+            "Aplica primero `pvc.yaml` y mira `kubectl get pvc`. Estará en `Pending` hasta que lo use un Pod.",
+            "En el Deployment falta `persistentVolumeClaim` con su `claimName`.",
+            "`kubectl exec deploy/notas -- sh -c 'echo hola > /datos/nota.txt'`, `kubectl delete pod -l app=notas` y, con el Pod nuevo, `kubectl exec deploy/notas -- cat /datos/nota.txt`."
+          ],
+          "solution": [
+            "kubectl get storageclass",
+            "kubectl apply -f pvc.yaml",
+            "kubectl get pvc",
+            "kubectl apply -f deployment.yaml",
+            "kubectl rollout status deployment/notas",
+            "kubectl get pvc,pv",
+            "kubectl exec deploy/notas -- sh -c 'echo hola > /datos/nota.txt'",
+            "kubectl delete pod -l app=notas",
+            "kubectl rollout status deployment/notas",
+            "kubectl exec deploy/notas -- cat /datos/nota.txt"
+          ],
+          "outro": "El Pod es otro, y el disco, el mismo. Esa separación es la base de todo lo que guarda estado.",
+          "files": {
+            "pvc.yaml": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: notas-datos\nspec:\n  accessModes:\n    -\n  resources:\n    requests:\n      storage:\n",
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: notas\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: notas\n  template:\n    metadata:\n      labels:\n        app: notas\n    spec:\n      volumes:\n        - name: datos\n          # aquí: usa el PVC notas-datos\n      containers:\n        - name: notas\n          image: ghcr.io/acme/herramientas:1.0\n          volumeMounts:\n            - name: datos\n              mountPath: /datos\n"
+          },
+          "editable": [
+            "pvc.yaml",
+            "deployment.yaml"
+          ],
+          "openFile": "pvc.yaml",
+          "solutionFiles": {
+            "pvc.yaml": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: notas-datos\nspec:\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 1Gi\n",
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: notas\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: notas\n  template:\n    metadata:\n      labels:\n        app: notas\n    spec:\n      volumes:\n        - name: datos\n          persistentVolumeClaim:\n            claimName: notas-datos\n      containers:\n        - name: notas\n          image: ghcr.io/acme/herramientas:1.0\n          volumeMounts:\n            - name: datos\n              mountPath: /datos\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m5.l3",
+      "title": "StatefulSet",
+      "level": "J/M",
+      "minutes": 12,
+      "tags": [
+        "statefulset",
+        "headless",
+        "volumeClaimTemplates"
+      ],
+      "context": "«¿Por qué no pones la base de datos en un Deployment?» La diferencia está en una palabra: identidad.",
+      "steps": [
+        {
+          "id": "kubernetes.m5.l3.s1",
+          "type": "theory",
+          "title": "Cuando los Pods no son intercambiables",
+          "body": "En un Deployment todas las copias son iguales: nombres al azar y, si montan un PVC, **el mismo para todas**. Perfecto para una web. Mal asunto para una base de datos con varias copias, donde cada una tiene sus ficheros y las demás tienen que saber cuál es cuál.\n\nUn **StatefulSet** da a cada Pod una **identidad fija**:\n\n- **Nombre** estable y numerado: `db-0`, `db-1`, `db-2`. Si muere `db-1`, vuelve como `db-1`.\n- **Disco propio**, que recupera siempre.\n- **Orden**: arrancan del 0 en adelante, esperando a que el anterior esté listo, y se quitan al revés.\n\nPara verlo en directo, `kubectl get pods -w` escribe una línea nueva con cada cambio."
+        },
+        {
+          "id": "kubernetes.m5.l3.s2",
+          "type": "mcq",
+          "prompt": "Borras el Pod `db-1` de un StatefulSet de 3 copias. ¿Qué aparece en su lugar?",
+          "options": [
+            "`db-3`, con un disco nuevo",
+            "Un Pod con sufijo aleatorio y el disco de `db-1`",
+            "`db-1`, con el disco que ya tenía",
+            "Nada, hasta que lo crees a mano"
+          ],
+          "answer": 2,
+          "explain": "Mismo nombre y mismos datos, aunque sea un Pod nuevo con otra IP."
+        },
+        {
+          "id": "kubernetes.m5.l3.s3",
+          "type": "order",
+          "prompt": "Pones en marcha un StatefulSet `db` de 2 copias. Ordena lo que pasa:",
+          "items": [
+            "Se crea el Pod `db-0` y su PVC",
+            "`db-0` pasa a estar listo",
+            "Se crea el Pod `db-1` y su PVC",
+            "`db-1` pasa a estar listo"
+          ],
+          "explain": "Si `db-0` no llega a estar listo, `db-1` ni se crea. Cuando un StatefulSet se queda a medias, mira el primer Pod que falla."
+        },
+        {
+          "id": "kubernetes.m5.l3.s4",
+          "type": "theory",
+          "title": "El manifiesto, pieza a pieza",
+          "body": "Se parece a un Deployment, con dos añadidos:\n\n- `volumeClaimTemplates`: la **plantilla del PVC**. Se crea uno por Pod y se llama `<plantilla>-<pod>`, como `disco-db-0`.\n- `serviceName`: un Service **headless**, que da un nombre DNS a cada Pod.\n\nHeadless significa `clusterIP: None`: no hay IP común ni reparto. Su nombre resuelve a las IP de los Pods, y cada Pod tiene el suyo: `db-0.db` es el Pod `db-0` a través del Service `db`.\n\nAsí una copia puede decir «mi principal es `db-0.db`» y acertar siempre.",
+          "code": {
+            "lang": "yaml",
+            "text": "spec:\n  serviceName: db\n  # replicas, selector y template, como siempre\n  volumeClaimTemplates:\n    - metadata:\n        name: disco\n      spec:\n        accessModes: [\"ReadWriteOnce\"]\n        resources:\n          requests:\n            storage: 10Gi"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l3.s5",
+          "type": "fill",
+          "prompt": "¿Qué valor convierte un Service en headless?",
+          "template": "spec:\n  clusterIP: ___",
+          "answers": [
+            "None",
+            "\"None\""
+          ],
+          "explain": "Con mayúscula: es un valor especial, no un campo vacío. No se puede cambiar en un Service que ya existe; hay que borrarlo y crearlo."
+        },
+        {
+          "id": "kubernetes.m5.l3.s6",
+          "type": "mcq",
+          "prompt": "El StatefulSet `db` usa el Service headless `db`. ¿Con qué nombre llegas siempre a la primera copia?",
+          "options": [
+            "`db-0.db`",
+            "`db.db-0`",
+            "`db`",
+            "`db-0.disco`"
+          ],
+          "answer": 0,
+          "explain": "Pod, punto, Service. Con `db` a secas el DNS devuelve las IP de todas las copias."
+        },
+        {
+          "id": "kubernetes.m5.l3.s7",
+          "type": "theory",
+          "title": "Lo que no hace por ti",
+          "body": "Un StatefulSet da nombres, discos y orden. **No** copia datos de una réplica a otra, no elige quién es la principal y no hace copias de seguridad. Eso es cosa de la base de datos, o de un **Operator**: un programa que sabe administrarla.\n\nPor eso muchos equipos usan una base de datos gestionada por el proveedor y dejan en el clúster lo que no guarda estado. Es una respuesta muy válida en una entrevista.\n\nUn detalle que ahorra disgustos: al reducir copias o borrar el StatefulSet, **los PVC se quedan**. Protege los datos, pero también sigues pagando los discos."
+        },
+        {
+          "id": "kubernetes.m5.l3.s8",
+          "type": "truefalse",
+          "prompt": "Un StatefulSet de 3 copias de PostgreSQL replica los datos entre ellas automáticamente.",
+          "answer": false,
+          "explain": "Tendrías tres bases de datos independientes. La replicación se configura en PostgreSQL o la monta un Operator."
+        },
+        {
+          "id": "kubernetes.m5.l3.s9",
+          "type": "truefalse",
+          "prompt": "Al bajar un StatefulSet de 3 a 1 copias, los PVC de las otras dos se conservan.",
+          "answer": true,
+          "explain": "Si vuelves a subir, cada Pod recupera el suyo. Si ya no los necesitas, bórralos tú."
+        },
+        {
+          "id": "kubernetes.m5.l3.s10",
+          "type": "lab",
+          "title": "Tres copias con nombre propio",
+          "mode": "editor",
+          "brief": "Completa `redis.yaml`: el Service **`redis`** tiene que ser **headless**, y el StatefulSet **`redis`** necesita su `serviceName` y una plantilla de disco llamada **`datos`**, de **1Gi** y `ReadWriteOnce`. Aplícalo, mira cómo se crean en orden y, desde el Pod **`caja`**, resuelve el nombre de **`redis-1`**. Por último, borra `redis-1` y comprueba que vuelve.",
+          "goals": [
+            {
+              "text": "El Service `redis` es headless",
+              "check": {
+                "resource": {
+                  "kind": "Service",
+                  "name": "redis",
+                  "match": {
+                    "spec.clusterIP": "None"
+                  }
+                }
+              }
+            },
+            {
+              "text": "Hay 3 copias listas, cada una con su disco",
+              "check": {
+                "all": [
+                  {
+                    "workload": {
+                      "kind": "StatefulSet",
+                      "name": "redis",
+                      "ready": 3
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "PersistentVolumeClaim",
+                      "name": "datos-redis-0",
+                      "match": {
+                        "status.phase": "Bound"
+                      }
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "PersistentVolumeClaim",
+                      "name": "datos-redis-1",
+                      "match": {
+                        "status.phase": "Bound"
+                      }
+                    }
+                  },
+                  {
+                    "resource": {
+                      "kind": "PersistentVolumeClaim",
+                      "name": "datos-redis-2",
+                      "match": {
+                        "status.phase": "Bound"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "`redis-1` se resuelve por su nombre desde `caja`",
+              "check": {
+                "event": "^dns:caja>redis-1\\.redis\\S*:ok$"
+              }
+            },
+            {
+              "text": "Borra `redis-1` y vuelve con el mismo nombre",
+              "check": {
+                "all": [
+                  {
+                    "ran": "^kubectl delete (pods?|po)[ /].*redis-1"
+                  },
+                  {
+                    "pod": {
+                      "name": "redis-1",
+                      "ready": true
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "hints": [
+            "Tres huecos: `clusterIP`, `serviceName` y `volumeClaimTemplates`. Esto último va a la misma altura que `template`.",
+            "Si ya lo habías aplicado a medias, `kubectl delete -f redis.yaml` y empieza de nuevo: un StatefulSet no deja cambiar esos campos.",
+            "`kubectl exec caja -- nslookup redis-1.redis` y `kubectl delete pod redis-1`."
+          ],
+          "solution": [
+            "kubectl apply -f redis.yaml",
+            "kubectl get pods -w",
+            "kubectl rollout status statefulset/redis",
+            "kubectl get statefulset,pvc",
+            "kubectl exec caja -- nslookup redis-1.redis",
+            "kubectl delete pod redis-1",
+            "kubectl rollout status statefulset/redis",
+            "kubectl get pods"
+          ],
+          "outro": "Nombre, disco y orden. Compáralo con los sufijos aleatorios de un Deployment y ya sabes explicar la diferencia.",
+          "setup": {
+            "manifests": [
+              "apiVersion: v1\nkind: Pod\nmetadata:\n  name: caja\n  labels:\n    app: caja\nspec:\n  containers:\n    - name: caja\n      image: ghcr.io/acme/herramientas:1.0\n"
+            ]
+          },
+          "files": {
+            "redis.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: redis\nspec:\n  clusterIP:\n  selector:\n    app: redis\n  ports:\n    - port: 6379\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: redis\nspec:\n  serviceName:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: redis\n  template:\n    metadata:\n      labels:\n        app: redis\n    spec:\n      containers:\n        - name: redis\n          image: redis:7\n          volumeMounts:\n            - name: datos\n              mountPath: /data\n  # aquí: volumeClaimTemplates, con un disco llamado datos, de 1Gi y ReadWriteOnce\n"
+          },
+          "editable": [
+            "redis.yaml"
+          ],
+          "openFile": "redis.yaml",
+          "solutionFiles": {
+            "redis.yaml": "apiVersion: v1\nkind: Service\nmetadata:\n  name: redis\nspec:\n  clusterIP: None\n  selector:\n    app: redis\n  ports:\n    - port: 6379\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: redis\nspec:\n  serviceName: redis\n  replicas: 3\n  selector:\n    matchLabels:\n      app: redis\n  template:\n    metadata:\n      labels:\n        app: redis\n    spec:\n      containers:\n        - name: redis\n          image: redis:7\n          volumeMounts:\n            - name: datos\n              mountPath: /data\n  volumeClaimTemplates:\n    - metadata:\n        name: datos\n      spec:\n        accessModes: [\"ReadWriteOnce\"]\n        resources:\n          requests:\n            storage: 1Gi\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m5.l4",
+      "title": "DaemonSet",
+      "level": "J/M",
+      "minutes": 9,
+      "tags": [
+        "daemonset",
+        "hostPath",
+        "tolerations"
+      ],
+      "context": "Los agentes de logs y de métricas van en todos los nodos. Si añades uno nuevo, el suyo tiene que aparecer solo.",
+      "steps": [
+        {
+          "id": "kubernetes.m5.l4.s1",
+          "type": "theory",
+          "title": "Uno en cada nodo",
+          "body": "Hay programas que no quieres «3 veces», sino **una vez por nodo**: recoger logs, medir la máquina o gestionar la red. Para eso está el **DaemonSet**.\n\n- No lleva `replicas`: el número lo ponen los nodos.\n- Si entra un nodo nuevo, le crea su Pod. Si sale, el Pod desaparece.\n- El resto del manifiesto es como el de un Deployment: `selector` y `template`.\n\nYa has visto uno: los Pods `kube-proxy-…` del namespace `kube-system` son de un DaemonSet."
+        },
+        {
+          "id": "kubernetes.m5.l4.s2",
+          "type": "mcq",
+          "prompt": "Un clúster de 5 nodos de trabajo tiene un DaemonSet de métricas. Añades 2 nodos más. ¿Qué haces con el DaemonSet?",
+          "options": [
+            "Escalarlo a 7 réplicas",
+            "Nada: crea un Pod en cada nodo nuevo",
+            "Volver a aplicarlo para que vea los nodos",
+            "Reiniciarlo con un `rollout restart`"
+          ],
+          "answer": 1,
+          "explain": "Su estado deseado es «uno por nodo». El controlador ve los nodos nuevos y completa lo que falta."
+        },
+        {
+          "id": "kubernetes.m5.l4.s3",
+          "type": "truefalse",
+          "prompt": "Para tener un agente en cada nodo basta un Deployment con tantas réplicas como nodos.",
+          "answer": false,
+          "explain": "Nada garantiza el reparto: podrían caer dos en el mismo nodo y ninguno en otro. Y habría que cambiar el número con cada nodo nuevo."
+        },
+        {
+          "id": "kubernetes.m5.l4.s4",
+          "type": "theory",
+          "title": "Leer del nodo",
+          "body": "Estos agentes suelen necesitar ficheros **de la máquina**, como `/var/log`. El volumen **`hostPath`** monta una carpeta del propio nodo dentro del contenedor.\n\nEs potente y **peligroso**: un Pod que puede escribir en el disco del nodo puede llegar a controlarlo. Móntalo con `readOnly: true`, solo la carpeta que haga falta, y resérvalo para herramientas del clúster. Tu app no lo necesita.\n\nTampoco sirve para guardar datos: si el Pod se va a otro nodo, allí no están.",
+          "code": {
+            "lang": "yaml",
+            "text": "volumes:\n  - name: logs\n    hostPath:\n      path: /var/log\ncontainers:\n  - name: metricas\n    image: registro.example.com/metricas:2.1\n    volumeMounts:\n      - name: logs\n        mountPath: /var/log\n        readOnly: true"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l4.s5",
+          "type": "mcq",
+          "prompt": "¿Por qué no se recomienda `hostPath` para los datos de una aplicación normal?",
+          "options": [
+            "Porque solo admite ficheros de texto",
+            "Porque ata los datos a un nodo y expone su disco",
+            "Porque Kubernetes lo borra cada noche",
+            "Porque necesita un PVC para funcionar"
+          ],
+          "answer": 1,
+          "explain": "Si el Pod cambia de nodo, deja atrás los datos, y además abre una puerta a la máquina. Para datos, un PVC."
+        },
+        {
+          "id": "kubernetes.m5.l4.s6",
+          "type": "theory",
+          "title": "El plano de control se resiste",
+          "body": "`kubectl get daemonset` resume cuántos nodos cuentan: `DESIRED`, los nodos donde debería estar, y `READY`, donde ya funciona.\n\nEn un clúster de 3 nodos verás a menudo un **2**. El nodo del plano de control lleva un **taint**: una marca que rechaza los Pods que no digan expresamente que la aceptan.\n\nEsa aceptación se llama **toleration** y va en el `spec` del Pod. Un agente de logs suele llevarla, porque ese nodo también interesa vigilarlo. Los taints se ven a fondo en el módulo de escalado.",
+          "code": {
+            "lang": "yaml",
+            "text": "tolerations:\n  - key: node-role.kubernetes.io/control-plane\n    operator: Exists\n    effect: NoSchedule"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l4.s7",
+          "type": "predict",
+          "prompt": "Clúster con un nodo de plano de control (con su taint) y dos de trabajo. El DaemonSet `metricas` no tiene tolerations. ¿Qué ves?",
+          "command": "kubectl get daemonset metricas",
+          "options": [
+            "NAME       DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE\nmetricas   3         3         3       3            3           <none>          2m",
+            "NAME       DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE\nmetricas   3         2         2       2            2           <none>          2m",
+            "NAME       DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE\nmetricas   1         1         1       1            1           <none>          2m",
+            "NAME       DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR   AGE\nmetricas   2         2         2       2            2           <none>          2m"
+          ],
+          "answer": 3,
+          "explain": "El nodo que lo rechaza ni siquiera cuenta en `DESIRED`. Por eso no parece que falte nada, y es fácil no darse cuenta."
+        },
+        {
+          "id": "kubernetes.m5.l4.s8",
+          "type": "lab",
+          "title": "Un vigilante por nodo",
+          "mode": "editor",
+          "brief": "Completa `agente.yaml` para desplegar **`agente`** como **DaemonSet**, montando la carpeta `/var/log` del nodo. Aplícalo y mira **en qué nodos** está. Falta uno: añade la **toleration** del plano de control, aplícalo otra vez y comprueba que ya están los tres.",
+          "goals": [
+            {
+              "text": "`agente` es un DaemonSet y funciona en los nodos de trabajo",
+              "check": {
+                "workload": {
+                  "kind": "DaemonSet",
+                  "name": "agente",
+                  "ready": 2
+                }
+              }
+            },
+            {
+              "text": "Has mirado en qué nodo está cada Pod",
+              "check": {
+                "ran": "^kubectl get (pods?|po)\\b.*(-o ?wide|--output[= ]wide)"
+              }
+            },
+            {
+              "text": "También hay un `agente` en el plano de control",
+              "check": {
+                "pod": {
+                  "name": "agente-*",
+                  "node": "control-plane",
+                  "ready": true
+                }
+              }
+            }
+          ],
+          "hints": [
+            "Faltan el `kind` y la ruta del `hostPath`.",
+            "`kubectl get pods -o wide` enseña el nodo de cada Pod. ¿Cuál no tiene?",
+            "Pon `tolerations` a la altura de `containers`, con la `key` `node-role.kubernetes.io/control-plane`, `operator: Exists` y `effect: NoSchedule`."
+          ],
+          "solution": [
+            "kubectl apply -f agente.yaml",
+            "kubectl get daemonset agente",
+            "kubectl rollout status daemonset/agente",
+            "kubectl get pods -o wide"
+          ],
+          "outro": "Tres nodos, tres agentes, y ningún número de réplicas escrito. Si mañana entra un cuarto nodo, tendrá el suyo.",
+          "files": {
+            "agente.yaml": "apiVersion: apps/v1\nkind:\nmetadata:\n  name: agente\nspec:\n  selector:\n    matchLabels:\n      app: agente\n  template:\n    metadata:\n      labels:\n        app: agente\n    spec:\n      # aquí, en el segundo paso: la toleration del plano de control\n      volumes:\n        - name: logs-nodo\n          hostPath:\n            path:\n      containers:\n        - name: agente\n          image: ghcr.io/acme/agente-logs:1.0\n          volumeMounts:\n            - name: logs-nodo\n              mountPath: /var/log\n              readOnly: true\n"
+          },
+          "editable": [
+            "agente.yaml"
+          ],
+          "openFile": "agente.yaml",
+          "solutionFiles": {
+            "agente.yaml": "apiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: agente\nspec:\n  selector:\n    matchLabels:\n      app: agente\n  template:\n    metadata:\n      labels:\n        app: agente\n    spec:\n      tolerations:\n        - key: node-role.kubernetes.io/control-plane\n          operator: Exists\n          effect: NoSchedule\n      volumes:\n        - name: logs-nodo\n          hostPath:\n            path: /var/log\n      containers:\n        - name: agente\n          image: ghcr.io/acme/agente-logs:1.0\n          volumeMounts:\n            - name: logs-nodo\n              mountPath: /var/log\n              readOnly: true\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m5.l5",
+      "title": "Job y CronJob",
+      "level": "J/M",
+      "minutes": 11,
+      "tags": [
+        "job",
+        "cronjob",
+        "backoffLimit"
+      ],
+      "context": "Migraciones, copias de seguridad, informes nocturnos: trabajos que empiezan y acaban. Un Deployment no sabe qué hacer con ellos.",
+      "steps": [
+        {
+          "id": "kubernetes.m5.l5.s1",
+          "type": "theory",
+          "title": "Tareas que terminan",
+          "body": "Un Deployment quiere que su proceso **no acabe nunca**. Si le das un script que termina bien, lo reinicia una y otra vez hasta quedarse en `CrashLoopBackOff`.\n\nPara lo que tiene final está el **Job**: lanza un Pod, espera a que termine **con éxito** y lo da por completado. Ejemplos: migrar una base de datos, enviar un lote de correos, generar un informe.\n\nEl Pod **no se borra** al acabar: se queda en `Completed` para que puedas leer sus logs. `kubectl logs job/<nombre>` te ahorra buscar el Pod, y `kubectl wait` espera a que termine.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl create job migracion --image=registro.example.com/migrador:1.4\nkubectl wait --for=condition=complete job/migracion\nkubectl logs job/migracion"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l5.s2",
+          "type": "mcq",
+          "prompt": "Despliegas con un Deployment un script que procesa un fichero y termina sin errores. ¿Qué ves al rato?",
+          "options": [
+            "El Pod en `CrashLoopBackOff`",
+            "El Pod en `Completed` para siempre",
+            "Un error al aplicar el manifiesto",
+            "El Deployment se borra solo"
+          ],
+          "answer": 0,
+          "explain": "Para un Deployment, terminar es fallar, aunque el código de salida sea 0. Lo relanza, vuelve a acabar, y cada vez espera más."
+        },
+        {
+          "id": "kubernetes.m5.l5.s3",
+          "type": "theory",
+          "title": "Cuando falla",
+          "body": "Un Job reintenta, pero con límite. Dos campos lo deciden:\n\n- `restartPolicy`, en el `spec` del Pod. Solo admite dos valores:\n  - `Never`: cada intento es un **Pod nuevo**. Conservas los logs de todos.\n  - `OnFailure`: se reinicia el contenedor en el **mismo Pod**.\n- `backoffLimit`: cuántos reintentos antes de rendirse. Por defecto, **6**.\n\nComo puede ejecutarse más de una vez, la tarea debería poder **repetirse sin estropear nada**. Es lo que se llama ser **idempotente**: si ya está hecho, no lo hagas otra vez.",
+          "code": {
+            "lang": "yaml",
+            "text": "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: migracion\nspec:\n  backoffLimit: 3\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n        - name: migrador\n          image: registro.example.com/migrador:1.4"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l5.s4",
+          "type": "spot-bug",
+          "prompt": "El API server rechaza este Job. ¿Qué línea sobra o está mal?",
+          "lang": "yaml",
+          "code": "spec:\n  backoffLimit: 2\n  template:\n    spec:\n      restartPolicy: Always\n      containers:\n        - name: informe\n          image: registro.example.com/informe:1.0",
+          "answerLine": 5,
+          "explain": "`Always` no tiene sentido en algo que debe acabar. Si omites el campo pasa lo mismo, porque `Always` es el valor por defecto: `Required value: valid values: \"OnFailure\", \"Never\"`."
+        },
+        {
+          "id": "kubernetes.m5.l5.s5",
+          "type": "truefalse",
+          "prompt": "Un Job que cobra facturas puede hacerlo dos veces si el Pod falla justo después de cobrar.",
+          "answer": true,
+          "explain": "Kubernetes reintenta porque no sabe hasta dónde llegó. La protección tiene que estar en la tarea: comprobar si esa factura ya está cobrada."
+        },
+        {
+          "id": "kubernetes.m5.l5.s6",
+          "type": "theory",
+          "title": "Repetirlo cada noche",
+          "body": "Un **CronJob** crea un Job cada vez que toca, según `schedule`, con el formato clásico de cron: **minuto, hora, día del mes, mes y día de la semana**.\n\n- `0 3 * * *`: cada día a las 3:00\n- `*/15 * * * *`: cada 15 minutos\n- `0 8 * * 1`: los lunes a las 8:00\n\nDos ajustes que salen en entrevistas:\n\n- `concurrencyPolicy: Forbid` evita lanzar uno si el anterior **sigue en marcha**.\n- `timeZone` fija la zona horaria. Sin él manda la del plano de control, casi siempre UTC.\n\nPara probarlo sin esperar a la noche, crea un Job a partir de él con `--from`.",
+          "code": {
+            "lang": "bash",
+            "text": "kubectl create cronjob informe --image=registro.example.com/informe:1.0 \\\n  --schedule=\"0 8 * * 1\"\nkubectl create job informe-prueba --from=cronjob/informe"
+          }
+        },
+        {
+          "id": "kubernetes.m5.l5.s7",
+          "type": "mcq",
+          "prompt": "¿Cuándo se ejecuta un CronJob con `schedule: \"30 2 * * *\"`?",
+          "options": [
+            "Cada 30 minutos, dos veces al día",
+            "El día 2 de cada mes, a las 00:30",
+            "Todos los días a las 2:30",
+            "Cada 2 horas y media"
+          ],
+          "answer": 2,
+          "explain": "Primero el minuto y luego la hora. Es el revés de como lo decimos, y de ahí vienen muchos despistes."
+        },
+        {
+          "id": "kubernetes.m5.l5.s8",
+          "type": "fill",
+          "prompt": "Lanza ahora el CronJob `copia`, sin tocar su horario:",
+          "template": "kubectl create job copia-ahora ___=cronjob/copia",
+          "answers": [
+            "--from"
+          ],
+          "explain": "Copia la plantilla tal cual, así que pruebas exactamente lo que se ejecutará por la noche."
+        },
+        {
+          "id": "kubernetes.m5.l5.s9",
+          "type": "lab",
+          "title": "La copia de cada noche",
+          "mode": "guided",
+          "brief": "La imagen **`ghcr.io/acme/copias:1.0`** hace una copia de seguridad y termina. Lánzala una vez como Job **`copia-manual`** y lee sus **logs**. Después prográmala cada día a las **3:00** con el CronJob **`copia-nocturna`** y, sin esperar a la noche, pruébalo creando a partir de él el Job **`copia-prueba`**.",
+          "goals": [
+            {
+              "text": "El Job `copia-manual` ha terminado bien",
+              "check": {
+                "resource": {
+                  "kind": "Job",
+                  "name": "copia-manual",
+                  "match": {
+                    "status.succeeded": 1
+                  }
+                }
+              }
+            },
+            {
+              "text": "Has leído sus logs",
+              "check": {
+                "ran": "^kubectl logs .*copia-manual"
+              }
+            },
+            {
+              "text": "`copia-nocturna` se ejecuta cada día a las 3:00",
+              "check": {
+                "resource": {
+                  "kind": "CronJob",
+                  "name": "copia-nocturna",
+                  "match": {
+                    "spec.schedule": {
+                      "regex": "^0?0 0?3 \\* \\* \\*$"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "text": "`copia-prueba` sale de `copia-nocturna` y ha terminado bien",
+              "check": {
+                "resource": {
+                  "kind": "Job",
+                  "name": "copia-prueba",
+                  "match": {
+                    "status.succeeded": 1,
+                    "metadata.ownerReferences.0.name": "copia-nocturna"
+                  }
+                }
+              }
+            }
+          ],
+          "hints": [
+            "`kubectl create job <nombre> --image=<imagen>`, y `kubectl logs job/<nombre>` cuando acabe.",
+            "El horario va entre comillas: `--schedule=\"0 3 * * *\"`.",
+            "`kubectl create job copia-prueba --from=cronjob/copia-nocturna` y espera a que termine con `kubectl wait`."
+          ],
+          "solution": [
+            "kubectl create job copia-manual --image=ghcr.io/acme/copias:1.0",
+            "kubectl wait --for=condition=complete job/copia-manual",
+            "kubectl logs job/copia-manual",
+            "kubectl create cronjob copia-nocturna --image=ghcr.io/acme/copias:1.0 --schedule=\"0 3 * * *\"",
+            "kubectl create job copia-prueba --from=cronjob/copia-nocturna",
+            "kubectl wait --for=condition=complete job/copia-prueba",
+            "kubectl get cronjobs,jobs,pods"
+          ],
+          "outro": "Probar el CronJob el día que lo creas te ahorra descubrir a la semana que nunca hubo copia."
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.m5.t1",
+      "kind": "troubleshooting",
+      "title": "Troubleshooting: un PVC en Pending",
+      "level": "J/M",
+      "minutes": 10,
+      "tags": [
+        "pvc",
+        "storageclass",
+        "pending"
+      ],
+      "context": "La app funcionaba en el otro clúster y aquí no arranca. Un mismo YAML no siempre vale en todas partes.",
+      "steps": [
+        {
+          "id": "kubernetes.m5.t1.s1",
+          "type": "lab",
+          "title": "El disco que no llega",
+          "mode": "troubleshoot",
+          "brief": "Habéis migrado **`facturas`** desde un clúster en la nube con los mismos manifiestos, y su Pod lleva minutos en `Pending`. Los datos se restaurarán después, así que el disco está **vacío**. Encuentra por qué no arranca, corrige `pvc.yaml` y déjala funcionando.",
+          "goals": [
+            {
+              "text": "Encuentra el motivo en los eventos del PVC",
+              "check": {
+                "ran": "^kubectl (describe (pvc|persistentvolumeclaims?)\\b|get (events?|ev)\\b|events\\b)"
+              }
+            },
+            {
+              "text": "El PVC `facturas-datos` está `Bound`",
+              "check": {
+                "resource": {
+                  "kind": "PersistentVolumeClaim",
+                  "name": "facturas-datos",
+                  "match": {
+                    "status.phase": "Bound"
+                  }
+                }
+              }
+            },
+            {
+              "text": "`facturas` está lista",
+              "check": {
+                "workload": {
+                  "name": "facturas",
+                  "ready": 1
+                }
+              }
+            }
+          ],
+          "hints": [
+            "El Pod espera a su volumen. Sigue el camino: Pod → PVC → StorageClass.",
+            "`kubectl describe pvc facturas-datos` dice qué clase busca y `kubectl get storageclass`, cuáles hay aquí.",
+            "La clase `gp3` no existe en este clúster. Quita esa línea o pon `standard`. Un PVC no deja cambiar su clase: `kubectl delete pvc facturas-datos` y vuelve a aplicar `pvc.yaml`."
+          ],
+          "solution": [
+            "kubectl get pods",
+            "kubectl describe pod -l app=facturas",
+            "kubectl describe pvc facturas-datos",
+            "kubectl get storageclass",
+            "kubectl delete pvc facturas-datos",
+            "kubectl apply -f pvc.yaml",
+            "kubectl rollout status deployment/facturas",
+            "kubectl get pvc"
+          ],
+          "outro": "Aquí el disco estaba vacío. Con datos dentro, borrar un PVC es lo último que se hace, y después de una copia.",
+          "setup": {
+            "manifests": [
+              "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: facturas-datos\nspec:\n  storageClassName: gp3\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 2Gi\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: facturas\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: facturas\n  template:\n    metadata:\n      labels:\n        app: facturas\n    spec:\n      volumes:\n        - name: datos\n          persistentVolumeClaim:\n            claimName: facturas-datos\n      containers:\n        - name: facturas\n          image: ghcr.io/acme/api:1.0\n          volumeMounts:\n            - name: datos\n              mountPath: /datos\n"
+            ]
+          },
+          "files": {
+            "pvc.yaml": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: facturas-datos\nspec:\n  storageClassName: gp3\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 2Gi\n",
+            "deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: facturas\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: facturas\n  template:\n    metadata:\n      labels:\n        app: facturas\n    spec:\n      volumes:\n        - name: datos\n          persistentVolumeClaim:\n            claimName: facturas-datos\n      containers:\n        - name: facturas\n          image: ghcr.io/acme/api:1.0\n          volumeMounts:\n            - name: datos\n              mountPath: /datos\n"
+          },
+          "editable": [
+            "pvc.yaml"
+          ],
+          "openFile": "pvc.yaml",
+          "solutionFiles": {
+            "pvc.yaml": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: facturas-datos\nspec:\n  storageClassName: standard\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 2Gi\n"
+          }
+        }
+      ]
+    }
+  ]
+}

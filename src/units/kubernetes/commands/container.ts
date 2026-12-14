@@ -1,13 +1,14 @@
 /** Comandos dentro de un contenedor (`exec`, `run -it`) y `curl`, que comparte lógica con la shell del host. */
-import { listDir, normalizePath, parseLine, ShellSyntaxError, type TermLine } from '@core/sim';
+import { listDir, parseLine, ShellSyntaxError, type TermLine } from '@core/sim';
 import { findImage, type ImageDef } from '../data';
-import { setCommandRunner, specOf } from '../kubelet';
-import { fqdn, parseUrl, requestFromPod, resolveService, type Response, type Url } from '../net';
-import { decode64, emit, errLines, fail, find, ok, out, sim, simFail, type ContainerRt, type Json, type K8sState, type Obj, type Out } from '../state';
+import { setCommandRunner } from '../kubelet';
+import { lookup, parseUrl, requestFromPod, type Response, type Url } from '../net';
+import { emit, EPOCH, errLines, fail, find, ok, out, sim, simFail, type ContainerRt, type K8sState, type Obj, type Out } from '../state';
+import { absolute, containerFiles, inheritedFrom, isDir, mountPoints, removeFile, specOf, writeFile } from '../volumes';
 
 // ------------------------------------------------------------------ curl
 
-const STATUS: Record<number, string> = { 200: 'OK', 404: 'Not Found', 503: 'Service Unavailable' };
+const STATUS: Record<number, string> = { 200: 'OK', 403: 'Forbidden', 404: 'Not Found', 503: 'Service Unavailable' };
 
 /** `curl` desde `origin` (el host o un Pod). `request` decide qué se alcanza desde ahí. */
 export function curl(s: K8sState, args: string[], origin: string, request: (u: Url) => Response): Out {
@@ -46,30 +47,7 @@ interface Ctx {
   img: ImageDef;
 }
 
-/** Ficheros de un volumen montado, por ruta absoluta. */
-function mounted({ s, pod, c }: Ctx): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const m of (specOf(pod, c).volumeMounts ?? []) as Json[]) {
-    const v = ((pod.spec.volumes ?? []) as Json[]).find((x) => x.name === m.name);
-    const obj = v?.configMap ? find(s, 'ConfigMap', pod.metadata.namespace, v.configMap.name) : v?.secret ? find(s, 'Secret', pod.metadata.namespace, v.secret.secretName) : undefined;
-    for (const [k, val] of Object.entries(obj?.data ?? {})) {
-      if (m.subPath && m.subPath !== k) continue;
-      files[m.subPath ? m.mountPath : `${m.mountPath}/${k}`] = v.secret ? (decode64(val) ?? '') : val;
-    }
-  }
-  return files;
-}
-
-function allFiles(ctx: Ctx): Record<string, string> {
-  const { s, pod, c, img } = ctx;
-  return {
-    '/etc/hostname': `${pod.metadata.name}\n`,
-    '/etc/resolv.conf': `search ${pod.metadata.namespace}.svc.cluster.local svc.cluster.local cluster.local\nnameserver 10.96.0.10\noptions ndots:5\n`,
-    '/etc/os-release': `PRETTY_NAME="${img.os === 'alpine' ? 'Alpine Linux v3.20' : img.os === 'busybox' ? 'BusyBox 1.36' : 'Debian GNU/Linux 12 (bookworm)'}"\n`,
-    '/etc/hosts': `127.0.0.1\tlocalhost\n${s.rt[pod.metadata.uid]?.ip ?? ''}\t${pod.metadata.name}\n`,
-    ...img.files, ...mounted(ctx), ...c.fs,
-  };
-}
+const allFiles = ({ s, pod, c }: Ctx): Record<string, string> => containerFiles(s, pod, c);
 
 // ------------------------------------------------------------------ comandos
 
@@ -82,13 +60,12 @@ const uidOf = ({ pod, c, img }: Ctx): number => specOf(pod, c).securityContext?.
 const commands: Record<string, Cmd> = {
   ls(ctx, args) {
     const target = args.find((a) => !a.startsWith('-')) ?? '/';
-    const path = normalizePath(target);
+    const path = absolute(target);
     const files = allFiles(ctx);
     if (files[path] !== undefined) return ok(target);
-    const base = path === '/' ? ['bin', 'dev', 'etc', 'home', 'proc', 'root', 'tmp', 'usr', 'var'] : [];
-    const names = [...new Set([...base, ...(listDir(files, path) ?? []).map((e) => e.name)])].sort();
-    if (!names.length && !['/tmp', '/home', '/root', '/dev', '/proc', '/var'].includes(path)) return fail(`ls: ${target}: No such file or directory`, 1);
-    return ok(...names);
+    if (!isDir(ctx.s, ctx.pod, ctx.c, path)) return fail(`ls: ${target}: No such file or directory`, 1);
+    const base = path === '/' ? ['bin', 'dev', 'etc', 'home', 'proc', 'root', 'tmp', 'usr', 'var', ...mountPoints(ctx.s, ctx.pod, ctx.c).map((p) => p.split('/')[1]!)] : [];
+    return ok(...[...new Set([...base, ...(listDir(files, path) ?? []).map((e) => e.name)])].sort());
   },
   cat({ s, pod, ...rest }, args, stdin) {
     const ctx = { s, pod, ...rest };
@@ -96,16 +73,42 @@ const commands: Record<string, Cmd> = {
     const lines: TermLine[] = [];
     let code = 0;
     for (const a of args) {
-      const path = normalizePath(a);
+      const path = absolute(a);
       const text = allFiles(ctx)[path];
       emit(s, `fs-read:${pod.metadata.name}:${path}:${text === undefined ? 'miss' : 'ok'}`);
       if (text === undefined) {
         lines.push(...errLines(`cat: can't open '${a}': No such file or directory`));
         code = 1;
-      } else if (text) lines.push(...out(text.replace(/\n$/, '')));
+        continue;
+      }
+      const claim = inheritedFrom(s, pod, ctx.c, path);
+      if (claim) emit(s, `persisted:${claim}:${path}`);
+      if (text) lines.push(...out(text.replace(/\n$/, '')));
     }
     return { lines, code };
   },
+  touch(ctx, args) {
+    const errors = args.filter((a) => !a.startsWith('-')).map((a) => [a, write(ctx, absolute(a), '', true)]).filter(([, e]) => e);
+    return errors.length ? fail(errors.map(([a, e]) => `touch: ${a}: ${e === 'nonexistent directory' ? 'No such file or directory' : e}`).join('\n')) : ok();
+  },
+  mkdir({ c }, args) {
+    c.dirs.push(...args.filter((a) => !a.startsWith('-')).map(absolute));
+    return ok();
+  },
+  rm(ctx, args) {
+    const errors: string[] = [];
+    for (const a of args.filter((x) => !x.startsWith('-'))) {
+      // `rm /datos/*` y `rm -r carpeta`.
+      const dir = absolute(a.replace(/\/\*$/, ''));
+      const many = a.endsWith('/*') || args.some((x) => /^-\w*r/i.test(x)) ? Object.keys(allFiles(ctx)).filter((f) => f.startsWith(`${dir}/`)) : [];
+      for (const f of many.length ? many : [absolute(a)]) {
+        const e = removeFile(ctx.s, ctx.pod, ctx.c, f);
+        if (e && !args.some((x) => /^-\w*f/.test(x))) errors.push(`rm: can't remove '${a}': ${e}`);
+      }
+    }
+    return errors.length ? fail(errors.join('\n')) : ok();
+  },
+  df: ({ s, pod, c }) => ok('Filesystem           Use% Mounted on', 'overlay               21% /', ...mountPoints(s, pod, c).map((p) => `/dev/vda1              21% ${p}`)),
   echo: (_c, args) => ok((args[0] === '-n' ? args.slice(1) : args).join(' ')),
   env: ({ s, pod, c }) => ok('PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', `HOSTNAME=${pod.metadata.name}`, ...Object.entries(c.env).map(([k, v]) => `${k}=${v}`), ...(find(s, 'Service', 'default', 'kubernetes') ? ['KUBERNETES_SERVICE_HOST=10.96.0.1', 'KUBERNETES_SERVICE_PORT=443'] : [])),
   printenv: ({ c }, args) => (args[0] ? (c.env[args[0]] === undefined ? { lines: [], code: 1 } : ok(c.env[args[0]]!)) : ok(...Object.entries(c.env).map(([k, v]) => `${k}=${v}`))),
@@ -113,11 +116,15 @@ const commands: Record<string, Cmd> = {
   whoami: (ctx) => ok(USERS[uidOf(ctx)] ?? String(uidOf(ctx))),
   hostname: ({ pod }) => ok(pod.metadata.name),
   pwd: () => ok('/'),
-  date: () => ok('Mon Dec 14 09:00:00 UTC 2026'),
+  date({ s }) {
+    const [, day, month, year, time] = /^(\w+, \d+) (\w+) (\d+) ([\d:]+)/.exec(new Date(EPOCH + s.clock * 1000).toUTCString())!;
+    const [week, n] = day!.split(', ');
+    return ok(`${week} ${month} ${n} ${time} UTC ${year}`);
+  },
   true: () => ok(),
   false: () => ({ lines: [], code: 1 }),
   sleep: () => ok(),
-  test: ({ s, pod, c, img }, args) => ({ lines: [], code: args[0] === '-f' && allFiles({ s, pod, c, img })[normalizePath(args[1] ?? '')] !== undefined ? 0 : 1 }),
+  test: (ctx, args) => ({ lines: [], code: (args[0] === '-d' ? isDir(ctx.s, ctx.pod, ctx.c, absolute(args[1] ?? '')) : ['-f', '-e'].includes(args[0] ?? '') && allFiles(ctx)[absolute(args[1] ?? '')] !== undefined) ? 0 : 1 }),
   ps: ({ img }) => ok('PID   USER     COMMAND', `    1 ${USERS[img.uid] ?? 'app'}     ${img.ref.split('/').pop()!.split(':')[0]}`),
   grep(_c, args, stdin) {
     const pattern = args.find((a) => !a.startsWith('-')) ?? '';
@@ -136,11 +143,11 @@ const commands: Record<string, Cmd> = {
   },
   nslookup({ s, pod }, args) {
     const host = args.find((a) => !a.startsWith('-')) ?? '';
-    const svc = resolveService(s, host, pod.metadata.namespace!);
-    emit(s, `dns:${pod.metadata.name}>${host}:${svc ? 'ok' : 'fail'}`);
+    const hit = lookup(s, host, pod.metadata.namespace!);
+    emit(s, `dns:${pod.metadata.name}>${host}:${hit ? 'ok' : 'fail'}`);
     const server = ['Server:\t\t10.96.0.10', 'Address:\t10.96.0.10:53', ''];
-    if (!svc) return { lines: [...out(...server), ...errLines(`** server can't find ${host.includes('.') ? host : `${host}.${pod.metadata.namespace}.svc.cluster.local`}: NXDOMAIN`)], code: 1 };
-    return ok(...server, `Name:\t${fqdn(svc)}`, `Address: ${svc.spec.clusterIP}`);
+    if (!hit) return { lines: [...out(...server), ...errLines(`** server can't find ${host.includes('.') ? host : `${host}.${pod.metadata.namespace}.svc.cluster.local`}: NXDOMAIN`)], code: 1 };
+    return ok(...server, ...hit.ips.flatMap((ip) => [`Name:\t${hit.name}`, `Address: ${ip}`]));
   },
   nc({ s, pod }, args) {
     const [host, port] = args.filter((a) => !a.startsWith('-'));
@@ -151,9 +158,17 @@ const commands: Record<string, Cmd> = {
     if (open) return ok(`Connection to ${host} ${port} port [tcp/*] succeeded!`);
     return fail(!r.ok && r.error === 'resolve' ? `nc: bad address '${host}'` : `nc: connect to ${host} port ${port} (tcp) ${!r.ok && r.error === 'timeout' ? 'timed out: Operation in progress' : 'failed: Connection refused'}`);
   },
-  psql: () => simFail('psql llega en el módulo de datos.'),
+  psql: () => simFail('psql no está disponible en este lab.'),
+  'redis-cli': () => simFail('redis-cli no está disponible en este lab. Para probar el disco, usa ficheros de /data.'),
 };
-const TOOLS = ['curl', 'wget', 'nslookup', 'nc', 'psql'];
+const TOOLS = ['curl', 'wget', 'nslookup', 'nc', 'psql', 'redis-cli'];
+
+/** Escribe un fichero y lo cuenta al motor de checks. */
+function write({ s, pod, c }: Ctx, path: string, text: string, append: boolean): string | undefined {
+  const error = writeFile(s, pod, c, path, text, append);
+  if (!error) emit(s, `fs-write:${pod.metadata.name}:${path}`);
+  return error;
+}
 
 export function execArgv(ctx: Ctx, argv: string[], stdin?: string[]): Out {
   const [cmd, ...args] = argv;
@@ -192,10 +207,12 @@ export function execLine(ctx: Ctx, line: string): Out {
       const good = r.lines.filter((l) => l.kind !== 'err');
       if (cmd.redirect) {
         lines.push(...r.lines.filter((l) => l.kind === 'err'));
-        const path = normalizePath(cmd.redirect.target);
-        const text = good.map((l) => `${l.text}\n`).join('');
-        ctx.c.fs[path] = cmd.redirect.op === '>>' ? (allFiles(ctx)[path] ?? '') + text : text;
-        emit(ctx.s, `fs-write:${ctx.pod.metadata.name}:${path}`);
+        const path = absolute(cmd.redirect.target);
+        const error = path === '/dev/null' ? undefined : write(ctx, path, good.map((l) => `${l.text}\n`).join(''), cmd.redirect.op === '>>');
+        if (error) {
+          lines.push(...errLines(`${shellName(ctx)}: can't create ${cmd.redirect.target}: ${error}`));
+          code = 1;
+        }
       } else if (i === link.pipeline.length - 1) lines.push(...r.lines);
       else {
         lines.push(...r.lines.filter((l) => l.kind === 'err'));

@@ -114,6 +114,29 @@
         "node": "worker-1",
         "image": "registry.k8s.io/metrics-server/metrics-server:v0.8.0"
       }
-    ]
+    ],
+    "storageClasses": [
+      {
+        "name": "standard",
+        "default": true,
+        "provisioner": "rancher.io/local-path",
+        "reclaimPolicy": "Delete",
+        "volumeBindingMode": "WaitForFirstConsumer",
+        "allowVolumeExpansion": false
+      }
+    ],
+    "provisioners": {
+      "rancher.io/local-path": {
+        "accessModes": [
+          "ReadWriteOnce",
+          "ReadWriteOncePod"
+        ],
+        "error": "NodePath only supports ReadWriteOnce and ReadWriteOncePod (1.22+) access modes"
+      }
+    },
+    "hostFiles": {
+      "/var/log/syslog": "Dec 14 08:58:11 nodo systemd[1]: Started kubelet.\nDec 14 08:58:13 nodo containerd[611]: containerd successfully booted\n",
+      "/var/log/kubelet.log": "I1214 08:58:12 server.go:529] \"Kubelet version\" kubeletVersion=\"v1.36.2\"\n"
+    }
   }
 }

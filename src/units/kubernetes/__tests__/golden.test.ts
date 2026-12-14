@@ -22,7 +22,7 @@ for (const iv of [unit.interviews.junior, unit.interviews.mid]) {
 describe('golden: cada solución completa su lab', () => {
   // Crece con cada bloque de la unidad; al terminar serán 65.
   it('recorre todos los labs escritos', () => {
-    expect(labs).toHaveLength(19);
+    expect(labs).toHaveLength(25);
   });
 
   it.each(labs.map((l) => [`${l.where} · ${l.step.id}`, l] as const))('%s', (_name, { step, troubleshoot }) => {

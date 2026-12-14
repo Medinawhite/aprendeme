@@ -1,6 +1,7 @@
 /** Red simulada (kubernetes-spec §4.7): DNS interno, endpoints y peticiones HTTP. */
 import { findImage } from './data';
 import { find, list, matches, type ContainerRt, type Json, type K8sState, type Obj } from './state';
+import { containerFiles } from './volumes';
 
 export interface Endpoint {
   pod: Obj;
@@ -25,9 +26,16 @@ export function podReady(s: K8sState, pod: Obj): boolean {
   return cs.length > 0 && cs.every((c) => containerReady(pod, c));
 }
 
+/** Pod que ya ha terminado y no va a volver a arrancar. */
+export function podFinished(s: K8sState, pod: Obj): boolean {
+  const cs = mainContainers(s, pod);
+  const policy = pod.spec.restartPolicy ?? 'Always';
+  return policy !== 'Always' && cs.length > 0 && cs.every((c) => c.state === 'terminated' && (policy === 'Never' || c.exitCode === 0));
+}
+
 export function endpointsOf(s: K8sState, svc: Obj): Endpoint[] {
   return list(s, 'Pod', svc.metadata.namespace)
-    .filter((p) => matches(p.metadata.labels, svc.spec.selector) && podRt(s, p)?.ip)
+    .filter((p) => matches(p.metadata.labels, svc.spec.selector) && podRt(s, p)?.ip && !podFinished(s, p))
     .map((pod) => ({ pod, ip: podRt(s, pod)!.ip!, ready: podReady(s, pod) }));
 }
 export const readyEndpoints = (s: K8sState, svc: Obj): Endpoint[] => endpointsOf(s, svc).filter((e) => e.ready);
@@ -48,10 +56,31 @@ export function resolveService(s: K8sState, host: string, namespace: string): Ob
   return find(s, 'Service', ns ?? namespace, name!);
 }
 export const fqdn = (svc: Obj): string => `${svc.metadata.name}.${svc.metadata.namespace}.svc.cluster.local`;
+const isHeadless = (svc: Obj): boolean => svc.spec.clusterIP === 'None';
+
+export interface Resolved {
+  name: string;
+  ips: string[];
+  svc: Obj;
+  /** Detrás del nombre hay Pods directamente: Service headless o uno de sus Pods. */
+  pods?: Obj[];
+}
+/** Lo que responde el DNS del clúster: un Service, los Pods de uno headless o un Pod por su nombre (`db-0.db`). */
+export function lookup(s: K8sState, host: string, namespace: string): Resolved | undefined {
+  const svc = resolveService(s, host, namespace);
+  if (svc && !isHeadless(svc)) return { name: fqdn(svc), ips: [svc.spec.clusterIP], svc };
+  const direct = (parent: Obj, name: string, pods: Obj[]): Resolved | undefined => (pods.length ? { name, ips: pods.map((p) => podRt(s, p)!.ip!), svc: parent, pods } : undefined);
+  if (svc) return direct(svc, fqdn(svc), readyEndpoints(s, svc).map((e) => e.pod));
+  const dot = host.indexOf('.');
+  const parent = dot > 0 ? resolveService(s, host.slice(dot + 1), namespace) : undefined;
+  if (!parent || !isHeadless(parent)) return undefined;
+  const pod = readyEndpoints(s, parent).find((e) => e.pod.spec.hostname === host.slice(0, dot) && e.pod.spec.subdomain === parent.metadata.name)?.pod;
+  return pod && direct(parent, `${host.slice(0, dot)}.${fqdn(parent)}`, [pod]);
+}
 
 export type Response = { ok: true; code: number; body: string } | { ok: false; error: 'resolve' | 'refused' | 'timeout' | 'empty' };
 
-const CODE_BODY: Record<number, string> = { 404: '<h1>404 Not Found</h1>', 503: 'Service Unavailable' };
+const CODE_BODY: Record<number, string> = { 403: '<h1>403 Forbidden</h1>', 404: '<h1>404 Not Found</h1>', 503: 'Service Unavailable' };
 
 /** Respuesta de la app de un Pod en un puerto. */
 export function podResponse(s: K8sState, pod: Obj, port: number, path: string): Response {
@@ -61,7 +90,14 @@ export function podResponse(s: K8sState, pod: Obj, port: number, path: string): 
     const img = findImage(spec.image);
     if (!img?.port || img.port !== port) continue;
     if (!img.http) return { ok: false, error: 'empty' };
-    const body = img.http[path.split('?')[0] || '/'];
+    const route = path.split('?')[0] || '/';
+    if (img.docRoot) {
+      const file = containerFiles(s, pod, c)[`${img.docRoot}${route.endsWith('/') ? `${route}index.html` : route}`];
+      if (file !== undefined) return { ok: true, code: 200, body: file.replace(/\n$/, '') };
+      const code = route.endsWith('/') ? 403 : 404;
+      return { ok: true, code, body: CODE_BODY[code]! };
+    }
+    const body = img.http[route];
     if (body === undefined) return { ok: true, code: 404, body: CODE_BODY[404]! };
     return { ok: true, code: 200, body: body.replace(/\$\{(\w+)\}/g, (_, v: string) => c.env[v] ?? '') };
   }
@@ -102,8 +138,10 @@ export function requestFromPod(s: K8sState, url: Url, namespace: string, self: O
     if (pod) return podResponse(s, pod, url.port, url.path);
     return nodeResponse(s, url) ?? { ok: false, error: 'timeout' };
   }
-  const svc = resolveService(s, url.host, namespace);
-  return svc ? serviceResponse(s, svc, svcPort(svc, url.port), url.path) : { ok: false, error: 'resolve' };
+  const hit = lookup(s, url.host, namespace);
+  if (!hit) return { ok: false, error: 'resolve' };
+  // Sin IP de Service no hay cambio de puerto: se llega al Pod tal cual.
+  return hit.pods ? podResponse(s, hit.pods[s.clock % hit.pods.length]!, url.port, url.path) : serviceResponse(s, hit.svc, svcPort(hit.svc, url.port), url.path);
 }
 
 const svcPort = (svc: Obj, port: number): Json | undefined => (svc.spec.ports as Json[] | undefined)?.find((p) => p.port === port);

@@ -3,13 +3,14 @@
  * Imagen, configuración, arranque, dependencias, memoria, probes y reinicios con espera creciente.
  */
 import { findImage, type ImageDef } from './data';
-import { podResponse, readyEndpoints, resolveService } from './net';
-import { decode64, find, quantity, record, type ContainerRt, type Json, type K8sState, type Obj, type PodRt, type ProbeKind } from './state';
+import { lookup, podResponse, readyEndpoints } from './net';
+import { addObj, decode64, find, quantity, record, type ContainerRt, type Json, type K8sState, type Obj, type PodRt, type ProbeKind } from './state';
+import { specOf } from './volumes';
 
 export function newContainer(name: string, init: boolean): ContainerRt {
   return {
     name, init, state: 'waiting', reason: init ? 'PodInitializing' : 'ContainerCreating', since: 0, startedAt: 0, restarts: 0, lastRestart: 0, exitCode: 0,
-    logs: [], env: {}, nextStart: 0, started: false, readyProbe: false, probes: {}, serving: false, announced: false, fs: {},
+    logs: [], env: {}, nextStart: 0, started: false, readyProbe: false, probes: {}, serving: false, announced: false, fs: {}, dirs: [], removed: [],
   };
 }
 
@@ -22,8 +23,11 @@ export function newPodRt(pod: Obj): PodRt {
   };
 }
 
-export const specOf = (pod: Obj, c: ContainerRt): Json =>
-  ((c.init ? pod.spec.initContainers : pod.spec.containers) as Json[]).find((x) => x.name === c.name);
+export function createPod(s: K8sState, o: { name: string; namespace: string; labels?: Record<string, string>; annotations?: Record<string, string>; spec: Json; owner?: string }): Obj {
+  const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: o.name, namespace: o.namespace, ...(o.labels ? { labels: o.labels } : {}), ...(o.annotations ? { annotations: o.annotations } : {}), ...(o.owner ? { owner: o.owner } : {}) }, spec: o.spec });
+  s.rt[pod.metadata.uid] = newPodRt(pod);
+  return pod;
+}
 
 /** Espera antes de volver a arrancar: la primera vez nada; luego 10 s, 20 s, 40 s… hasta 5 minutos. */
 export const backoff = (restarts: number): number => (restarts === 0 ? 0 : Math.min(300, 10 * 2 ** (restarts - 1)));
@@ -103,6 +107,21 @@ function applyCommand(s: K8sState, pod: Obj, c: ContainerRt, argv: string[]): vo
     if (sleep[1] !== 'infinity') c.death = { at: s.clock + Number(sleep[1]), code: 0, reason: 'Completed', logs: [] };
     return;
   }
+  const script = /(^|\/)(sh|bash)$/.test(argv[0] ?? '') && argv[1] === '-c' ? (argv[2] ?? '').trim() : '';
+  const loop = /^while (?:true|:)\s*;\s*do\s+([\s\S]*?);?\s*sleep (\d+)\s*;\s*done\s*;?$/.exec(script);
+  if (loop) {
+    c.loop = { body: loop[1]!, every: Math.max(1, Number(loop[2])), next: s.clock };
+    return;
+  }
+  // `preparar algo && sleep infinity`: lo primero se ejecuta ya y después se queda esperando.
+  const hold = /^([\s\S]+?)\s*(;|&&)\s*sleep (\d+|infinity)\s*;?$/.exec(script);
+  if (hold) {
+    const r = runCommand(s, pod, c, ['sh', '-c', hold[1]!]);
+    c.logs.push(...r.logs);
+    if (hold[2] === '&&' && r.code) c.death = { at: s.clock + 1, code: r.code, reason: 'Error', logs: [] };
+    else if (hold[3] !== 'infinity') c.death = { at: s.clock + Number(hold[3]), code: 0, reason: 'Completed', logs: [] };
+    return;
+  }
   if (/tail -f|while true|sleep infinity|while :/.test(text)) return;
   const r = runCommand(s, pod, c, argv);
   c.logs.push(...r.logs);
@@ -114,9 +133,11 @@ function dependencyError(s: K8sState, pod: Obj, url: string): string[] | undefin
   const m = /^\w+:\/\/(?:[^@/]*@)?([^:/?]+)(?::(\d+))?/.exec(url);
   if (!m) return [`Error: URL no válida: ${url}`];
   const [, host, port = '5432'] = m;
-  const svc = resolveService(s, host!, pod.metadata.namespace!);
-  if (!svc) return [`Error: getaddrinfo ENOTFOUND ${host}`, '    at GetAddrInfoReqWrap.onlookup [as oncomplete] (node:dns:122:26)'];
-  if (!readyEndpoints(s, svc).length || !(svc.spec.ports as Json[]).some((p) => String(p.port) === port)) return [`Error: connect ECONNREFUSED ${svc.spec.clusterIP}:${port}`];
+  const hit = lookup(s, host!, pod.metadata.namespace!);
+  if (!hit) return [`Error: getaddrinfo ENOTFOUND ${host}`, '    at GetAddrInfoReqWrap.onlookup [as oncomplete] (node:dns:122:26)'];
+  const direct = hit.pods && podResponse(s, hit.pods[0]!, Number(port), '/');
+  const refused = direct ? !direct.ok && direct.error === 'refused' : !readyEndpoints(s, hit.svc).length || !(hit.svc.spec.ports as Json[]).some((p) => String(p.port) === port);
+  if (refused) return [`Error: connect ECONNREFUSED ${hit.ips[0]}:${port}`];
   return undefined;
 }
 
@@ -125,8 +146,9 @@ function start(s: K8sState, pod: Obj, c: ContainerRt, spec: Json, img: ImageDef,
     c.restarts++;
     c.lastRestart = s.clock;
   }
-  Object.assign(c, { state: 'running', reason: '', since: s.clock, startedAt: s.clock, logs: [], env, started: !spec.startupProbe, readyProbe: false, probes: {}, serving: false, announced: false, fs: {} });
+  Object.assign(c, { state: 'running', reason: '', since: s.clock, startedAt: s.clock, logs: [], env, started: !spec.startupProbe, readyProbe: false, probes: {}, serving: false, announced: false, fs: {}, dirs: [], removed: [] });
   delete c.death;
+  delete c.loop;
   delete c.waitDns;
   record(s, pod, 'Normal', 'Pulled', `Container image "${spec.image}" already present on machine`, 'kubelet');
   record(s, pod, 'Normal', 'Created', `Created container: ${c.name}`, 'kubelet');
@@ -144,6 +166,11 @@ function start(s: K8sState, pod: Obj, c: ContainerRt, spec: Json, img: ImageDef,
   const limit = quantity(spec.resources?.limits?.memory);
   if (limit !== undefined && img.memoryMB * 1024 ** 2 > limit) {
     c.death = { at: s.clock + 3, code: 137, reason: 'OOMKilled', logs: [] };
+    return;
+  }
+  if (img.oneshot) {
+    const { seconds, code, logs } = img.oneshot;
+    c.death = { at: s.clock + seconds, code, reason: code ? 'Error' : 'Completed', logs: fill(logs, env) };
     return;
   }
   // Una imagen base sin comando (busybox, alpine): la shell no tiene entrada y termina al momento.
@@ -234,13 +261,17 @@ function stepRunning(s: K8sState, pod: Obj, c: ContainerRt): void {
   const up = s.clock - c.startedAt;
   if (c.waitDns) {
     const { host, message } = c.waitDns;
-    if (resolveService(s, host, pod.metadata.namespace!)) return exit(s, c, 0, 'Completed');
+    if (lookup(s, host, pod.metadata.namespace!)) return exit(s, c, 0, 'Completed');
     if (up % 2 === 0 && c.logs.length < 60) c.logs.push(`** server can't find ${host}.${pod.metadata.namespace}.svc.cluster.local: NXDOMAIN`, ...(message ? [message] : []));
     return;
   }
   if (c.death) {
     if (s.clock >= c.death.at) exit(s, c, c.death.code, c.death.reason, c.death.logs);
     return;
+  }
+  if (c.loop && s.clock >= c.loop.next) {
+    c.loop.next = s.clock + c.loop.every;
+    c.logs = [...c.logs, ...runCommand(s, pod, c, ['sh', '-c', c.loop.body]).logs].slice(-200);
   }
   const img = findImage(spec.image)!;
   if (!c.announced && up >= (img.startupDelay ?? 0) && up >= 1 && !spec.command) {

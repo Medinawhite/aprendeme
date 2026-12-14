@@ -1,6 +1,7 @@
 /** Estado del clúster simulado (kubernetes-spec §4.2) y utilidades básicas sobre los objetos. */
 import { hashString, nextFloat, nextInt, type Rng, type TermLine } from '@core/sim';
 import { kindOf, type ClusterDef, type NodeDef } from './data';
+import type { JobRt } from './workloads';
 
 // Los objetos de Kubernetes tienen forma libre: cada tipo define la suya.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,6 +18,8 @@ export interface Meta {
   generation: number;
   /** `uid` del objeto que lo creó y lo arrastra al borrarse. */
   owner?: string;
+  /** Borrado pendiente: un PVC espera a que ningún Pod lo use. */
+  deleting?: boolean;
 }
 
 export interface Obj {
@@ -52,20 +55,28 @@ export interface ContainerRt {
   death?: { at: number; code: number; reason: string; logs: string[] };
   /** `until nslookup X`: espera a que ese nombre resuelva. */
   waitDns?: { host: string; message: string };
+  /** `while true; do …; sleep N; done`. */
+  loop?: { body: string; every: number; next: number };
   serving: boolean;
   announced: boolean;
   fs: Record<string, string>;
+  /** Carpetas creadas con `mkdir` y ficheros de la imagen borrados. */
+  dirs: string[];
+  removed: string[];
 }
 
 export interface PodRt {
   scheduledAt?: number;
   ip?: string;
   containers: ContainerRt[];
+  /** Nodo que le toca a un Pod de DaemonSet. */
+  pin?: string;
   /** Pods del sistema: siempre en marcha. */
   fixed?: boolean;
 }
 
 export interface EventRec {
+  uid: string;
   namespace: string;
   kind: string;
   name: string;
@@ -95,6 +106,11 @@ export interface K8sState {
   /** Última configuración aplicada con `apply`, por uid. */
   applied: Record<string, Json>;
   files: Record<string, string>;
+  /** Contenido de los volúmenes: `emptyDir` por Pod, PV por uid y disco de cada nodo. */
+  disks: Record<string, { files: Record<string, string>; writers: Record<string, string> }>;
+  /** Por uid: resultado de cada Job y último lanzamiento de cada CronJob. */
+  jobs: Record<string, JobRt>;
+  cronRuns: Record<string, number>;
   namespace: string;
   contexts: { name: string; cluster: string; user: string; namespace?: string }[];
   currentContext: string;
@@ -180,17 +196,18 @@ export function removeObj(s: K8sState, o: Obj): void {
   s.objs = s.objs.filter((x) => x !== o);
   delete s.rt[o.metadata.uid];
   delete s.applied[o.metadata.uid];
+  for (const k of Object.keys(s.disks)) if (k === o.metadata.uid || k.startsWith(`${o.metadata.uid}/`)) delete s.disks[k];
   if (o.kind === 'Namespace') for (const c of s.objs.filter((x) => x.metadata.namespace === o.metadata.name)) removeObj(s, c);
   for (const c of s.objs.filter((x) => x.metadata.owner === o.metadata.uid)) removeObj(s, c);
 }
 
 export function record(s: K8sState, o: Obj, type: EventRec['type'], reason: string, message: string, from: string): void {
   const namespace = o.metadata.namespace ?? 'default';
-  const prev = s.clusterEvents.find((e) => e.namespace === namespace && e.kind === o.kind && e.name === o.metadata.name && e.reason === reason && e.message === message);
+  const prev = s.clusterEvents.find((e) => e.uid === o.metadata.uid && e.reason === reason && e.message === message);
   if (prev) {
     prev.count++;
     prev.last = s.clock;
-  } else s.clusterEvents.push({ namespace, kind: o.kind, name: o.metadata.name, type, reason, message, count: 1, first: s.clock, last: s.clock, from });
+  } else s.clusterEvents.push({ uid: o.metadata.uid, namespace, kind: o.kind, name: o.metadata.name, type, reason, message, count: 1, first: s.clock, last: s.clock, from });
 }
 
 // ------------------------------------------------------------------ labels, cantidades y tiempo
@@ -235,7 +252,7 @@ export function age(seconds: number): string {
   const d = Math.floor(h / 24);
   return d < 8 && h % 24 ? `${d}d${h % 24}h` : `${d}d`;
 }
-const EPOCH = Date.UTC(2026, 11, 14, 9, 0, 0);
+export const EPOCH = Date.UTC(2026, 11, 14, 9, 0, 0);
 export const timestamp = (clock: number): string => new Date(EPOCH + clock * 1000).toISOString().replace('.000Z', 'Z');
 
 export const encode64 = (t: string): string => btoa(String.fromCharCode(...new TextEncoder().encode(t)));

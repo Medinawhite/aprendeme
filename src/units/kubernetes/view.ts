@@ -2,9 +2,12 @@
 import { formatTable } from '@core/sim';
 import { currentRs, nodeUsage, podsOf, replicaSetsOf, REVISION, rolloutStatus } from './controllers';
 import { normalizeImage, type KindDef } from './data';
-import { podView, specOf, type PodView } from './kubelet';
+import { podView, type PodView } from './kubelet';
 import { containerReady, endpointsOf, podReady } from './net';
 import { age, byUid, find, list, quantity, timestamp, type ContainerRt, type Json, type K8sState, type Obj } from './state';
+import { claimNames, isDefaultClass, usersOf, volumeOf, volumePhase } from './storage';
+import { specOf } from './volumes';
+import { activeJobs, jobStatus, lastSchedule, memberStatus, ownPods, revisionName } from './workloads';
 
 export const viewPod = (s: K8sState, pod: Obj): PodView => podView(s, pod, (c) => containerReady(pod, c));
 const since = (s: K8sState, o: Obj): string => age(s.clock - o.metadata.created);
@@ -72,6 +75,28 @@ export function statusOf(s: K8sState, o: Obj): Json {
     const pods = podsOf(s, o);
     return { replicas: pods.length, readyReplicas: pods.filter((p) => podReady(s, p)).length };
   }
+  if (o.kind === 'StatefulSet') {
+    const m = memberStatus(s, o);
+    return { replicas: m.total, readyReplicas: m.ready, availableReplicas: m.ready, updatedReplicas: m.updated, updateRevision: revisionName(o) };
+  }
+  if (o.kind === 'DaemonSet') {
+    const m = memberStatus(s, o);
+    return { desiredNumberScheduled: m.desired, currentNumberScheduled: m.total, numberReady: m.ready, numberAvailable: m.ready, updatedNumberScheduled: m.updated };
+  }
+  if (o.kind === 'Job') {
+    const j = jobStatus(s, o);
+    const cond = j.rt.outcome ? { conditions: [{ type: j.rt.outcome, status: 'True', ...(j.rt.outcome === 'Failed' ? { reason: j.rt.reason, message: j.rt.message } : {}) }] } : {};
+    return { ...(j.active ? { active: j.active } : {}), ...cond, ...(j.rt.outcome === 'Complete' ? { completionTime: timestamp(j.rt.end!) } : {}), ...(j.failed ? { failed: j.failed } : {}), startTime: timestamp(j.rt.start), ...(j.succeeded ? { succeeded: j.succeeded } : {}) };
+  }
+  if (o.kind === 'CronJob') {
+    const last = lastSchedule(s, o);
+    return last === undefined ? {} : { lastScheduleTime: timestamp(last) };
+  }
+  if (o.kind === 'PersistentVolumeClaim') {
+    const pv = volumeOf(s, o);
+    return pv ? { accessModes: o.spec.accessModes, capacity: pv.spec.capacity, phase: 'Bound' } : { phase: 'Pending' };
+  }
+  if (o.kind === 'PersistentVolume') return { phase: volumePhase(s, o) };
   if (o.kind === 'Namespace') return { phase: 'Active' };
   if (o.kind === 'Service') return { loadBalancer: {} };
   return o.status;
@@ -109,6 +134,17 @@ function portText(svc: Obj): string {
   return ((svc.spec.ports ?? []) as Json[]).map((p) => `${p.port}${p.nodePort ? `:${p.nodePort}` : ''}/${p.protocol ?? 'TCP'}`).join(',') || '<none>';
 }
 
+const MODES: Record<string, string> = { ReadWriteOnce: 'RWO', ReadOnlyMany: 'ROX', ReadWriteMany: 'RWX', ReadWriteOncePod: 'RWOP' };
+const modesText = (modes: string[] | undefined): string => (modes ?? []).map((m) => MODES[m] ?? m).join(',');
+const templateText = (spec: Json): string[] => [(spec.containers as Json[]).map((c) => c.name).join(','), (spec.containers as Json[]).map((c) => c.image).join(',')];
+function claimStatus(s: K8sState, o: Obj): string {
+  return o.metadata.deleting ? 'Terminating' : volumeOf(s, o) ? 'Bound' : 'Pending';
+}
+function jobDuration(s: K8sState, o: Obj): string {
+  const { rt } = jobStatus(s, o);
+  return age((rt.outcome === 'Complete' ? rt.end! : s.clock) - rt.start);
+}
+
 const COLUMNS: Record<string, { head: string[]; wide?: string[]; row(s: K8sState, o: Obj, wide: boolean): string[] }> = {
   Pod: {
     head: ['NAME', 'READY', 'STATUS', 'RESTARTS', 'AGE'],
@@ -136,6 +172,55 @@ const COLUMNS: Record<string, { head: string[]; wide?: string[]; row(s: K8sState
       const cs = o.spec.template.spec.containers as Json[];
       return [o.metadata.name, String(o.spec.replicas), String(pods.length), String(pods.filter((p) => podReady(s, p)).length), since(s, o), ...(wide ? [cs.map((c) => c.name).join(','), cs.map((c) => c.image).join(','), selectorText(o.spec.selector.matchLabels)] : [])];
     },
+  },
+  StatefulSet: {
+    head: ['NAME', 'READY', 'AGE'],
+    wide: ['CONTAINERS', 'IMAGES'],
+    row(s, o, wide) {
+      const m = memberStatus(s, o);
+      return [o.metadata.name, `${m.ready}/${m.desired}`, since(s, o), ...(wide ? templateText(o.spec.template.spec) : [])];
+    },
+  },
+  DaemonSet: {
+    head: ['NAME', 'DESIRED', 'CURRENT', 'READY', 'UP-TO-DATE', 'AVAILABLE', 'NODE SELECTOR', 'AGE'],
+    wide: ['CONTAINERS', 'IMAGES', 'SELECTOR'],
+    row(s, o, wide) {
+      const m = memberStatus(s, o);
+      return [o.metadata.name, ...[m.desired, m.total, m.ready, m.updated, m.ready].map(String), selectorText(o.spec.template.spec.nodeSelector), since(s, o), ...(wide ? [...templateText(o.spec.template.spec), selectorText(o.spec.selector.matchLabels)] : [])];
+    },
+  },
+  Job: {
+    head: ['NAME', 'STATUS', 'COMPLETIONS', 'DURATION', 'AGE'],
+    wide: ['CONTAINERS', 'IMAGES', 'SELECTOR'],
+    row(s, o, wide) {
+      const j = jobStatus(s, o);
+      return [o.metadata.name, j.rt.outcome ?? (o.spec.suspend ? 'Suspended' : 'Running'), `${j.succeeded}/${o.spec.completions ?? 1}`, jobDuration(s, o), since(s, o), ...(wide ? [...templateText(o.spec.template.spec), `batch.kubernetes.io/controller-uid=${o.metadata.uid}`] : [])];
+    },
+  },
+  CronJob: {
+    head: ['NAME', 'SCHEDULE', 'TIMEZONE', 'SUSPEND', 'ACTIVE', 'LAST SCHEDULE', 'AGE'],
+    wide: ['CONTAINERS', 'IMAGES', 'SELECTOR'],
+    row(s, o, wide) {
+      const last = lastSchedule(s, o);
+      return [o.metadata.name, o.spec.schedule, o.spec.timeZone ?? '<none>', o.spec.suspend ? 'True' : 'False', String(activeJobs(s, o).length), last === undefined ? '<none>' : age(s.clock - last), since(s, o), ...(wide ? [...templateText(o.spec.jobTemplate.spec.template.spec), '<none>'] : [])];
+    },
+  },
+  PersistentVolumeClaim: {
+    head: ['NAME', 'STATUS', 'VOLUME', 'CAPACITY', 'ACCESS MODES', 'STORAGECLASS', 'VOLUMEATTRIBUTESCLASS', 'AGE'],
+    wide: ['VOLUMEMODE'],
+    row(s, o, wide) {
+      const pv = volumeOf(s, o);
+      return [o.metadata.name, claimStatus(s, o), o.spec.volumeName ?? '', pv?.spec.capacity.storage ?? '', pv ? modesText(pv.spec.accessModes) : '', o.spec.storageClassName ?? '', '<unset>', since(s, o), ...(wide ? [o.spec.volumeMode ?? 'Filesystem'] : [])];
+    },
+  },
+  PersistentVolume: {
+    head: ['NAME', 'CAPACITY', 'ACCESS MODES', 'RECLAIM POLICY', 'STATUS', 'CLAIM', 'STORAGECLASS', 'VOLUMEATTRIBUTESCLASS', 'REASON', 'AGE'],
+    wide: ['VOLUMEMODE'],
+    row: (s, o, wide) => [o.metadata.name, o.spec.capacity?.storage ?? '', modesText(o.spec.accessModes), o.spec.persistentVolumeReclaimPolicy ?? 'Retain', volumePhase(s, o), o.spec.claimRef ? `${o.spec.claimRef.namespace}/${o.spec.claimRef.name}` : '', o.spec.storageClassName ?? '', '<unset>', '', since(s, o), ...(wide ? [o.spec.volumeMode ?? 'Filesystem'] : [])],
+  },
+  StorageClass: {
+    head: ['NAME', 'PROVISIONER', 'RECLAIMPOLICY', 'VOLUMEBINDINGMODE', 'ALLOWVOLUMEEXPANSION', 'AGE'],
+    row: (s, o) => [`${o.metadata.name}${isDefaultClass(o) ? ' (default)' : ''}`, o.provisioner, o.reclaimPolicy ?? 'Delete', o.volumeBindingMode ?? 'Immediate', String(o.allowVolumeExpansion ?? false), since(s, o)],
   },
   Service: {
     head: ['NAME', 'TYPE', 'CLUSTER-IP', 'EXTERNAL-IP', 'PORT(S)', 'AGE'],
@@ -204,7 +289,7 @@ function mapLines(title: string, m: Record<string, string> | undefined, w = 18):
 }
 
 function eventLines(s: K8sState, o: Obj): string[] {
-  const ev = s.clusterEvents.filter((e) => e.kind === o.kind && e.name === o.metadata.name && e.namespace === (o.metadata.namespace ?? 'default')).sort((a, b) => a.first - b.first);
+  const ev = s.clusterEvents.filter((e) => e.uid === o.metadata.uid).sort((a, b) => a.first - b.first);
   if (!ev.length) return ['Events:            <none>'];
   const rows = ev.map((e) => [`  ${e.type}`, e.reason, e.count > 1 ? `${age(s.clock - e.last)} (x${e.count} over ${age(s.clock - e.first)})` : age(s.clock - e.first), e.from, e.message]);
   const t = formatTable(['  Type', 'Reason', 'Age', 'From', 'Message'], [['  ----', '------', '----', '----', '-------'], ...rows], 2);
@@ -242,6 +327,37 @@ function describeContainer(pod: Obj, c: ContainerRt): string[] {
   return [`  ${c.name}:`, `    Image:          ${spec.image}`, ...containerTemplate(spec, '    ', 16), ...st, ...last, `    Ready:          ${c.init ? (c.state === 'terminated' && c.exitCode === 0 ? 'True' : 'False') : containerReady(pod, c) ? 'True' : 'False'}`, `    Restart Count:  ${c.restarts}`, ...containerConfig(spec, '    ', 16)];
 }
 
+const VOLUME_TYPES: Record<string, (v: Json) => string[]> = {
+  persistentVolumeClaim: (v) => ['PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)', `ClaimName:  ${v.claimName}`, `ReadOnly:   ${Boolean(v.readOnly)}`],
+  configMap: (v) => ['ConfigMap (a volume populated by a ConfigMap)', `Name:       ${v.name}`, `Optional:   ${Boolean(v.optional)}`],
+  secret: (v) => ['Secret (a volume populated by a Secret)', `SecretName: ${v.secretName}`, `Optional:   ${Boolean(v.optional)}`],
+  hostPath: (v) => ['HostPath (bare host directory volume)', `Path:          ${v.path}`, `HostPathType:  ${v.type ?? ''}`],
+};
+function volumeLines(volumes: Json[] | undefined, pre = ''): string[] {
+  if (!volumes?.length) return [];
+  return [
+    `${pre}Volumes:`,
+    ...volumes.flatMap((v) => {
+      const type = Object.keys(VOLUME_TYPES).find((t) => v[t]);
+      const [title, ...rest] = type ? VOLUME_TYPES[type]!(v[type]) : ["EmptyDir (a temporary directory that shares a pod's lifetime)", 'Medium:     ', 'SizeLimit:  <unset>'];
+      return [`${pre}  ${v.name}:`, `${pre}    Type:       ${title}`, ...rest.map((l) => `${pre}    ${l}`)];
+    }),
+  ];
+}
+/** Plantilla de Pod, como la enseña `describe` en los objetos que crean Pods. */
+function templateLines(template: Json): string[] {
+  return [
+    'Pod Template:', `  Labels:  ${selectorText(template.metadata?.labels)}`, '  Containers:',
+    ...(template.spec.containers as Json[]).flatMap((c) => [`   ${c.name}:`, `    Image:       ${c.image}`, ...containerTemplate(c, '    ', 13), ...containerConfig(c, '    ', 13)]),
+    ...volumeLines(template.spec.volumes, '  '),
+  ];
+}
+const phaseCount = (s: K8sState, o: Obj): string => {
+  const phases = ownPods(s, o).map((p) => viewPod(s, p).phase);
+  const n = (x: string) => phases.filter((p) => p === x).length;
+  return `${n('Running')} Running / ${n('Pending')} Waiting / ${n('Succeeded')} Succeeded / ${n('Failed')} Failed`;
+};
+
 const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
   Pod(s, o) {
     const rt = s.rt[o.metadata.uid]!;
@@ -256,7 +372,7 @@ const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
       ...(init.length ? ['Init Containers:', ...init.flatMap((c) => describeContainer(o, c))] : []),
       'Containers:', ...rt.containers.filter((c) => !c.init).flatMap((c) => describeContainer(o, c)),
       'Conditions:', '  Type              Status', `  PodScheduled      ${rt.scheduledAt === undefined && !rt.fixed ? 'False' : 'True'}`, `  Ready             ${podReady(s, o) ? 'True' : 'False'}`,
-      `${pad('QoS Class')}${qosOf(o)}`, `${pad('Node-Selectors')}${selectorText(o.spec.nodeSelector)}`, ...eventLines(s, o),
+      ...volumeLines(o.spec.volumes), `${pad('QoS Class')}${qosOf(o)}`, `${pad('Node-Selectors')}${selectorText(o.spec.nodeSelector)}`, ...eventLines(s, o),
     ];
   },
   Deployment(s, o) {
@@ -270,8 +386,7 @@ const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
       ...mapLines('Labels', o.metadata.labels, w), `${pad('Annotations', w)}${REVISION}: ${o.metadata.annotations?.[REVISION] ?? 1}`, `${pad('Selector', w)}${selectorText(o.spec.selector.matchLabels)}`,
       `${pad('Replicas', w)}${r.desired} desired | ${r.updated} updated | ${r.total} total | ${r.available} available | ${r.total - r.available} unavailable`,
       `${pad('StrategyType', w)}${o.spec.strategy?.type ?? 'RollingUpdate'}`, ...(o.spec.strategy?.type === 'Recreate' ? [] : [`RollingUpdateStrategy:  ${o.spec.strategy?.rollingUpdate?.maxUnavailable ?? '25%'} max unavailable, ${o.spec.strategy?.rollingUpdate?.maxSurge ?? '25%'} max surge`]),
-      'Pod Template:', `  Labels:  ${selectorText(o.spec.template.metadata?.labels)}`, '  Containers:',
-      ...(o.spec.template.spec.containers as Json[]).flatMap((c) => [`   ${c.name}:`, `    Image:       ${c.image}`, ...containerTemplate(c, '    ', 13), ...containerConfig(c, '    ', 13)]),
+      ...templateLines(o.spec.template),
       `OldReplicaSets:  ${old.length ? old.map(rsText).join(', ') : '<none>'}`, `NewReplicaSet:   ${cur ? rsText(cur) : '<none>'}`, ...eventLines(s, o),
     ];
   },
@@ -297,6 +412,56 @@ const DESCRIBE: Record<string, (s: K8sState, o: Obj) => string[]> = {
       'Allocated resources:', ...formatTable(['  Resource', 'Requests'], [['  cpu', `${Math.round(u.cpu * 1000)}m (${Math.round((u.cpu / quantity(n.cpu)!) * 100)}%)`], ['  memory', `${mi(u.memory)} (${Math.round((u.memory / quantity(n.memory)!) * 100)}%)`]]),
     ];
   },
+  StatefulSet(s, o) {
+    const m = memberStatus(s, o);
+    const claims = (o.spec.volumeClaimTemplates ?? []) as Json[];
+    return [
+      `${pad('Name')}${o.metadata.name}`, `${pad('Namespace')}${o.metadata.namespace}`, `${pad('CreationTimestamp', 20)}${timestamp(o.metadata.created)}`, `${pad('Selector')}${selectorText(o.spec.selector.matchLabels)}`, ...mapLines('Labels', o.metadata.labels), ...mapLines('Annotations', o.metadata.annotations),
+      `${pad('Replicas')}${m.desired} desired | ${m.total} total`, `${pad('Update Strategy')}${o.spec.updateStrategy?.type ?? 'RollingUpdate'}`, `${pad('Pods Status')}${phaseCount(s, o)}`, ...templateLines(o.spec.template),
+      claims.length ? 'Volume Claims:' : 'Volume Claims:  <none>', ...claims.flatMap((t) => [`  Name:          ${t.metadata.name}`, `  StorageClass:  ${t.spec.storageClassName ?? ''}`, `  Capacity:      ${t.spec.resources.requests.storage}`, `  Access Modes:  [${t.spec.accessModes.join(' ')}]`]), ...eventLines(s, o),
+    ];
+  },
+  DaemonSet(s, o) {
+    const m = memberStatus(s, o);
+    return [
+      `${pad('Name', 16)}${o.metadata.name}`, `${pad('Namespace', 16)}${o.metadata.namespace}`, `${pad('Selector', 16)}${selectorText(o.spec.selector.matchLabels)}`, `${pad('Node-Selector', 16)}${selectorText(o.spec.template.spec.nodeSelector)}`, ...mapLines('Labels', o.metadata.labels, 16), ...mapLines('Annotations', o.metadata.annotations, 16),
+      `Desired Number of Nodes Scheduled: ${m.desired}`, `Current Number of Nodes Scheduled: ${m.total}`, `Number of Nodes Scheduled with Up-to-date Pods: ${m.updated}`, `Number of Nodes Scheduled with Available Pods: ${m.ready}`, `${pad('Pods Status', 14)}${phaseCount(s, o)}`, ...templateLines(o.spec.template), ...eventLines(s, o),
+    ];
+  },
+  Job(s, o) {
+    const j = jobStatus(s, o);
+    const owner = byUid(s, o.metadata.owner);
+    return [
+      `${pad('Name')}${o.metadata.name}`, `${pad('Namespace')}${o.metadata.namespace}`, `${pad('Selector')}batch.kubernetes.io/controller-uid=${o.metadata.uid}`, ...mapLines('Labels', o.metadata.labels), ...mapLines('Annotations', o.metadata.annotations), ...(owner ? [`${pad('Controlled By')}${owner.kind}/${owner.metadata.name}`] : []),
+      `${pad('Parallelism')}${o.spec.parallelism ?? 1}`, `${pad('Completions')}${o.spec.completions ?? 1}`, `${pad('Backoff Limit')}${o.spec.backoffLimit ?? 6}`, `${pad('Start Time')}${timestamp(j.rt.start)}`, ...(j.rt.outcome === 'Complete' ? [`${pad('Completed At')}${timestamp(j.rt.end!)}`, `${pad('Duration')}${jobDuration(s, o)}`] : []),
+      `${pad('Pods Statuses')}${j.active} Active / ${j.succeeded} Succeeded / ${j.failed} Failed`, ...templateLines(o.spec.template), ...eventLines(s, o),
+    ];
+  },
+  CronJob(s, o) {
+    const last = lastSchedule(s, o);
+    const w = 31;
+    return [
+      `${pad('Name', w)}${o.metadata.name}`, `${pad('Namespace', w)}${o.metadata.namespace}`, ...mapLines('Labels', o.metadata.labels, w), ...mapLines('Annotations', o.metadata.annotations, w), `${pad('Schedule', w)}${o.spec.schedule}`, `${pad('Time Zone', w)}${o.spec.timeZone ?? '<unset>'}`, `${pad('Concurrency Policy', w)}${o.spec.concurrencyPolicy ?? 'Allow'}`, `${pad('Suspend', w)}${o.spec.suspend ? 'True' : 'False'}`,
+      `${pad('Successful Job History Limit', w)}${o.spec.successfulJobsHistoryLimit ?? 3}`, `${pad('Failed Job History Limit', w)}${o.spec.failedJobsHistoryLimit ?? 1}`, ...templateLines(o.spec.jobTemplate.spec.template), `${pad('Last Schedule Time', w)}${last === undefined ? '<unset>' : timestamp(last)}`, `${pad('Active Jobs', w)}${activeJobs(s, o).map((j) => j.metadata.name).join(', ') || '<none>'}`, ...eventLines(s, o),
+    ];
+  },
+  PersistentVolumeClaim(s, o) {
+    const pv = volumeOf(s, o);
+    const pods = list(s, 'Pod', o.metadata.namespace).filter((p) => claimNames(p).includes(o.metadata.name)).map((p) => p.metadata.name);
+    const w = 15;
+    return [
+      `${pad('Name', w)}${o.metadata.name}`, `${pad('Namespace', w)}${o.metadata.namespace}`, `${pad('StorageClass', w)}${o.spec.storageClassName ?? ''}`, `${pad('Status', w)}${o.metadata.deleting ? `Terminating (in use by ${usersOf(s, o).length} pod)` : claimStatus(s, o)}`, `${pad('Volume', w)}${o.spec.volumeName ?? ''}`, ...mapLines('Labels', o.metadata.labels, w), ...mapLines('Annotations', o.metadata.annotations, w), `${pad('Finalizers', w)}[kubernetes.io/pvc-protection]`,
+      `${pad('Capacity', w)}${pv?.spec.capacity.storage ?? ''}`, `${pad('Access Modes', w)}${pv ? modesText(pv.spec.accessModes) : ''}`, `${pad('VolumeMode', w)}${o.spec.volumeMode ?? 'Filesystem'}`, ...(pods.length ? pods.map((p, i) => `${i ? ' '.repeat(w) : pad('Used By', w)}${p}`) : [`${pad('Used By', w)}<none>`]), ...eventLines(s, o),
+    ];
+  },
+  PersistentVolume(s, o) {
+    const w = 17;
+    return [
+      `${pad('Name', w)}${o.metadata.name}`, ...mapLines('Labels', o.metadata.labels, w), ...mapLines('Annotations', o.metadata.annotations, w), `${pad('StorageClass', w)}${o.spec.storageClassName ?? ''}`, `${pad('Status', w)}${volumePhase(s, o)}`, `${pad('Claim', w)}${o.spec.claimRef ? `${o.spec.claimRef.namespace}/${o.spec.claimRef.name}` : ''}`, `${pad('Reclaim Policy', w)}${o.spec.persistentVolumeReclaimPolicy ?? 'Retain'}`, `${pad('Access Modes', w)}${modesText(o.spec.accessModes)}`, `${pad('VolumeMode', w)}${o.spec.volumeMode ?? 'Filesystem'}`, `${pad('Capacity', w)}${o.spec.capacity?.storage ?? ''}`,
+      ...eventLines(s, o),
+    ];
+  },
+  StorageClass: (s, o) => [`${pad('Name', 23)}${o.metadata.name}`, `${pad('IsDefaultClass', 23)}${isDefaultClass(o) ? 'Yes' : 'No'}`, `${pad('Provisioner', 23)}${o.provisioner}`, `${pad('Parameters', 23)}<none>`, `${pad('AllowVolumeExpansion', 23)}${o.allowVolumeExpansion ? 'True' : '<unset>'}`, `${pad('ReclaimPolicy', 23)}${o.reclaimPolicy ?? 'Delete'}`, `${pad('VolumeBindingMode', 23)}${o.volumeBindingMode ?? 'Immediate'}`, ...eventLines(s, o)],
   ReplicaSet(s, o) {
     const pods = podsOf(s, o);
     return [`${pad('Name', 14)}${o.metadata.name}`, `${pad('Namespace', 14)}${o.metadata.namespace}`, `${pad('Selector', 14)}${selectorText(o.spec.selector.matchLabels)}`, ...mapLines('Labels', o.metadata.labels, 14), `${pad('Controlled By', 15)}Deployment/${byUid(s, o.metadata.owner)?.metadata.name ?? '<none>'}`, `${pad('Replicas', 14)}${pods.length} current / ${o.spec.replicas} desired`, ...eventLines(s, o)];

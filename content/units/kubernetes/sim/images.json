@@ -11,6 +11,7 @@
       "tools": [
         "curl"
       ],
+      "docRoot": "/usr/share/nginx/html",
       "http": {
         "/": "<h1>Welcome to nginx!</h1>"
       },
@@ -35,6 +36,7 @@
       "tools": [
         "curl"
       ],
+      "docRoot": "/usr/share/nginx/html",
       "http": {
         "/": "<h1>Welcome to nginx!</h1>"
       },
@@ -59,6 +61,7 @@
       "tools": [
         "curl"
       ],
+      "docRoot": "/usr/share/nginx/html",
       "http": {
         "/": "<h1>Welcome to nginx!</h1>"
       },
@@ -81,8 +84,12 @@
       "uid": 0,
       "shell": "bash",
       "tools": [],
+      "docRoot": "/usr/local/apache2/htdocs",
       "http": {
         "/": "<html><body><h1>It works!</h1></body></html>"
+      },
+      "files": {
+        "/usr/local/apache2/htdocs/index.html": "<html><body><h1>It works!</h1></body></html>\n"
       },
       "logs": [
         "AH00094: Command line: 'httpd -D FOREGROUND'"
@@ -96,7 +103,9 @@
       "os": "debian",
       "uid": 999,
       "shell": "bash",
-      "tools": [],
+      "tools": [
+        "redis-cli"
+      ],
       "logs": [
         "* Ready to accept connections tcp"
       ]
@@ -292,6 +301,50 @@
       },
       "logs": [],
       "startLogs": []
+    },
+    {
+      "ref": "ghcr.io/acme/agente-logs:1.0",
+      "port": null,
+      "memoryMB": 18,
+      "cpuM": 5,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": null,
+      "logs": [
+        "Agente de logs en marcha",
+        "Leyendo /var/log/syslog y /var/log/kubelet.log"
+      ]
+    },
+    {
+      "ref": "ghcr.io/acme/copias:1.0",
+      "port": null,
+      "memoryMB": 40,
+      "cpuM": 20,
+      "os": "alpine",
+      "uid": 1000,
+      "shell": "sh",
+      "tools": [
+        "wget"
+      ],
+      "http": null,
+      "logs": [
+        "API escuchando en :3000"
+      ],
+      "startLogs": [
+        "Iniciando la copia de seguridad..."
+      ],
+      "oneshot": {
+        "seconds": 5,
+        "code": 0,
+        "logs": [
+          "Exportadas 128 tablas (42 MB)",
+          "Copia completada"
+        ]
+      }
     }
   ]
 }

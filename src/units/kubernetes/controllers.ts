@@ -1,7 +1,9 @@
 /** Controladores (kubernetes-spec §4.5): acercan lo que hay a lo declarado. Se ejecutan tras cada comando y con cada segundo del reloj. */
 import { nextInt } from '@core/sim';
-import { newPodRt, stepPod } from './kubelet';
-import { podReady } from './net';
+import { createPod, stepPod } from './kubelet';
+import { podFinished, podReady } from './net';
+import { claims, provisionPending, volumesForScheduling } from './storage';
+import { cronJobs, daemonSets, jobs, selectsNode, statefulSets, untolerated } from './workloads';
 import { addObj, byUid, clone, find, list, matches, ownedBy, quantity, record, removeObj, suffix, templateHash, type Json, type K8sState, type Obj } from './state';
 
 export const REVISION = 'deployment.kubernetes.io/revision';
@@ -109,12 +111,6 @@ function deployments(s: K8sState): boolean {
   return changed;
 }
 
-export function createPod(s: K8sState, o: { name: string; namespace: string; labels?: Record<string, string>; annotations?: Record<string, string>; spec: Json; owner?: string }): Obj {
-  const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: o.name, namespace: o.namespace, ...(o.labels ? { labels: o.labels } : {}), ...(o.annotations ? { annotations: o.annotations } : {}), ...(o.owner ? { owner: o.owner } : {}) }, spec: o.spec });
-  s.rt[pod.metadata.uid] = newPodRt(pod);
-  return pod;
-}
-
 function replicaSets(s: K8sState): boolean {
   let changed = false;
   for (const rs of list(s, 'ReplicaSet')) {
@@ -147,17 +143,32 @@ function replicaSets(s: K8sState): boolean {
 const sum = (pod: Obj, what: 'cpu' | 'memory'): number => (pod.spec.containers as Json[]).reduce((n, c) => n + (quantity(c.resources?.requests?.[what] ?? c.resources?.limits?.[what]) ?? 0), 0);
 
 export function nodeUsage(s: K8sState, node: string): { cpu: number; memory: number; pods: Obj[] } {
-  const pods = list(s, 'Pod').filter((p) => p.spec.nodeName === node);
+  const pods = list(s, 'Pod').filter((p) => p.spec.nodeName === node && !podFinished(s, p));
   return { cpu: pods.reduce((n, p) => n + sum(p, 'cpu'), 0), memory: pods.reduce((n, p) => n + sum(p, 'memory'), 0), pods };
 }
 
+function unschedulable(s: K8sState, pod: Obj, message: string): false {
+  if (!s.clusterEvents.some((e) => e.uid === pod.metadata.uid && e.message === message)) record(s, pod, 'Warning', 'FailedScheduling', message, 'default-scheduler');
+  return false;
+}
+
 function schedule(s: K8sState, pod: Obj): boolean {
+  const total = s.nodes.length;
+  const tail = `preemption: 0/${total} nodes are available: ${total} Preemption is not helpful for scheduling.`;
+  const volumes = volumesForScheduling(s, pod);
+  if (volumes.error) return unschedulable(s, pod, `0/${total} nodes are available: ${volumes.error}. ${tail}`);
   const why = new Map<string, number>();
+  const pin = s.rt[pod.metadata.uid]!.pin;
   const fits = s.nodes.filter((n) => {
+    if (pin && n.name !== pin) {
+      why.set("node(s) didn't satisfy plugin(s) [NodeAffinity]", total - 1);
+      return false;
+    }
     const reasons: string[] = [];
-    const taint = n.taints.find((t) => t.effect !== 'PreferNoSchedule' && !((pod.spec.tolerations ?? []) as Json[]).some((x) => (x.key === undefined || x.key === t.key) && (x.operator === 'Exists' || (x.value ?? '') === (t.value ?? '')) && (!x.effect || x.effect === t.effect)));
+    const taint = untolerated(pod.spec, n);
     if (taint) reasons.push(`node(s) had untolerated taint(s)`);
-    else if (pod.spec.nodeSelector && !Object.entries(pod.spec.nodeSelector).every(([k, v]) => n.labels[k] === v)) reasons.push("node(s) didn't match Pod's node affinity/selector");
+    else if (!selectsNode(pod.spec, n)) reasons.push("node(s) didn't match Pod's node affinity/selector");
+    else if (volumes.nodes.some((x) => x !== n.name)) reasons.push("node(s) didn't match PersistentVolume's node affinity");
     else {
       const used = nodeUsage(s, n.name);
       if (used.cpu + sum(pod, 'cpu') > quantity(n.cpu)!) reasons.push('Insufficient cpu');
@@ -168,11 +179,11 @@ function schedule(s: K8sState, pod: Obj): boolean {
   });
   if (!fits.length) {
     const detail = [...why].map(([r, n]) => `${n} ${r}`).join(', ');
-    if (!s.clusterEvents.some((e) => e.kind === 'Pod' && e.name === pod.metadata.name && e.reason === 'FailedScheduling'))
-      record(s, pod, 'Warning', 'FailedScheduling', `0/${s.nodes.length} nodes are available: ${detail}. no new claims to deallocate, preemption: 0/${s.nodes.length} nodes are available: ${s.nodes.length} Preemption is not helpful for scheduling.`, 'default-scheduler');
-    return false;
+    return unschedulable(s, pod, `0/${total} nodes are available: ${detail}. no new claims to deallocate, ${tail}`);
   }
   const best = fits.map((n) => ({ n, count: nodeUsage(s, n.name).pods.filter((p) => !s.rt[p.metadata.uid]?.fixed).length })).sort((a, b) => a.count - b.count)[0]!.n;
+  // Los discos que esperaban a su primer Pod se crean ahora, en el nodo elegido.
+  if (!provisionPending(s, volumes.pending, best.name)) return false;
   pod.spec.nodeName = best.name;
   const rt = s.rt[pod.metadata.uid]!;
   rt.scheduledAt = s.clock;
@@ -205,8 +216,8 @@ export function settle(s: K8sState): void {
   for (let i = 0; i < 50; i++) {
     const a = deployments(s);
     const b = replicaSets(s);
-    const c = scheduler(s);
-    if (!a && !b && !c) return;
+    const rest = [statefulSets, daemonSets, jobs, claims, scheduler].map((step) => step(s));
+    if (!a && !b && !rest.some(Boolean)) return;
   }
   throw new Error('simulador: los controladores no convergen');
 }
@@ -215,6 +226,7 @@ export function advance(s: K8sState, seconds: number): void {
   for (let i = 0; i < seconds; i++) {
     s.clock++;
     for (const p of list(s, 'Pod')) stepPod(s, p);
+    cronJobs(s);
     settle(s);
   }
 }

@@ -1,12 +1,13 @@
 /** `kubectl` simulado (kubernetes-spec §4.6). */
 import { stringify } from 'yaml';
 import { formatTable, normalizePath, type TermLine } from '@core/sim';
-import { applyObject, checkManifest, createObject, deleteObject, KubeError, mutate, notFound, parseManifest, SimError, type Checked } from '../api';
-import { advance, advanceUntil, currentRs, findDeployment, podsOf, replicaSetsOf, revisionOf, rolloutStatus, templateOf } from '../controllers';
+import { applyObject, checkManifest, createObject, deleteObject, KubeError, mutate, notFound, parseManifest, podSpecPath, SimError, type Checked } from '../api';
+import { advance, advanceUntil, currentRs, podsOf, replicaSetsOf, revisionOf, rolloutStatus, templateOf } from '../controllers';
 import { apiVersionOf, fieldsOf, findImage, findKind, isLaterKind, kindOf, kinds, resourceName, typeDoc, type KindDef } from '../data';
 import { podReady, readyEndpoints } from '../net';
 import { clone, emit, encode64, errLines, fail, find, list, ok, out, parseSelector, sim, simFail, type ContainerRt, type Json, type K8sState, type Obj, type Out } from '../state';
 import { describe, findObject, objectsOf, render, table, viewPod } from '../view';
+import { memberStatus, ownPods, revisionName } from '../workloads';
 import { contextFor, execArgv, execLine } from './container';
 
 // ------------------------------------------------------------------ opciones
@@ -16,7 +17,7 @@ const VALUE: Record<string, string> = {
   '--namespace': 'namespace', '--output': 'output', '--selector': 'selector', '--filename': 'filename', '--container': 'container', '--patch': 'patch', '--type': 'type',
   '--image': 'image', '--replicas': 'replicas', '--port': 'port', '--target-port': 'target-port', '--name': 'name', '--env': 'env', '--labels': 'labels', '--restart': 'restart',
   '--from-literal': 'from-literal', '--from-file': 'from-file', '--sort-by': 'sort-by', '--tail': 'tail', '--timeout': 'timeout', '--to-revision': 'to-revision', '--for': 'for',
-  '--requests': 'requests', '--limits': 'limits', '--containers': 'containers', '--from': 'from', '--field-selector': 'field-selector', '--grace-period': 'grace-period', '--since': 'since', '--context': 'context', '--command-timeout': 'x', '--tcp': 'tcp', '--user': 'user', '--cluster': 'cluster', '--revision': 'revision', '--node-port': 'node-port', '--protocol': 'protocol',
+  '--requests': 'requests', '--limits': 'limits', '--containers': 'containers', '--from': 'from', '--field-selector': 'field-selector', '--grace-period': 'grace-period', '--since': 'since', '--context': 'context', '--command-timeout': 'x', '--tcp': 'tcp', '--user': 'user', '--cluster': 'cluster', '--revision': 'revision', '--node-port': 'node-port', '--protocol': 'protocol', '--schedule': 'schedule',
 };
 const BOOL: Record<string, string> = {
   '-A': 'all-namespaces', '--all-namespaces': 'all-namespaces', '-w': 'watch', '--watch': 'watch', '--show-labels': 'show-labels', '--overwrite': 'overwrite', '--previous': 'previous', '-i': 'stdin', '-t': 'tty', '--stdin': 'stdin', '--tty': 'tty',
@@ -101,7 +102,7 @@ function kindFor(token: string): KindDef {
   throw new KubeError(`error: the server doesn't have a resource type "${token}"`);
 }
 
-const ALL = ['Pod', 'Service', 'Deployment', 'ReplicaSet'];
+const ALL = ['Pod', 'Service', 'DaemonSet', 'Deployment', 'ReplicaSet', 'StatefulSet', 'CronJob', 'Job'];
 
 interface Target {
   kind: KindDef;
@@ -117,7 +118,7 @@ function targets(pos: string[], verb: string): Target[] {
       if (!name) throw new KubeError('error: there is no need to specify a resource type as a separate argument when passing arguments in resource/name form (e.g. \'kubectl get resource/<resource_name>\' instead of \'kubectl get resource resource/<resource_name>\'');
       return { kind: kindFor(t!), name };
     });
-  const types = pos[0] === 'all' ? ALL.map((k) => kindOf(k)!) : pos[0]!.split(',').filter(Boolean).map(kindFor);
+  const types = pos[0]!.split(',').filter(Boolean).flatMap((t) => (t === 'all' ? ALL.map((k) => kindOf(k)!) : [kindFor(t)]));
   const names = pos.slice(1);
   return names.length ? types.flatMap((kind) => names.map((name) => ({ kind, name }))) : types.map((kind) => ({ kind }));
 }
@@ -245,7 +246,7 @@ function get(c: Ctx): Out {
   const lines = [...first.lines];
   const kind = groups[0]!.kind;
   let prev = new Map(groups[0]!.objs.map((o) => [o.metadata.uid, '']));
-  const key = (row: string) => row.replace(/\s+\(\S+ ago\)/, '').replace(/\s+\S+$/, '');
+  const key = (row: string) => row.replace(/\s+\(\S+ ago\)/, '').replace(kind.kind === 'Job' ? /(\s+\S+){2}$/ : /\s+\S+$/, '').replace(/\s+/g, ' ');
   for (let i = 0; i < 60; i++) {
     advance(s, 1);
     const objs = select(c, { kind, ...(a.pos[1] ? { name: a.pos[1] } : {}) });
@@ -362,6 +363,8 @@ function submit(c: Ctx, doc: Json, verb = 'created'): Out {
   return ok(`${label(checked.obj)} ${verb}${dryText(a)}`);
 }
 
+const taskSpec = (name: string, image: string, command: string[] | undefined, restartPolicy: string): Json => ({ containers: [{ ...(command?.length ? { command } : {}), image, name }], restartPolicy });
+
 function deploymentDoc(name: string, image: string, replicas: number): Json {
   return { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name, labels: { app: name } }, spec: { replicas, selector: { matchLabels: { app: name } }, template: { metadata: { labels: { app: name } }, spec: { containers: [{ name: image.split('/').pop()!.split(/[:@]/)[0], image }] } } } };
 }
@@ -419,8 +422,36 @@ function create(c: Ctx): Out {
       if (!ports.length) return fail('error: at least one tcp port specifier must be provided');
       return submit(c, { apiVersion: 'v1', kind: 'Service', metadata: { name, labels: { app: name } }, spec: { type: sub, selector: { app: name }, ports } });
     }
+    case 'job': {
+      const name = need(names[0]);
+      const from = one(a, 'from');
+      const image = one(a, 'image');
+      if (from) {
+        if (image) return fail('error: either --image or --from must be specified');
+        const [t, cronName] = from.split('/');
+        if (!cronName || findKind(t!)?.kind !== 'CronJob') return fail('error: from must be an existing cronjob');
+        const cron = find(s, 'CronJob', ns, cronName);
+        if (!cron) throw notFound(kindOf('CronJob')!, cronName);
+        const tpl = cron.spec.jobTemplate;
+        const r = submit(c, { apiVersion: 'batch/v1', kind: 'Job', metadata: { name, annotations: { ...tpl.metadata?.annotations, 'cronjob.kubernetes.io/instantiate': 'manual' }, ...(tpl.metadata?.labels ? { labels: tpl.metadata.labels } : {}) }, spec: clone(tpl.spec) });
+        const job = find(s, 'Job', ns, name);
+        if (job && !a.flags.has('dry-run')) job.metadata.owner = cron.metadata.uid;
+        return r;
+      }
+      if (!image) return fail('error: either --image or --from must be specified');
+      return submit(c, { apiVersion: 'batch/v1', kind: 'Job', metadata: { name }, spec: { template: { spec: taskSpec(name, image, a.rest, one(a, 'restart') ?? 'Never') } } });
+    }
+    case 'cronjob':
+    case 'cj': {
+      const name = need(names[0]);
+      const image = one(a, 'image');
+      const schedule = one(a, 'schedule');
+      const missing = [!image && '"image"', !schedule && '"schedule"'].filter(Boolean);
+      if (missing.length) return fail(`error: required flag(s) ${missing.join(', ')} not set`);
+      return submit(c, { apiVersion: 'batch/v1', kind: 'CronJob', metadata: { name }, spec: { jobTemplate: { metadata: { name }, spec: { template: { spec: taskSpec(name, image!, a.rest, one(a, 'restart') ?? 'OnFailure') } } }, schedule } });
+    }
     default:
-      if (isLaterKind(type) || ['role', 'rolebinding', 'clusterrole', 'clusterrolebinding', 'serviceaccount', 'token', 'job', 'cronjob', 'ingress', 'quota', 'poddisruptionbudget'].includes(type)) return simFail(`create ${type} llega en un módulo posterior.`);
+      if (isLaterKind(type) || ['role', 'rolebinding', 'clusterrole', 'clusterrolebinding', 'serviceaccount', 'token', 'ingress', 'quota', 'poddisruptionbudget'].includes(type)) return simFail(`create ${type} llega en un módulo posterior.`);
       return fail(`error: unknown command "${type}"\nSee 'kubectl create -h' for help and examples`);
   }
 }
@@ -452,13 +483,16 @@ function del(c: Ctx): Out {
   } else objs = selectAll(c, 'delete');
   if (!objs.length) return { lines: [...lines, ...out('No resources found')], code };
   if (on(a, 'force')) lines.push({ text: 'Warning: Immediate deletion does not wait for confirmation that the running resource has been terminated. The resource may continue to run on the cluster indefinitely.', kind: 'warn' });
+  const waiting: string[] = [];
   for (const o of objs) {
     const k = kindOf(o.kind)!;
     if (['Node', 'Event', 'Endpoints', 'EndpointSlice'].includes(o.kind)) return simFail(`borrar ${k.plural} no está disponible en este lab.`);
     if (!s.objs.includes(o)) continue;
     if (!a.flags.has('dry-run')) deleteObject(s, o);
+    if (o.metadata.deleting) waiting.push(`${k.singular}/${o.metadata.name}`);
     lines.push(...out(`${resourceName(k)} "${o.metadata.name}" ${on(a, 'force') ? 'force ' : ''}deleted${k.namespaced ? ` from ${o.metadata.namespace} namespace` : ''}${dryText(a)}`));
   }
+  if (waiting.length) lines.push(sim(`${waiting.join(', ')} sigue en Terminating porque un Pod lo está usando. En la terminal real, kubectl se quedaría esperando aquí.`));
   return { lines, code };
 }
 
@@ -472,7 +506,7 @@ function podFor(c: Ctx, ref: string): Obj {
   const o = findObject(s, k, ns, name!);
   if (!o) throw notFound(k, name!);
   if (k.kind === 'Pod') return o;
-  const pods = k.kind === 'Deployment' ? replicaSetsOf(s, o).flatMap((r) => podsOf(s, r)) : k.kind === 'ReplicaSet' ? podsOf(s, o) : k.kind === 'Service' ? readyEndpoints(s, o).map((e) => e.pod) : [];
+  const pods = k.kind === 'Deployment' ? replicaSetsOf(s, o).flatMap((r) => podsOf(s, r)) : k.kind === 'ReplicaSet' ? podsOf(s, o) : k.kind === 'Service' ? readyEndpoints(s, o).map((e) => e.pod) : ownPods(s, o);
   const pod = pods.find((p) => podReady(s, p)) ?? pods[0];
   if (!pod) throw new KubeError(`error: timed out waiting for the condition`);
   return pod;
@@ -499,9 +533,9 @@ function logs(c: Ctx): Out {
   else {
     const ref = a.pos.length > 1 && findKind(a.pos[0]!) ? `${a.pos[0]}/${a.pos[1]}` : a.pos[0]!;
     pods = [podFor(c, ref)];
-    if (ref.includes('/') && kindFor(ref.split('/')[0]!).kind === 'Deployment') {
-      const d = findDeployment(s, c.ns, ref.split('/')[1]!)!;
-      const n = replicaSetsOf(s, d).flatMap((r) => podsOf(s, r)).length;
+    const owner = ref.includes('/') ? find(s, kindFor(ref.split('/')[0]!).kind, c.ns, ref.split('/')[1]!) : undefined;
+    if (owner && owner.kind !== 'Pod') {
+      const n = owner.kind === 'Deployment' ? replicaSetsOf(s, owner).flatMap((r) => podsOf(s, r)).length : ownPods(s, owner).length;
       if (n > 1) pre.push({ text: `Found ${n} pods, using pod/${pods[0]!.metadata.name}`, kind: 'dim' });
     }
   }
@@ -620,12 +654,7 @@ function runPod(c: Ctx): Out {
 
 // ------------------------------------------------------------------ cambios sobre lo que ya existe
 
-const templateOwner = (o: Obj, what: string): Json => {
-  if (o.kind === 'Deployment') return 'deployment';
-  if (o.kind === 'Pod') return 'pod';
-  throw new KubeError(`error: ${what} is not supported for ${kindOf(o.kind)!.plural}`);
-};
-const containersIn = (o: Obj, body: Json): Json[] => (o.kind === 'Pod' ? body.spec.containers : body.spec.template.spec.containers);
+const containersIn = (o: Obj, body: Json): Json[] => podSpecPath(o.kind)!.split('.').reduce((v: Json, k) => v[k], body).containers;
 
 function setCmd(c: Ctx): Out {
   const { s, a } = c;
@@ -639,7 +668,7 @@ function setCmd(c: Ctx): Out {
   const objs = selectAll({ ...c, a: { ...a, pos: refs } }, 'set');
   const lines: TermLine[] = [];
   for (const o of objs) {
-    templateOwner(o, `set ${what}`);
+    if (!podSpecPath(o.kind)) throw new KubeError(`error: set ${what} is not supported for ${kindOf(o.kind)!.plural}`);
     if (what === 'env' && on(a, 'list')) {
       for (const ct of containersIn(o, o)) lines.push(...out(`# ${label(o)}, container ${ct.name}`, ...((ct.env ?? []) as Json[]).map((e) => `${e.name}=${e.value ?? ''}`)));
       continue;
@@ -699,7 +728,7 @@ function scale(c: Ctx): Out {
   const lines: TermLine[] = [];
   for (const o of selectAll(c, 'scale')) {
     if (o.kind === 'ReplicaSet') return simFail('escala el Deployment: el ReplicaSet lo gestiona él y desharía el cambio.');
-    if (o.kind !== 'Deployment') return fail(`Error from server (NotFound): the server could not find the requested resource`);
+    if (!['Deployment', 'StatefulSet'].includes(o.kind)) return fail('Error from server (NotFound): the server could not find the requested resource');
     o.spec.replicas = Number(n);
     lines.push(...out(`${label(o)} scaled`));
   }
@@ -806,6 +835,44 @@ function waitingText(name: string, r: ReturnType<typeof rolloutStatus>): string 
   return `Waiting for deployment "${name}" rollout to finish: ${r.updatedAvailable} of ${r.desired} updated replicas are available...`;
 }
 
+/** `rollout` de StatefulSet y DaemonSet: `status` y `restart`. */
+function memberRollout({ s, a }: Ctx, o: Obj, sub: string): Out {
+  const name = o.metadata.name;
+  if (sub === 'restart') {
+    restartPods(s, o);
+    return ok(`${label(o)} restarted`);
+  }
+  if (sub !== 'status') return simFail(`rollout ${sub} solo está disponible para Deployments en este lab.`);
+  const waiting = (): string | undefined => {
+    const m = memberStatus(s, o);
+    if (o.kind === 'DaemonSet') {
+      if (m.updated < m.desired) return `Waiting for daemon set "${name}" rollout to finish: ${m.updated} out of ${m.desired} new pods have been updated...`;
+      return m.ready < m.desired ? `Waiting for daemon set "${name}" rollout to finish: ${m.ready} of ${m.desired} updated pods are available...` : undefined;
+    }
+    if (m.ready < m.desired) return `Waiting for ${m.desired - m.ready} pods to be ready...`;
+    return m.updated < m.desired ? `waiting for statefulset rolling update to complete ${m.updated} pods at revision ${revisionName(o)}...` : undefined;
+  };
+  const lines: TermLine[] = [];
+  let prev: string | undefined;
+  const limit = seconds(one(a, 'timeout'));
+  const done = advanceUntil(s, () => {
+    const text = waiting();
+    if (text && text !== prev) lines.push(...out(text));
+    prev = text;
+    return !text;
+  }, limit ?? 180);
+  emit(s, `rollout:${name}:${done ? 'complete' : 'timeout'}`);
+  if (done) return { lines: [...lines, ...out(o.kind === 'DaemonSet' ? `daemon set "${name}" successfully rolled out` : `partitioned roll out complete: ${memberStatus(s, o).updated} new pods have been updated...`)], code: 0 };
+  return { lines: [...lines, ...(limit === undefined ? [sim('han pasado 3 minutos y no avanza. En la terminal real saldrías con Ctrl+C: mira qué le pasa al Pod que falta.')] : errLines('error: timed out waiting for the condition'))], code: 1 };
+}
+
+function restartPods(s: K8sState, o: Obj): void {
+  const meta = (o.spec.template.metadata ??= {});
+  meta.annotations = { ...meta.annotations, 'kubectl.kubernetes.io/restartedAt': `2026-12-14T09:00:${s.clock}` };
+  o.metadata.generation++;
+  emit(s, `restart:${o.metadata.name}`);
+}
+
 function rollout(c: Ctx): Out {
   const { s, a } = c;
   const [sub, ...pos] = a.pos;
@@ -813,6 +880,12 @@ function rollout(c: Ctx): Out {
   const objs = selectAll({ ...c, a: { ...a, pos } }, 'rollout');
   const lines: TermLine[] = [];
   for (const d of objs) {
+    if (d.kind === 'StatefulSet' || d.kind === 'DaemonSet') {
+      const r = memberRollout(c, d, sub);
+      lines.push(...r.lines);
+      if (r.code) return { lines, code: r.code };
+      continue;
+    }
     if (d.kind !== 'Deployment') return fail(`error: no ${sub === 'status' ? 'status viewer' : sub === 'history' ? 'history viewer' : 'rollbacker'} has been implemented for ${d.apiVersion}, Kind=${d.kind}`);
     const name = d.metadata.name;
     const sets = replicaSetsOf(s, d);
@@ -856,9 +929,7 @@ function rollout(c: Ctx): Out {
       emit(s, `undo:${name}`);
       lines.push(...out(`deployment.apps/${name} rolled back`));
     } else if (sub === 'restart') {
-      d.spec.template.metadata.annotations = { ...d.spec.template.metadata.annotations, 'kubectl.kubernetes.io/restartedAt': `2026-12-14T09:00:${s.clock}` };
-      d.metadata.generation++;
-      emit(s, `restart:${name}`);
+      restartPods(s, d);
       lines.push(...out(`deployment.apps/${name} restarted`));
     } else {
       d.spec.paused = sub === 'pause' ? true : undefined;

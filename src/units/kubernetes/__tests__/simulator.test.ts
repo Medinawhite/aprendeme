@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { list, type K8sState } from '../state';
 import { kubernetesSimulator as sim } from '../index';
+import { isDue } from '../workloads';
 
 const deployment = (name: string, image: string, replicas = 1, extra = ''): string =>
   `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ${name}\nspec:\n  replicas: ${replicas}\n  selector:\n    matchLabels:\n      app: ${name}\n  template:\n    metadata:\n      labels:\n        app: ${name}\n    spec:\n      containers:\n        - name: ${name}\n          image: ${image}\n${extra}`;
@@ -152,6 +153,121 @@ describe('red', () => {
   });
 });
 
+describe('volúmenes y almacenamiento', () => {
+  const pvc = (name: string, extra = '', mode = 'ReadWriteOnce', size = '1Gi') => `apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: ${name}\nspec:\n${extra}  accessModes: [${mode}]\n  resources:\n    requests:\n      storage: ${size}\n`;
+  const uses = (name: string, volume: string) => `apiVersion: v1\nkind: Pod\nmetadata:\n  name: ${name}\nspec:\n  volumes:\n    - name: v\n${volume}  containers:\n    - name: c\n      image: ghcr.io/acme/herramientas:1.0\n      volumeMounts:\n        - name: v\n          mountPath: /datos\n`;
+  const claim = (name: string) => `      persistentVolumeClaim:\n        claimName: ${name}\n`;
+
+  it('un emptyDir se pierde con el Pod y un PVC no', () => {
+    const { sh } = lab(null, { 'p.yaml': pvc('d'), 'a.yaml': uses('a', claim('d')), 'b.yaml': uses('b', '      emptyDir: {}\n') });
+    sh('kubectl apply -f .');
+    sh('kubectl get pods');
+    for (const p of ['a', 'b']) sh(`kubectl exec ${p} -- sh -c 'echo hola > /datos/x'`);
+    expect(sh('kubectl exec b -- cat /datos/x')).toBe('hola');
+    sh('kubectl delete pod a b');
+    sh('kubectl apply -f .');
+    sh('kubectl get pods');
+    expect(sh('kubectl exec a -- cat /datos/x')).toBe('hola');
+    expect(sh('kubectl exec b -- cat /datos/x')).toContain('No such file or directory');
+  });
+  it('lo que no está en un volumen se pierde al reiniciar el contenedor', () => {
+    const { state, sh } = lab({ manifests: [uses('a', '      emptyDir: {}\n')] });
+    sh("kubectl exec a -- sh -c 'echo 1 > /tmp/x; echo 1 > /datos/x'");
+    const c = Object.values(state.rt).find((r) => !r.fixed)!.containers[0]!;
+    c.death = { at: 0, code: 1, reason: 'Error', logs: [] };
+    sh('kubectl get pods');
+    sh('kubectl get pods');
+    expect(sh('kubectl exec a -- ls /tmp')).toBe('');
+    expect(sh('kubectl exec a -- ls /datos')).toBe('x');
+  });
+  it('WaitForFirstConsumer espera al Pod, y una clase que no existe no espera a nadie', () => {
+    const { sh } = lab(null, { 'p.yaml': pvc('d'), 'a.yaml': uses('a', claim('d')), 'gp3.yaml': pvc('g', '  storageClassName: gp3\n') });
+    sh('kubectl apply -f p.yaml -f gp3.yaml');
+    expect(sh('kubectl describe pvc d')).toContain('waiting for first consumer to be created before binding');
+    expect(sh('kubectl describe pvc g')).toContain('storageclass.storage.k8s.io "gp3" not found');
+    sh('kubectl apply -f a.yaml');
+    expect(sh('kubectl get pvc')).toMatch(/d +Bound[\s\S]*g +Pending/);
+    expect(sh('kubectl get pv')).toMatch(/RWO +Delete +Bound +default\/d +standard/);
+  });
+  it('un PVC no cambia de clase, no encoge y no se borra mientras se usa', () => {
+    const { sh } = lab({ manifests: [pvc('d') + '---\n' + uses('a', claim('d'))] }, { 'c.yaml': pvc('d', '  storageClassName: gp3\n'), 's.yaml': pvc('d', '', 'ReadWriteOnce', '500Mi') });
+    expect(sh('kubectl apply -f c.yaml')).toContain('spec is immutable after creation except resources.requests');
+    expect(sh('kubectl apply -f s.yaml')).toContain('field can not be less than previous value');
+    sh('kubectl delete pvc d');
+    expect(sh('kubectl get pvc')).toContain('Terminating');
+    sh('kubectl delete pod a');
+    expect(sh('kubectl get pvc')).toContain('No resources found');
+    expect(sh('kubectl get pv')).toContain('No resources found');
+  });
+  it('nginx sirve lo que haya en el volumen que tapa su carpeta', () => {
+    const y = `apiVersion: v1\nkind: Pod\nmetadata:\n  name: w\nspec:\n  volumes:\n    - name: v\n      emptyDir: {}\n  containers:\n    - name: n\n      image: nginx:1.27\n      volumeMounts:\n        - name: v\n          mountPath: /usr/share/nginx/html\n`;
+    const { sh } = lab({ manifests: [y] });
+    expect(sh('kubectl exec w -- curl -I localhost')).toContain('403 Forbidden');
+    sh("kubectl exec w -- sh -c 'echo mio > /usr/share/nginx/html/index.html'");
+    expect(sh('kubectl exec w -- curl localhost')).toBe('mio');
+  });
+});
+
+describe('StatefulSet, DaemonSet, Job y CronJob', () => {
+  const sts = (replicas: number, image = 'redis:7') => `apiVersion: v1\nkind: Service\nmetadata:\n  name: db\nspec:\n  clusterIP: None\n  selector:\n    app: db\n  ports:\n    - port: 6379\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\nspec:\n  serviceName: db\n  replicas: ${replicas}\n  selector:\n    matchLabels:\n      app: db\n  template:\n    metadata:\n      labels:\n        app: db\n    spec:\n      containers:\n        - name: db\n          image: ${image}\n          volumeMounts:\n            - name: d\n              mountPath: /data\n  volumeClaimTemplates:\n    - metadata:\n        name: d\n      spec:\n        accessModes: [ReadWriteOnce]\n        resources:\n          requests:\n            storage: 1Gi\n`;
+  const job = (policy: string, command: string, extra = '') => `apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: j\nspec:\n${extra}  template:\n    spec:\n      restartPolicy: ${policy}\n      containers:\n        - name: c\n          image: busybox:1.36\n          command: ["sh", "-c", "${command}"]\n`;
+
+  it('un StatefulSet que falla en db-0 no crea db-1', () => {
+    const { sh } = lab({ manifests: [sts(3, 'redis:99')] });
+    expect(sh('kubectl get pods --no-headers').split('\n')).toHaveLength(1);
+  });
+  it('al reducir copias se quedan los PVC, y al volver a subir se recuperan', () => {
+    const { sh } = lab({ manifests: [sts(2)] });
+    sh("kubectl exec db-1 -- sh -c 'echo uno > /data/x'");
+    sh('kubectl scale sts db --replicas=1');
+    expect(sh('kubectl get pvc')).toContain('d-db-1');
+    sh('kubectl scale sts db --replicas=2');
+    sh('kubectl rollout status sts/db');
+    expect(sh('kubectl exec db-1 -- cat /data/x')).toBe('uno');
+  });
+  it('un Service headless resuelve a los Pods, y cada uno tiene nombre', () => {
+    const { state, sh } = lab({ manifests: [sts(2)] });
+    const ip = (n: string) => state.rt[list(state, 'Pod', 'default').find((p) => p.metadata.name === n)!.metadata.uid]!.ip!;
+    const all = sh('kubectl run t --rm -it --restart=Never --image=busybox:1.36 -- nslookup db');
+    expect([ip('db-0'), ip('db-1')].every((x) => all.includes(x))).toBe(true);
+    expect(sh('kubectl run t --rm -it --restart=Never --image=busybox:1.36 -- nslookup db-1.db')).toContain(ip('db-1'));
+  });
+  it('el DaemonSet llega al plano de control solo con su toleration', () => {
+    const ds = (tol: string) => `apiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: a\nspec:\n  selector:\n    matchLabels:\n      app: a\n  template:\n    metadata:\n      labels:\n        app: a\n    spec:\n${tol}      containers:\n        - name: a\n          image: ghcr.io/acme/agente-logs:1.0\n`;
+    const { sh } = lab({ manifests: [ds('')] }, { 'a.yaml': ds('      tolerations:\n        - operator: Exists\n') });
+    expect(sh('kubectl get ds a --no-headers')).toMatch(/^a +2 +2 +2/);
+    sh('kubectl apply -f a.yaml');
+    sh('kubectl rollout status ds/a');
+    expect(sh('kubectl get ds a --no-headers')).toMatch(/^a +3 +3 +3 +3/);
+  });
+  it('un Job reintenta hasta su límite: con Never deja un Pod por intento', () => {
+    const { sh } = lab({ manifests: [job('Never', 'exit 1', '  backoffLimit: 2\n')] });
+    expect(sh('kubectl get pods --no-headers').split('\n')).toHaveLength(3);
+    expect(sh('kubectl get job j')).toMatch(/Failed +0\/1/);
+    expect(sh('kubectl describe job j')).toContain('Job has reached the specified backoff limit');
+  });
+  it('un Deployment con una tarea que termina bien acaba en CrashLoopBackOff', () => {
+    expect(lab({ manifests: [deployment('t', 'ghcr.io/acme/copias:1.0')] }).sh('kubectl get pods')).toContain('CrashLoopBackOff');
+  });
+  it('un CronJob lanza un Job cuando llega su minuto y guarda los tres últimos', () => {
+    const { sh } = lab();
+    sh('kubectl create cronjob c --image=busybox:1.36 --schedule="*/1 * * * *" -- date');
+    for (let i = 0; i < 5; i++) sh('kubectl get jobs -w');
+    expect(sh('kubectl get jobs --no-headers').split('\n')).toHaveLength(3);
+    expect(sh('kubectl get cj c')).not.toContain('<none>     False     0        <none>');
+  });
+  it.each([
+    ['0 3 * * *', '2026-12-14T03:00:00Z', true],
+    ['30 2 * * *', '2026-12-14T02:30:00Z', true],
+    ['*/15 * * * *', '2026-12-14T09:45:00Z', true],
+    ['0 8 * * 1', '2026-12-14T08:00:00Z', true],
+    ['0 8 * * 1', '2026-12-15T08:00:00Z', false],
+    ['0 8 1 * mon', '2026-12-14T08:00:00Z', true],
+  ])('horario %s a las %s: %s', (schedule, when, due) => expect(isDue(schedule, undefined, Date.parse(when))).toBe(due));
+  it('timeZone desplaza el horario', () => expect(isDue('0 3 * * *', 'Europe/Madrid', Date.parse('2026-12-14T02:00:00Z'))).toBe(true));
+  it('restartPolicy: Always no vale en un Job', () => expect(apply(job('Always', 'exit 0'))).toContain('spec.template.spec.restartPolicy: Required value: valid values: "OnFailure", "Never"'));
+});
+
 describe('mensajes literales que cita el contenido', () => {
   it.each([
     ['kind: pod', pod('    - name: web\n      image: nginx:1.27\n').replace('kind: Pod', 'kind: pod'), 'no matches for kind "pod" in version "v1"'],
@@ -174,7 +290,7 @@ describe('mensajes literales que cita el contenido', () => {
     expect(sh('kubectl label pod web-2 entorno=prod')).toBe("error: 'entorno' already has a value (pruebas), and --overwrite is false");
   });
   it('lo que aún no está se dice, no se finge', () => {
-    expect(lab().sh('kubectl get pvc')).toMatch(/^\(simulación\)/);
+    expect(lab().sh('kubectl get hpa')).toMatch(/^\(simulación\)/);
     expect(lab().sh('kubectl edit deploy web')).toMatch(/^\(simulación\)/);
   });
 });

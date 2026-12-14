@@ -24,6 +24,10 @@
     {
       "id": "kubernetes.m4",
       "file": "m4-diagnostico.json"
+    },
+    {
+      "id": "kubernetes.m5",
+      "file": "m5-datos-workloads.json"
     }
   ],
   "interviews": {

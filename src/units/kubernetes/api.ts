@@ -1,8 +1,11 @@
 /** API server simulado: lee manifiestos, los valida como el real (kubernetes-spec §4.8) y guarda los objetos. */
 import { parseAllDocuments } from 'yaml';
-import { createPod, defaultService } from './controllers';
+import { defaultService } from './controllers';
 import { apiVersionOf, fieldsOf, isLaterKind, kindOf, pluralName, type KindDef } from './data';
+import { createPod } from './kubelet';
 import { addObj, clone, encode64, find, matches, quantity, removeObj, stable, type Json, type K8sState, type Obj } from './state';
+import { defaultClaim, usersOf } from './storage';
+import { parseCron, validZone } from './workloads';
 
 /** Error que kubectl escribe tal cual. */
 export class KubeError extends Error {}
@@ -69,7 +72,7 @@ function walk(type: string, value: Json, path: string, kind: KindDef, issues: Is
     }
     const items: [Json, string][] = def.list ? (Array.isArray(v) ? v.map((x: Json, i: number) => [x, `${p}[${i}]`] as [Json, string]) : mismatch(v, gp, goType(def.type, true))!) : [[v, p]];
     for (const [item, ip] of items) {
-      if (def.type === 'any') continue;
+      if (def.type === 'any' || item === null) continue;
       if (def.type === 'string') {
         if (typeof item !== 'string') mismatch(item, gp, 'string');
       } else if (def.type === 'integer') {
@@ -80,7 +83,7 @@ function walk(type: string, value: Json, path: string, kind: KindDef, issues: Is
         if (typeof item !== 'object' || Array.isArray(item)) mismatch(item, gp, 'map[string]string');
         for (const [k, x] of Object.entries(item)) {
           if (def.type === 'qty') {
-            if (quantity(x as string) === undefined) throw new KubeError(`${kind.kind} in version "${kind.version}" cannot be handled as a ${kind.kind}: quantities must match the regular expression '^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$'`);
+            if (x !== null && quantity(x as string) === undefined) throw new KubeError(`${kind.kind} in version "${kind.version}" cannot be handled as a ${kind.kind}: quantities must match the regular expression '^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$'`);
           } else if (typeof x !== 'string' && x !== null) mismatch(x, gp, 'string');
           else if (x === null) item[k] = '';
         }
@@ -92,12 +95,36 @@ function walk(type: string, value: Json, path: string, kind: KindDef, issues: Is
   }
 }
 
+/** Dónde está el `spec` del Pod en cada tipo que crea Pods. */
+export const podSpecPath = (kind: string): string | undefined =>
+  kind === 'Pod' ? 'spec' : kind === 'CronJob' ? 'spec.jobTemplate.spec.template.spec' : ['Deployment', 'ReplicaSet', 'StatefulSet', 'DaemonSet', 'Job'].includes(kind) ? 'spec.template.spec' : undefined;
+
+const ACCESS_MODES = ['ReadOnlyMany', 'ReadWriteMany', 'ReadWriteOnce', 'ReadWriteOncePod'];
+function claimIssues(spec: Json, path: string, issues: Issue[]): void {
+  const modes = (spec?.accessModes ?? []) as Json[];
+  if (!modes.length) issues.push({ path: `${path}.accessModes`, message: 'Required value: at least 1 access mode is required' });
+  for (const m of modes) if (!ACCESS_MODES.includes(m)) issues.push({ path: `${path}.accessModes`, message: `Unsupported value: "${m ?? ''}": supported values: ${ACCESS_MODES.map((x) => `"${x}"`).join(', ')}` });
+  const requests = spec?.resources?.requests;
+  if (!requests || !('storage' in requests)) issues.push({ path: `${path}.resources[storage]`, message: 'Required value' });
+  else if (!quantity(requests.storage)) issues.push({ path: `${path}.resources[storage]`, message: 'Invalid value: "0": must be greater than zero' });
+}
+
 function semantic(o: Json, kind: KindDef, issues: Issue[]): void {
-  const podSpec = kind.kind === 'Pod' ? o.spec : o.spec?.template?.spec;
-  const base = kind.kind === 'Pod' ? 'spec' : 'spec.template.spec';
+  const base = podSpecPath(kind.kind);
+  const podSpec = base?.split('.').reduce((v: Json, k) => v?.[k], o);
   if (podSpec && typeof podSpec === 'object') {
     const seen = new Set<string>();
     const volumes = new Set(((podSpec.volumes ?? []) as Json[]).map((v) => v.name));
+    if (kind.kind === 'StatefulSet') for (const t of (o.spec.volumeClaimTemplates ?? []) as Json[]) volumes.add(t.metadata?.name);
+    ((podSpec.volumes ?? []) as Json[]).forEach((v, i) => {
+      if (v.persistentVolumeClaim && !v.persistentVolumeClaim.claimName) issues.push({ path: `${base}.volumes[${i}].persistentVolumeClaim.claimName`, message: 'Required value' });
+      if (v.hostPath && !v.hostPath.path) issues.push({ path: `${base}.volumes[${i}].hostPath.path`, message: 'Required value' });
+    });
+    if (kind.kind === 'Job' || kind.kind === 'CronJob') {
+      const policy = podSpec.restartPolicy ?? 'Always';
+      if (policy === 'Always') issues.push({ path: `${base}.restartPolicy`, message: 'Required value: valid values: "OnFailure", "Never"' });
+      else if (!['OnFailure', 'Never'].includes(policy)) issues.push({ path: `${base}.restartPolicy`, message: `Unsupported value: "${policy}": supported values: "OnFailure", "Never"` });
+    } else if (kind.kind !== 'Pod' && podSpec.restartPolicy && podSpec.restartPolicy !== 'Always') issues.push({ path: `${base}.restartPolicy`, message: `Unsupported value: "${podSpec.restartPolicy}": supported values: "Always"` });
     for (const group of ['initContainers', 'containers'])
       ((podSpec[group] ?? []) as Json[]).forEach((c, i) => {
         const at = `${base}.${group}[${i}]`;
@@ -113,7 +140,15 @@ function semantic(o: Json, kind: KindDef, issues: Issue[]): void {
         });
       });
   }
-  if (kind.kind === 'Deployment' || kind.kind === 'ReplicaSet') {
+  if (kind.kind === 'PersistentVolumeClaim') claimIssues(o.spec, 'spec', issues);
+  if (kind.kind === 'StatefulSet') ((o.spec?.volumeClaimTemplates ?? []) as Json[]).forEach((t, i) => claimIssues(t.spec, `spec.volumeClaimTemplates[${i}].spec`, issues));
+  if (kind.kind === 'CronJob' && o.spec) {
+    const cron = parseCron(String(o.spec.schedule ?? ''));
+    if (o.spec.schedule && 'error' in cron) issues.push({ path: 'spec.schedule', message: `Invalid value: "${o.spec.schedule}": ${cron.error}` });
+    if (o.spec.timeZone && !validZone(o.spec.timeZone)) issues.push({ path: 'spec.timeZone', message: `Invalid value: "${o.spec.timeZone}": unknown time zone ${o.spec.timeZone}` });
+    if (o.spec.concurrencyPolicy && !['Allow', 'Forbid', 'Replace'].includes(o.spec.concurrencyPolicy)) issues.push({ path: 'spec.concurrencyPolicy', message: `Unsupported value: "${o.spec.concurrencyPolicy}": supported values: "Allow", "Forbid", "Replace"` });
+  }
+  if (['Deployment', 'ReplicaSet', 'StatefulSet', 'DaemonSet'].includes(kind.kind)) {
     const labels = o.spec?.template?.metadata?.labels;
     const sel = o.spec?.selector?.matchLabels;
     if (sel && !matches(labels, sel)) issues.push({ path: 'spec.template.metadata.labels', message: `Invalid value: ${JSON.stringify(labels ?? {})}: \`selector\` does not match template \`labels\`` });
@@ -205,6 +240,7 @@ export function createObject(s: K8sState, { kind, obj }: Checked, ns: string, fi
   if (kind.kind === 'Pod') return createPod(s, { name, namespace: namespace!, labels: obj.metadata.labels, annotations: obj.metadata.annotations, spec: clone(obj.spec) });
   const created = addObj(s, { ...clone(body(obj)), apiVersion: obj.apiVersion, kind: kind.kind, metadata: { name, ...(namespace ? { namespace } : {}), ...(obj.metadata.labels ? { labels: clone(obj.metadata.labels) } : {}), ...(obj.metadata.annotations ? { annotations: clone(obj.metadata.annotations) } : {}) } });
   if (kind.kind === 'Service') defaultService(s, created);
+  if (kind.kind === 'PersistentVolumeClaim') defaultClaim(s, created);
   return created;
 }
 
@@ -242,6 +278,15 @@ export function updateObject(s: K8sState, live: Obj, next: { labels?: Json; anno
   if (key(next.body, next.labels, next.annotations) === key(body(live), live.metadata.labels, live.metadata.annotations)) return false;
   if (live.kind === 'Deployment' && stable(live.spec.selector) !== stable(next.body.spec?.selector))
     throw new KubeError(`The Deployment "${live.metadata.name}" is invalid: spec.selector: Invalid value: ${JSON.stringify(next.body.spec?.selector)}: field is immutable`);
+  if (live.kind === 'StatefulSet') {
+    const { replicas: _r, template: _t, updateStrategy: _u, minReadySeconds: _m, revisionHistoryLimit: _h, persistentVolumeClaimRetentionPolicy: _p, ordinals: _o, ...fixed } = live.spec;
+    if (Object.keys({ ...fixed, ...next.body.spec }).some((k) => !['replicas', 'template', 'updateStrategy', 'minReadySeconds', 'revisionHistoryLimit', 'persistentVolumeClaimRetentionPolicy', 'ordinals'].includes(k) && stable(live.spec[k]) !== stable(next.body.spec[k])))
+      throw new KubeError(`The StatefulSet "${live.metadata.name}" is invalid: spec: Forbidden: updates to statefulset spec for fields other than 'replicas', 'ordinals', 'template', 'updateStrategy', 'revisionHistoryLimit', 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds' are forbidden`);
+  }
+  if (live.kind === 'DaemonSet' && stable(live.spec.selector) !== stable(next.body.spec?.selector)) throw new KubeError(`The DaemonSet "${live.metadata.name}" is invalid: spec.selector: Invalid value: ${JSON.stringify(next.body.spec?.selector)}: field is immutable`);
+  if (live.kind === 'Job' && stable(live.spec.template) !== stable(next.body.spec?.template)) throw new KubeError(`The Job "${live.metadata.name}" is invalid: spec.template: Invalid value: ${JSON.stringify(next.body.spec?.template)}: field is immutable`);
+  if (live.kind === 'PersistentVolumeClaim') claimUpdate(s, live, next.body.spec);
+  if (live.kind === 'Service' && live.spec.clusterIP && (live.spec.clusterIP === 'None') !== (next.body.spec?.clusterIP === 'None') && next.body.spec?.clusterIP) throw new KubeError(`The Service "${live.metadata.name}" is invalid: spec.clusterIPs[0]: Invalid value: ["${next.body.spec.clusterIP}"]: may not change once set`);
   if (live.kind === 'Pod') {
     const soft = (spec: Json) => stable({ ...spec, containers: (spec.containers as Json[]).map((c) => ({ ...c, image: '' })) });
     if (soft(live.spec) !== soft(next.body.spec)) throw new KubeError(`The Pod "${live.metadata.name}" is invalid: spec: Forbidden: pod updates may not change fields other than \`spec.containers[*].image\`,\`spec.initContainers[*].image\`,\`spec.activeDeadlineSeconds\`,\`spec.tolerations\` (only additions to existing tolerations),\`spec.terminationGracePeriodSeconds\` (allow it to be set to 1 if it was previously negative)`);
@@ -257,6 +302,17 @@ export function updateObject(s: K8sState, live: Obj, next: { labels?: Json; anno
   live.metadata.generation++;
   if (live.kind === 'Service') defaultService(s, live);
   return true;
+}
+
+/** De un PVC solo se puede ampliar el tamaño, y solo si ya tiene disco y su clase lo permite. */
+function claimUpdate(s: K8sState, live: Obj, next: Json): void {
+  const size = (spec: Json) => quantity(spec?.resources?.requests?.storage) ?? 0;
+  const rest = (spec: Json) => stable({ ...spec, resources: undefined });
+  const invalid = (text: string) => new KubeError(`The PersistentVolumeClaim "${live.metadata.name}" is invalid: ${text}`);
+  if (rest(live.spec) !== rest(next) || (size(live.spec) !== size(next) && !live.spec.volumeName)) throw invalid('spec: Forbidden: spec is immutable after creation except resources.requests and volumeAttributesClassName for bound claims');
+  if (size(next) < size(live.spec)) throw invalid('spec.resources.requests.storage: Forbidden: field can not be less than previous value');
+  if (size(next) > size(live.spec) && !find(s, 'StorageClass', undefined, live.spec.storageClassName ?? '')?.allowVolumeExpansion)
+    throw new KubeError(`Error from server (Forbidden): persistentvolumeclaims "${live.metadata.name}" is forbidden: only dynamically provisioned pvc can be resized and the storageclass that provisions the pvc must support resize`);
 }
 
 export function applyObject(s: K8sState, checked: Checked, ns: string, file: string): { result: ApplyResult; obj: Obj; warning?: string } {
@@ -291,6 +347,8 @@ export function mutate(s: K8sState, live: Obj, fn: (draft: { labels: Record<stri
 export function deleteObject(s: K8sState, o: Obj): void {
   if (o.kind === 'Namespace' && ['default', 'kube-system', 'kube-public', 'kube-node-lease'].includes(o.metadata.name))
     throw new KubeError(`Error from server (Forbidden): namespaces "${o.metadata.name}" is forbidden: this namespace may not be deleted`);
-  removeObj(s, o);
+  // Un PVC en uso no se borra: espera en `Terminating` a que ningún Pod lo tenga montado.
+  if (o.kind === 'PersistentVolumeClaim' && usersOf(s, o).length) o.metadata.deleting = true;
+  else removeObj(s, o);
 }
 

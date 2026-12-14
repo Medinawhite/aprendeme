@@ -13,6 +13,7 @@ import { advance, settle } from './controllers';
 import { clusters, kinds, type NodeDef } from './data';
 import { newContainer } from './kubelet';
 import { addObj, clone, find, list, type K8sState } from './state';
+import { createClasses } from './storage';
 
 const PROMPT = 'dev@aprendeme:~/lab$ ';
 
@@ -33,7 +34,7 @@ function createState(setup: unknown, files: Record<string, string>): K8sState {
   const cluster = clusters[kind];
   if (!cluster) throw new Error(`simulador: no existe el clúster "${kind}"`);
   const s: K8sState = {
-    kind, cluster, nodes: clone(cluster.nodes), objs: [], rt: {}, applied: {}, files: Object.fromEntries(Object.entries(files).map(([p, t]) => [normalizePath(p), t])),
+    kind, cluster, nodes: clone(cluster.nodes), objs: [], rt: {}, applied: {}, disks: {}, jobs: {}, cronRuns: {}, files: Object.fromEntries(Object.entries(files).map(([p, t]) => [normalizePath(p), t])),
     namespace: cfg.namespace ?? 'default', contexts: [{ ...cluster.context, ...(cfg.namespace ? { namespace: cfg.namespace } : {}) }], currentContext: cluster.context.name,
     clusterEvents: [], forwards: [], session: null, clock: -cluster.ageDays * 86400, rng: createRng(JSON.stringify({ setup, files: Object.keys(files).sort() })), ipCount: 0, history: [], emitted: [],
   };
@@ -45,6 +46,7 @@ function createState(setup: unknown, files: Record<string, string>): K8sState {
     const pod = addObj(s, { apiVersion: 'v1', kind: 'Pod', metadata: { name: p.name, namespace: 'kube-system', labels: { 'k8s-app': name } }, spec: { containers: [{ name, image: p.image }], nodeName: p.node } });
     s.rt[pod.metadata.uid] = { fixed: true, scheduledAt: s.clock, ip: s.nodes.find((n) => n.name === p.node)!.ip, containers: [{ ...newContainer(name, false), state: 'running', startedAt: s.clock, started: true }] };
   }
+  createClasses(s);
   s.clock = 0;
   if (cfg.namespace && !find(s, 'Namespace', undefined, cfg.namespace)) addObj(s, { apiVersion: 'v1', kind: 'Namespace', metadata: { name: cfg.namespace, labels: { 'kubernetes.io/metadata.name': cfg.namespace } } });
   cfg.manifests?.forEach((text, i) => {
@@ -76,17 +78,17 @@ function run(s: K8sState, line: string): SimResult {
 }
 
 const SUBS: Record<string, string[]> = {
-  create: ['namespace', 'deployment', 'configmap', 'secret', 'service'], rollout: ['status', 'history', 'undo', 'restart'], set: ['image', 'env', 'resources'],
+  create: ['namespace', 'deployment', 'configmap', 'secret', 'service', 'job', 'cronjob'], rollout: ['status', 'history', 'undo', 'restart'], set: ['image', 'env', 'resources'],
   config: ['get-contexts', 'current-context', 'use-context', 'set-context', 'view'], top: ['pod', 'node'],
 };
-const FLAGS = ['--namespace=', '--all-namespaces', '--show-labels', '--selector=', '--image=', '--replicas=', '--previous', '--from-literal=', '--port=', '--target-port=', '--overwrite', '--sort-by=.lastTimestamp', '--dry-run=client', '--restart=Never'];
+const FLAGS = ['--namespace=', '--all-namespaces', '--show-labels', '--selector=', '--image=', '--replicas=', '--previous', '--from-literal=', '--port=', '--target-port=', '--overwrite', '--sort-by=.lastTimestamp', '--dry-run=client', '--restart=Never', '--schedule=', '--from=', '--for=condition='];
 
 function complete(s: K8sState, partial: string): string[] {
   const words = partial.split(/\s+/);
   const last = words.at(-1) ?? '';
   const prefix = partial.slice(0, partial.length - last.length);
   let pool: string[];
-  if (s.session) pool = ['ls', 'cat', 'echo', 'env', 'curl', 'wget', 'nslookup', 'nc', 'whoami', 'id', 'exit'];
+  if (s.session) pool = ['ls', 'cat', 'echo', 'touch', 'mkdir', 'rm', 'df', 'env', 'curl', 'wget', 'nslookup', 'nc', 'whoami', 'id', 'exit'];
   else if (words.length === 1) pool = hostCommands;
   else if (!['kubectl', 'k'].includes(words[0]!)) pool = Object.keys(s.files);
   else if (words.length === 2) pool = kubectlCommands;

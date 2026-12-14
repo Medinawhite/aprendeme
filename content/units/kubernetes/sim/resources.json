@@ -116,16 +116,84 @@
       "group": "discovery.k8s.io",
       "version": "v1",
       "namespaced": true
+    },
+    {
+      "kind": "StatefulSet",
+      "plural": "statefulsets",
+      "singular": "statefulset",
+      "short": [
+        "sts"
+      ],
+      "group": "apps",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "DaemonSet",
+      "plural": "daemonsets",
+      "singular": "daemonset",
+      "short": [
+        "ds"
+      ],
+      "group": "apps",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "Job",
+      "plural": "jobs",
+      "singular": "job",
+      "short": [],
+      "group": "batch",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "CronJob",
+      "plural": "cronjobs",
+      "singular": "cronjob",
+      "short": [
+        "cj"
+      ],
+      "group": "batch",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "plural": "persistentvolumeclaims",
+      "singular": "persistentvolumeclaim",
+      "short": [
+        "pvc"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": true
+    },
+    {
+      "kind": "PersistentVolume",
+      "plural": "persistentvolumes",
+      "singular": "persistentvolume",
+      "short": [
+        "pv"
+      ],
+      "group": "",
+      "version": "v1",
+      "namespaced": false
+    },
+    {
+      "kind": "StorageClass",
+      "plural": "storageclasses",
+      "singular": "storageclass",
+      "short": [
+        "sc"
+      ],
+      "group": "storage.k8s.io",
+      "version": "v1",
+      "namespaced": false
     }
   ],
   "later": {
-    "persistentvolumeclaims": "pvc",
-    "persistentvolumes": "pv",
-    "storageclasses": "sc",
-    "statefulsets": "sts",
-    "daemonsets": "ds",
-    "jobs": "job",
-    "cronjobs": "cj",
     "ingresses": "ing",
     "networkpolicies": "netpol",
     "serviceaccounts": "sa",
@@ -155,6 +223,39 @@
     "Service": {
       "_": "Dirección estable para un grupo de Pods.",
       "spec": "ServiceSpec Estado deseado del Service."
+    },
+    "StatefulSet": {
+      "_": "Pods con nombre fijo, disco propio y orden de arranque.",
+      "spec": "StatefulSetSpec Estado deseado."
+    },
+    "DaemonSet": {
+      "_": "Un Pod en cada nodo que lo admita.",
+      "spec": "DaemonSetSpec Estado deseado."
+    },
+    "Job": {
+      "_": "Ejecuta Pods hasta que terminan bien.",
+      "spec": "JobSpec Qué ejecutar y con cuántos intentos."
+    },
+    "CronJob": {
+      "_": "Crea un Job cada vez que toca según un horario.",
+      "spec": "CronJobSpec Horario y plantilla del Job."
+    },
+    "PersistentVolumeClaim": {
+      "_": "Petición de almacenamiento.",
+      "spec": "PersistentVolumeClaimSpec Lo que se pide."
+    },
+    "PersistentVolume": {
+      "_": "Un disco disponible para el clúster.",
+      "spec": "PersistentVolumeSpec Características del disco."
+    },
+    "StorageClass": {
+      "_": "Receta para crear discos bajo demanda.",
+      "provisioner": "string! Quién crea el disco.",
+      "reclaimPolicy": "string Delete (por defecto) o Retain.",
+      "volumeBindingMode": "string Immediate (por defecto) o WaitForFirstConsumer.",
+      "allowVolumeExpansion": "boolean Permite ampliar los PVC.",
+      "parameters": "map Opciones propias del proveedor.",
+      "mountOptions": "any Opciones de montaje."
     },
     "Namespace": {
       "_": "Divide los recursos del clúster en grupos.",
@@ -210,6 +311,92 @@
       "_": "Límites de la actualización progresiva.",
       "maxSurge": "intstr Pods de más permitidos. Por defecto, 25%.",
       "maxUnavailable": "intstr Pods de menos permitidos. Por defecto, 25%."
+    },
+    "StatefulSetSpec": {
+      "_": "Estado deseado de un StatefulSet.",
+      "replicas": "integer Número de copias. Por defecto, 1.",
+      "selector": "LabelSelector! Qué Pods le pertenecen.",
+      "template": "PodTemplateSpec! Plantilla de los Pods.",
+      "serviceName": "string Service headless que da nombre DNS a cada Pod.",
+      "volumeClaimTemplates": "[]VolumeClaimTemplate Plantillas de PVC: uno por Pod y plantilla.",
+      "updateStrategy": "any RollingUpdate (por defecto) u OnDelete.",
+      "podManagementPolicy": "string OrderedReady (por defecto) o Parallel.",
+      "revisionHistoryLimit": "integer Revisiones que se conservan.",
+      "minReadySeconds": "integer Segundos listo para contar como disponible.",
+      "persistentVolumeClaimRetentionPolicy": "any Qué hacer con los PVC al reducir o borrar. Por defecto, conservarlos.",
+      "ordinals": "any Número del primer Pod."
+    },
+    "VolumeClaimTemplate": {
+      "_": "Plantilla de PVC.",
+      "apiVersion": "string Opcional.",
+      "kind": "string Opcional.",
+      "metadata": "ObjectMeta Nombre de la plantilla.",
+      "spec": "PersistentVolumeClaimSpec Lo que pide cada PVC."
+    },
+    "DaemonSetSpec": {
+      "_": "Estado deseado de un DaemonSet.",
+      "selector": "LabelSelector! Qué Pods le pertenecen.",
+      "template": "PodTemplateSpec! Plantilla de los Pods.",
+      "updateStrategy": "any RollingUpdate (por defecto) u OnDelete.",
+      "minReadySeconds": "integer Segundos listo para contar como disponible.",
+      "revisionHistoryLimit": "integer Revisiones que se conservan."
+    },
+    "JobSpec": {
+      "_": "Qué ejecuta un Job.",
+      "template": "PodTemplateSpec! Plantilla del Pod.",
+      "completions": "integer Cuántos Pods deben terminar bien. Por defecto, 1.",
+      "parallelism": "integer Cuántos a la vez. Por defecto, 1.",
+      "backoffLimit": "integer Reintentos antes de darlo por fallido. Por defecto, 6.",
+      "activeDeadlineSeconds": "integer Tiempo máximo total.",
+      "ttlSecondsAfterFinished": "integer Segundos que se conserva al terminar.",
+      "completionMode": "string NonIndexed o Indexed.",
+      "suspend": "boolean Si es true, no lanza Pods.",
+      "selector": "LabelSelector Lo pone el clúster.",
+      "manualSelector": "boolean Selector escrito a mano.",
+      "podFailurePolicy": "any Qué fallos cuentan como reintento."
+    },
+    "JobTemplateSpec": {
+      "_": "Plantilla de Job.",
+      "metadata": "ObjectMeta Labels y anotaciones de los Jobs.",
+      "spec": "JobSpec! Contenido del Job."
+    },
+    "CronJobSpec": {
+      "_": "Horario y plantilla del Job.",
+      "schedule": "string! Minuto, hora, día del mes, mes y día de la semana.",
+      "jobTemplate": "JobTemplateSpec! Plantilla del Job.",
+      "timeZone": "string Zona horaria, como Europe/Madrid.",
+      "concurrencyPolicy": "string Allow (por defecto), Forbid o Replace.",
+      "suspend": "boolean Si es true, no lanza más Jobs.",
+      "startingDeadlineSeconds": "integer Margen para lanzar uno que llega tarde.",
+      "successfulJobsHistoryLimit": "integer Jobs terminados que se conservan. Por defecto, 3.",
+      "failedJobsHistoryLimit": "integer Jobs fallidos que se conservan. Por defecto, 1."
+    },
+    "PersistentVolumeClaimSpec": {
+      "_": "Lo que pide un PVC.",
+      "accessModes": "[]string ReadWriteOnce, ReadOnlyMany, ReadWriteMany o ReadWriteOncePod.",
+      "resources": "ResourceRequirements Tamaño, en requests.storage.",
+      "storageClassName": "string StorageClass. Sin él, la clase por defecto.",
+      "volumeName": "string PV asignado.",
+      "volumeMode": "string Filesystem (por defecto) o Block.",
+      "selector": "LabelSelector PV que valen.",
+      "dataSource": "any Origen de los datos iniciales.",
+      "dataSourceRef": "any Origen de los datos iniciales.",
+      "volumeAttributesClassName": "string Clase de rendimiento."
+    },
+    "PersistentVolumeSpec": {
+      "_": "Características de un disco.",
+      "capacity": "qty Tamaño, en storage.",
+      "accessModes": "[]string Cómo se puede montar.",
+      "persistentVolumeReclaimPolicy": "string Retain o Delete.",
+      "storageClassName": "string StorageClass a la que pertenece.",
+      "claimRef": "any PVC al que está unido.",
+      "volumeMode": "string Filesystem o Block.",
+      "nodeAffinity": "any Nodos desde los que se puede usar.",
+      "hostPath": "any Ruta de un nodo.",
+      "nfs": "any Servidor NFS.",
+      "csi": "any Driver de almacenamiento.",
+      "local": "any Disco local de un nodo.",
+      "mountOptions": "any Opciones de montaje."
     },
     "LabelSelector": {
       "_": "Condiciones sobre labels.",

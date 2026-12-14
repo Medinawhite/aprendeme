@@ -150,13 +150,15 @@ Entrada en `content/units.json`: `id: "kubernetes"`, `title: "Kubernetes y OpenS
 
 ## 4. Simulador (`src/units/kubernetes/`)
 
-**Estado:** hecho lo que piden M1–M4. Lo de los bloques B (M5–M9) y C (M10–M12) responde `(simulación) … llega en un módulo posterior`.
+**Estado:** hecho lo que piden M1–M5. Lo que queda del bloque B (M6–M9) y el C (M10–M12) responde `(simulación) … llega en un módulo posterior`.
 
 | Fichero | Contiene |
 |---|---|
 | `data.ts`, `state.ts` | Catálogos de `sim/*.json` · almacén de objetos, labels, cantidades y tiempo |
 | `api.ts` | Lectura y validación de manifiestos, `create`, `apply` (mezcla a tres bandas) |
 | `controllers.ts`, `kubelet.ts` | Deployment, ReplicaSet y scheduler · contenedores, probes y reinicios |
+| `workloads.ts` | StatefulSet, DaemonSet, Job y CronJob |
+| `storage.ts`, `volumes.ts` | PVC, PV y StorageClass · ficheros que ve cada contenedor y volumen que los guarda |
 | `net.ts` | DNS, endpoints y peticiones |
 | `view.ts` | Tablas de `get`, `describe` y salida YAML/JSON |
 | `commands/` | `kubectl.ts`, `container.ts` (dentro de un Pod) y `shell.ts` (host) |
@@ -216,6 +218,12 @@ Nodos por defecto: `control-plane` (con taint `node-role.kubernetes.io/control-p
 Por `ref`: `port`, `logs`, `http` (ruta → respuesta), `requiredEnv` (variable → líneas de error), `dependsOn` (variable con la URL de la que depende), `memoryMB` (consumo), `startupDelay`, `user` (UID por defecto), `writesTo` (rutas en las que escribe), `groupWritable`, `shell`, `tools`, `health` (ruta → código), `oneshot` (salida y código) y `builder` (imágenes S2I).
 
 Imágenes que piden M1–M4: `nginx:1.27` y `1.28`, `httpd:2.4`, `busybox:1.36`, `postgres:16` (exige `POSTGRES_PASSWORD`), `curlimages/curl`, y en `ghcr.io/acme/`: `api:1.0` (puerto 3000), `api:2.0` (puerto 3000, exige `DATABASE_URL`), `herramientas:1.0` (`curl`, `nslookup`, `nc`; se queda en marcha), `colores:1.0` (variable `COLOR`), `catalogo:1.0` (puerto 3000, tarda 40 s, `/healthz` y `/ready`) e `informes:1.0` (consume 300 Mi, sin logs al morir).
+
+Añadidos en M5: `redis:7`, `ghcr.io/acme/agente-logs:1.0` (se queda en marcha) y `ghcr.io/acme/copias:1.0` (`oneshot`: tarda 5 s y termina bien). `docRoot` marca la carpeta que publica un servidor web: si un volumen la tapa, se sirve lo que haya en él (403 si no hay `index.html`).
+
+`sim/cluster.json` trae la StorageClass `standard` de kind (`rancher.io/local-path`, por defecto, `Delete`, `WaitForFirstConsumer`, sin ampliación, solo RWO y RWOP) y los ficheros de cada nodo para `hostPath`. Un PV de `local-path` ata a su nodo los Pods que lo usan.
+
+Un contenedor con `while true; do …; sleep N; done` ejecuta el cuerpo cada N segundos, y `… && sleep infinity` lo ejecuta una vez y se queda esperando (m5.l1).
 
 Un initContainer con `until nslookup <nombre>; do …; done` espera hasta que ese nombre resuelva y escribe el `echo` del bucle en sus logs (m4.l2).
 
@@ -302,6 +310,11 @@ El contenido los cita y un test los fija. Antes de implementar cada bloque se co
 | Reinicios | `Back-off restarting failed container` |
 | Sin nodo | `0/3 nodes are available: 2 Insufficient cpu, 1 node(s) had untolerated taint…` |
 | Readiness | `Readiness probe failed: HTTP probe failed with statuscode: 503` |
+| PVC esperando a su Pod | `waiting for first consumer to be created before binding` |
+| StorageClass que no existe | `storageclass.storage.k8s.io "gp3" not found` |
+| Cambiar un PVC | `spec: Forbidden: spec is immutable after creation except resources.requests and volumeAttributesClassName for bound claims` |
+| Volumen sin declarar | `spec.containers[0].volumeMounts[0].name: Not found: "datos"` |
+| `restartPolicy` en un Job | `Required value: valid values: "OnFailure", "Never"` |
 | Límite menor que la request | `must be less than or equal to memory limit` |
 | Label repetida | `error: 'entorno' already has a value (pruebas), and --overwrite is false` |
 | Root prohibido | `container has runAsNonRoot and image will run as root` |
@@ -318,6 +331,7 @@ El contenido los cita y un test los fija. Antes de implementar cada bloque se co
 | `dns:<pod>><nombre>:ok\|fail` | `nslookup` |
 | `nc:<pod>><destino>:ok\|refused\|timeout` | `nc -zv` |
 | `fs-read:<pod>:<ruta>:ok\|miss` · `fs-write:<pod>:<ruta>` | Lectura y escritura de ficheros |
+| `persisted:<pvc>:<ruta>` | Un Pod lee de un PVC un fichero que escribió **otro** Pod |
 | `apply:<tipo>/<nombre>:<created\|configured\|unchanged>` | `apply`, por cada objeto |
 | `rollout:<deploy>:complete\|timeout` · `undo:<deploy>` | `rollout status` · `rollout undo` |
 | `evicted:<pod>` · `drained:<nodo>` · `blocked:<pdb>` | `drain` |
@@ -350,6 +364,8 @@ El mismo fichero declara en `"cli"` los comandos de la unidad y sus grupos: `{"k
 4. **Mensajes literales** de §4.8 y cualquier otro que cite el contenido.
 
 ### 4.12 Simplificaciones
+
+Los Pods se borran al instante, sin pasar por `Terminating`; un PVC en uso sí espera. Borrarlo no bloquea la terminal: se avisa y se sigue. `rollout history` y `undo` solo funcionan con Deployments. En un Job fallido la columna DURATION sigue creciendo: es el comportamiento real.
 
 Lo que el simulador **no** hace: guardar objetos en etcd, elegir líder, reintentos reales en el tiempo, métricas reales, certificados válidos (`curl` necesita `-k`), descargar charts de repositorios públicos ni clonar repositorios. S2I solo acepta los repositorios del catálogo.
 
@@ -428,5 +444,7 @@ La documentación de Red Hat no se pudo leer al escribir esta spec. Confirmar an
 | La SCC por defecto en OpenShift 5: se asume `restricted-v2`, la de 4.x. | M11 |
 | Estado de BuildConfig, S2I e ImageStreams en OpenShift 5. | M11 |
 | Si Gateway API está soportada de serie en OpenShift, y desde qué versión. | M6, M10 |
+
+Los formatos de tabla y los mensajes de M5 están contrastados con el código fuente de Kubernetes 1.36.0 (`printers.go`, `validation.go`, `pv_controller.go`, `rollout_status.go`).
 
 Ya confirmado: OpenShift 5.0 se basa en Kubernetes 1.36 (blog de Red Hat); DeploymentConfig está obsoleto desde 4.14 (Red Hat); Helm 3 deja de recibir parches el 10 de febrero de 2027 y Helm 4 documenta `--rollback-on-failure` (helm.sh); que `--atomic` siga funcionando con aviso solo lo dicen blogs; Kubernetes anunció la retirada de ingress-nginx, con mantenimiento hasta marzo de 2026, y recomienda Gateway API (kubernetes.io).

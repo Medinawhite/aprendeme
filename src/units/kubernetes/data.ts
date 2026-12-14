@@ -14,6 +14,10 @@ export interface ImageDef {
   shell: string;
   tools: string[];
   http?: Record<string, string> | null;
+  /** Carpeta que publica: si un volumen la tapa, se sirve lo que haya en él. */
+  docRoot?: string;
+  /** Tarea que termina sola: segundos que tarda, código de salida y últimas líneas. */
+  oneshot?: { seconds: number; code: number; logs: string[] };
   files?: Record<string, string>;
   /** Lo que escribe al arrancar el proceso, antes de estar listo. */
   startLogs?: string[];
@@ -45,6 +49,10 @@ export interface ClusterDef {
   nodes: NodeDef[];
   namespaces: string[];
   systemPods: { name: string; node: string; image: string }[];
+  storageClasses: { name: string; default: boolean; provisioner: string; reclaimPolicy: string; volumeBindingMode: string; allowVolumeExpansion: boolean }[];
+  provisioners: Record<string, { accessModes: string[]; error: string }>;
+  /** Ficheros de cada nodo, para `hostPath`. */
+  hostFiles: Record<string, string>;
 }
 
 export interface KindDef {

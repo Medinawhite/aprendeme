@@ -1,10 +1,11 @@
 /** Checks propios de los labs (kubernetes-spec §4.10). Miran el estado, no lo que se ha tecleado. */
-import { currentRs, findDeployment, podsOf } from './controllers';
+import { currentRs, podsOf } from './controllers';
 import { findKind } from './data';
-import { specOf } from './kubelet';
 import { containerReady, podReady, readyEndpoints, requestFromHost } from './net';
 import { find, list, parseSelector, type Json, type K8sState, type Obj } from './state';
 import { findObject, objectsOf, render, sameImage, viewPod } from './view';
+import { specOf } from './volumes';
+import { isCurrent, ownPods } from './workloads';
 
 /** Un valor esperado: literal, `{regex}`, `{min}` o `{max}`. */
 export function expected(actual: Json, want: Json): boolean {
@@ -21,7 +22,7 @@ const image = (actual: string, want: Json): boolean => (typeof want === 'string'
 export const at = (o: Json, path: string): Json => (path.match(/\[[^\]]+\]|[^.[\]]+/g) ?? []).reduce((v: Json, k) => v?.[k.replace(/^\[|\]$/g, '')], o);
 
 interface ResourceArg { kind: string; name?: string; namespace?: string; exists?: boolean; match?: Record<string, Json> }
-interface WorkloadArg { name: string; namespace?: string; ready?: number; image?: Json; env?: Record<string, Json> }
+interface WorkloadArg { name: string; kind?: 'Deployment' | 'StatefulSet' | 'DaemonSet'; namespace?: string; ready?: number; image?: Json; env?: Record<string, Json> }
 interface PodArg { name?: string; selector?: string; namespace?: string; image?: Json; phase?: string; ready?: boolean; reason?: Json; node?: string }
 interface HttpArg { host: string; path?: string; scheme?: string; port?: number; status: number }
 
@@ -35,11 +36,12 @@ export const kubernetesChecks = {
   },
   /** Réplicas de la versión **declarada** que están listas: un rollout a medias no cuenta. */
   workload(s: K8sState, a: WorkloadArg): boolean {
-    const d = findDeployment(s, a.namespace ?? s.namespace, a.name);
-    const rs = d && currentRs(s, d);
-    if (!d || !rs) return false;
+    const d = find(s, a.kind ?? 'Deployment', a.namespace ?? s.namespace, a.name);
+    if (!d) return false;
+    const rs = d.kind === 'Deployment' ? currentRs(s, d) : undefined;
+    const pods = d.kind === 'Deployment' ? (rs ? podsOf(s, rs) : []) : ownPods(s, d).filter((p) => isCurrent(d, p));
     if (a.image !== undefined && !(d.spec.template.spec.containers as Json[]).some((c) => image(c.image, a.image))) return false;
-    const good = podsOf(s, rs).filter((p) => podReady(s, p) && Object.entries(a.env ?? {}).every(([k, v]) => s.rt[p.metadata.uid]!.containers.some((c) => !c.init && expected(c.env[k], v))));
+    const good = pods.filter((p) => podReady(s, p) && Object.entries(a.env ?? {}).every(([k, v]) => s.rt[p.metadata.uid]!.containers.some((c) => !c.init && expected(c.env[k], v))));
     return good.length >= (a.ready ?? 1);
   },
   pod(s: K8sState, a: PodArg): boolean {
